@@ -1,4 +1,4 @@
-(defpackage :lem-conf-mode
+(uiop:define-package :lem-conf-mode
   (:use :cl
         :lem
         :lem/language-mode)

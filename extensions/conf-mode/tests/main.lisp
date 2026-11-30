@@ -1,4 +1,4 @@
-(defpackage :lem-conf-mode/tests
+(uiop:define-package :lem-conf-mode/tests
   (:use :cl
         :rove
         :lem

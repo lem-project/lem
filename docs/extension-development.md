@@ -342,9 +342,16 @@ Study these extensions for patterns:
 
 ## Testing
 
-Create a test system:
+Create a test system, and make the main system delegate `test-op` to it so
+that `asdf:test-system` runs the tests:
 
 ```lisp
+(defsystem "lem-my-mode"
+  :depends-on ("lem/core")
+  :serial t
+  :components ((:file "my-mode"))
+  :in-order-to ((test-op (test-op "lem-my-mode/tests"))))
+
 (defsystem "lem-my-mode/tests"
   :depends-on ("lem-my-mode" "rove")
   :components ((:module "tests"

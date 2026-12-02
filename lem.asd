@@ -271,6 +271,7 @@
 
                "lem-patch-mode"
                "lem-toml-mode"
+               "lem-conf-mode"
 
                "lem-yaml-mode"
                "lem-review-mode"

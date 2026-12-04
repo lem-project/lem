@@ -198,22 +198,26 @@
                       :reader print-spec-column-width-list)))
 
 (defun darken-color (color &key (factor 0.5))
+  "Return COLOR darkened by FACTOR, or NIL when COLOR cannot be parsed."
   (let ((color (parse-color color)))
-    (multiple-value-bind (h s v)
-        (rgb-to-hsv color)
-      (multiple-value-bind (r g b)
-          (hsv-to-rgb h
-                      s
-                      (* v (- 1 factor)))
-        (make-color r g b)))))
+    (when color
+      (multiple-value-bind (h s v)
+          (rgb-to-hsv color)
+        (multiple-value-bind (r g b)
+            (hsv-to-rgb h
+                        s
+                        (* v (- 1 factor)))
+          (make-color r g b))))))
+
+(defun header-underline ()
+  (or (and (underline-color-support-p (implementation))
+           (darken-color (foreground-color) :factor 0.6))
+      t))
 
 (defun put-header-attribute (start end)
   (put-text-property start
                      end
-                     :attribute (make-attribute
-                                 :underline (if (underline-color-support-p (implementation))
-                                                (darken-color (foreground-color) :factor 0.6)
-                                                t))))
+                     :attribute (make-attribute :underline (header-underline))))
 
 (defmethod lem/popup-menu:write-header ((print-spec print-spec) point)
   (let* ((multi-column-list (print-spec-multi-column-list print-spec))

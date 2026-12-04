@@ -138,8 +138,8 @@ knows its size: starts the editor thread.")
    (rows :initform 24 :accessor screen-rows)
    (extra :initform (cons 0 0) :accessor screen-extra
           :documentation "(x . y): the px of the window, less its margins, that are not
-whole cells.  The right edge and the last row are moved by them, so that
-the display reaches the margins: see CELL-X and CELL-Y.")
+whole cells.  The last column takes the x px, and the rows share the y px,
+so that the display reaches the margins: see COLUMN-X and CELL-Y.")
    (frame :initform nil :accessor screen-frame
           :documentation "The last frame the editor published.")
    (applied-frame :initform nil :accessor screen-applied-frame
@@ -268,29 +268,33 @@ last column takes the px that are not a whole cell."
   (round (column-x screen column)))
 
 (defun cell-y (screen row)
-  "The px of the top edge of ROW on the page.  The last row is at the
-bottom margin: above it, the px that are not a whole row (inside the
-windows at the bottom, which have their modeline there)."
-  (+ (cdr *margin*)
-     (* row (screen-cell-height screen))
-     (if (<= (1- (screen-rows screen)) row) (cdr (screen-extra screen)) 0)))
+  "The px of the top edge of ROW on the page.  The rows share the px of the
+window that are not whole rows, one each, so the last row ends at the
+bottom margin, and no gap is left anywhere: a row is a cell high or a px
+more."
+  (let ((rows (max 1 (screen-rows screen))))
+    (+ (cdr *margin*)
+       (* row (screen-cell-height screen))
+       (floor (* (min row rows) (cdr (screen-extra screen))) rows))))
 
 (defun row-bottom (screen row)
-  "The px of the bottom edge of ROW on the page: a row is a cell high,
-the one above the last too."
-  (+ (cell-y screen row) (screen-cell-height screen)))
+  "The px of the bottom edge of ROW on the page."
+  (cell-y screen (1+ row)))
 
 (defun pixel-cell (screen x y)
-  "The (column . row) of the cell at X, Y px of the page.  The px that are
-not whole cells belong to the column and the row before them."
-  (let ((columns (screen-columns screen))
-        (rows (screen-rows screen)))
+  "The (column . row) of the cell at X, Y px of the page.  A px beyond the
+display belongs to the cell nearest to it."
+  (let* ((columns (screen-columns screen))
+         (rows (screen-rows screen))
+         (guess (max 0 (min (1- rows)
+                            (floor (- y (cdr *margin*)) (screen-cell-height screen))))))
     (cons (max 0 (min (1- columns)
                       (floor (- x (car *margin*)) (screen-cell-width screen))))
-          (max 0 (if (<= (cell-y screen (1- rows)) y)
-                     (1- rows)
-                     (min (max 0 (- rows 2))
-                          (floor (- y (cdr *margin*)) (screen-cell-height screen))))))))
+          ;; the row is at most GUESS (rows are a cell high or more)
+          (loop :for row :downfrom guess :above 0
+                :when (<= (cell-y screen row) y)
+                  :return row
+                :finally (return 0)))))
 
 (defun grid-size (screen width height)
   "The columns and the rows of cells in WIDTH x HEIGHT px, less the
@@ -430,10 +434,12 @@ border, which have it inside their card."
   (+ (cell-x screen column) (floor (screen-cell-width screen) 2)))
 
 (defun modeline-box (screen snapshot current)
-  "The (id left top width height kind) in px of the bar of SNAPSHOT's
+  "The (id left top width height kind radii) in px of the bar of SNAPSHOT's
 modeline: its row, as wide as the window and, for a tiled window, out to
 the window's edges and to the lines between side-by-side windows, with no
-gap beside it.  CURRENT: the current window's."
+gap beside it.  RADII are those of its corners (top-left top-right
+bottom-right bottom-left): square where it meets the window's edges.
+CURRENT: the current window's."
   (let* ((x (snapshot-x snapshot))
          (end (+ x (snapshot-width snapshot)))
          (row (+ (snapshot-y snapshot) (snapshot-height snapshot)))
@@ -451,7 +457,11 @@ gap beside it.  CURRENT: the current window's."
           top
           (- right left)
           (- (row-bottom screen row) top)
-          (if current :modeline-current :modeline))))
+          (if current :modeline-current :modeline)
+          ;; square at the window's edges, which it meets
+          (let ((left-radius (if (and tile (zerop x)) 0 *modeline-radius*))
+                (right-radius (if (and tile (<= (screen-columns screen) end)) 0 *modeline-radius*)))
+            (list left-radius right-radius right-radius left-radius)))))
 
 (defun frame-boxes (screen frame)
   "The boxes of FRAME's widgets from the bottom up, each (box . snapshot):
@@ -528,8 +538,8 @@ same rows, which the editor makes anew whenever it draws them."
   "Have WIDGET, whose element is at BOX, show SNAPSHOT of FRAME; paint it
 again when that changes what it shows.  True when its element moved or
 changed size."
-  (destructuring-bind (id left top width height kind) box
-    (declare (ignore id width height kind))
+  (destructuring-bind (id left top width height kind &optional radii) box
+    (declare (ignore id width height kind radii))
     (setf (widget-left widget) left
           (widget-top widget) top))
   (let ((old-box (shiftf (widget-box widget) box))
@@ -692,10 +702,11 @@ that the rectangles side by side leave no seam."
                         color)))
 
 (defun paint-cursor-bar (widget column row color cursor-type)
-  (let ((x (local-x widget column))
-        (cell-height (screen-cell-height (widget-screen widget))))
+  (let ((x (local-x widget column)))
     (if (eq :bar cursor-type)
-        (native:native-rect x (local-y widget row) 2 cell-height color)
+        (native:native-rect x (local-y widget row) 2
+                            (- (local-row-bottom widget row) (local-y widget row))
+                            color)
         (native:native-rect x (- (local-row-bottom widget row) 2)
                             (- (local-x widget (1+ column)) x) 2 color))))
 
@@ -766,13 +777,14 @@ bottom-left) when RADIUS is a list (a layer of Clairn's display list)."
            runs
            :from-end t))
 
-(defun paint-modeline (widget snapshot frame &optional bar)
+(defun paint-modeline (widget snapshot frame &optional bar (radii *modeline-radius*))
   "Draw the modeline of SNAPSHOT's window as a bar with rounded corners, with
 a line of light along its top (brighter for the current window).  BAR is
 \(left top width height) in px of WIDGET, the bar's own element, which may
 be wider than the window's cells: the segments at the ends then reach its
 edges.  Without BAR, the bar fills the modeline's row (in the card of a
-floating window).  The segments are clipped to the bar."
+floating window).  RADII: of its corners, a px or a list (see
+CALL-WITH-ROUNDED-CLIP).  The segments are clipped to the bar."
   (let* ((runs (snapshot-modeline snapshot))
          (column (snapshot-x snapshot))
          (end (+ column (snapshot-width snapshot)))
@@ -783,7 +795,9 @@ floating window).  The segments are clipped to the bar."
          (top (if bar (second bar) (local-y widget row)))
          (width (if bar (third bar) (- cells-right left)))
          (height (if bar (fourth bar) (- (local-row-bottom widget row) top)))
-         (radius (min *modeline-radius* (floor height 2)))
+         (radius (if (listp radii)
+                     (mapcar (lambda (r) (min r (floor height 2))) radii)
+                     (min radii (floor height 2))))
          (light (cdr (assoc (if (current-widget-p widget frame) :current :other)
                             *modeline-lights*))))
     (when (and runs (< 0 width) (< 0 height))
@@ -910,7 +924,8 @@ the rest is the bar.  A header that is not the tabs is drawn as any row."
     (ensure-fonts (widget-screen widget))
     (when (and snapshot frame)
       (if (modeline-widget-p widget)
-          (paint-modeline widget snapshot frame (list 0 0 width height))
+          (paint-modeline widget snapshot frame (list 0 0 width height)
+                          (or (seventh (widget-box widget)) *modeline-radius*))
           (paint-window widget width height snapshot frame)))))
 
 (defmethod native:native-paint ((screen screen) width height)
@@ -928,7 +943,7 @@ the rest is the bar.  A header that is not the tabs is drawn as any row."
         (list (- x left)
               (- (cell-y screen (cdr cursor)) top)
               (max 1 (- (cell-x screen (1+ (car cursor))) x))
-              (screen-cell-height screen))))))
+              (- (row-bottom screen (cdr cursor)) (cell-y screen (cdr cursor))))))))
 
 (defmethod native:native-caret-rect ((widget widget))
   (caret-rect (widget-screen widget) (widget-left widget) (widget-top widget)))
@@ -1100,10 +1115,10 @@ which the page styles."
     (otherwise "lem-window lem-floating lem-card")))
 
 (stele/ui:defcomponent lem-window (screen box)
-  (destructuring-bind (id left top width height kind) box
+  (destructuring-bind (id left top width height kind &optional radii) box
     (:div :class (widget-class kind)
-          :style (format nil "left:~Dpx;top:~Dpx;width:~Dpx;height:~Dpx"
-                         left top width height)
+          :style (format nil "left:~Dpx;top:~Dpx;width:~Dpx;height:~Dpx~@[;border-radius:~{~Dpx~^ ~}~]"
+                         left top width height radii)
           :on-mount (lambda (node) (mount-widget screen id node)))))
 
 (stele/ui:defcomponent lem-screen (screen)

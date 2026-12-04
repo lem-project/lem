@@ -23,5 +23,6 @@
                "rove")
   :components ((:module "tests"
                 :components ((:file "keyboard")
-                             (:file "view"))))
+                             (:file "view")
+                             (:file "screen"))))
   :perform (test-op (op c) (symbol-call :rove '#:run c)))

@@ -282,8 +282,12 @@ when it first knows its size, which the editor asks for at once."
             (+ (view:view-y view) (cdr cursor))))))
 
 (defun make-display-frame (implementation)
-  "The frame of what the views show now: the floating windows above the others."
-  (let ((views (stable-sort (copy-list (stele-views implementation))
+  "The frame of what the views show now: the floating windows above the others.
+Only the views of the current frame's windows: those of the other frames of
+frame-multiplexer keep their views, which would cover the current frame's."
+  (let ((views (stable-sort (remove-if-not (lambda (view)
+                                             (lem:get-frame-of-window (view:view-window view)))
+                                           (stele-views implementation))
                             #'<
                             :key (lambda (view)
                                    (if (eq :floating (view:view-kind view)) 1 0))))

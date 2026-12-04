@@ -61,6 +61,15 @@ window does not close now."
   "Close the window once the editor has ended.  Any thread."
   (screen:post-to-screen screen (lambda () (stele/ui:quit-application))))
 
+(defun resize-filter (screen previous)
+  "The filter of the window's events (stele/window:*event-filter*) that
+lets SCREEN fit the display to the window's new size before the page is
+laid out, then gives each event to PREVIOUS (the menus')."
+  (lambda (application event)
+    (when (eq :resize (first event))
+      (screen:resize-screen screen (second event) (third event)))
+    (and previous (funcall previous application event))))
+
 (defun run-window (implementation function)
   "Open the window and run its loop until it closes.  The main thread.
 FUNCTION starts the editor thread (see lem-if:invoke); the screen calls it
@@ -76,7 +85,8 @@ when it first knows its size, which the editor asks for at once."
                   :font-family (lem:config :stele-font-family)
                   :font-size (lem:config :stele-font-size)
                   :line-spacing (lem:config :stele-line-spacing)))
-         (stele/ui:*confirm-quit-function* #'ask-editor-to-exit))
+         (stele/ui:*confirm-quit-function* #'ask-editor-to-exit)
+         (stele/window:*event-filter* (resize-filter screen stele/window:*event-filter*)))
     (setf (stele-screen implementation) screen)
     (stele/window:run-application
      (lambda ()

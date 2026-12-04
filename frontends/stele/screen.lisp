@@ -18,7 +18,8 @@
            :publish-frame
            :post-to-screen
            :call-on-screen
-           :change-font))
+           :change-font
+           :resize-screen))
 (in-package :lem-stele/screen)
 
 ;;; The page of the Stele application shows Lem's display with a widget for
@@ -76,6 +77,10 @@ current one more.")
   '(:other-fill 0.07 :other-text 0.55 :rule 0.14)
   "The shares of the foreground, over the tab bar's color, in the fill of
 the tabs not active, their text, and the line along the bottom of the bar.")
+
+(defparameter *resize-wait* 0.05
+  "The seconds that the window's thread waits, when the window is resized,
+for the editor to lay the display out again, before it draws.")
 
 (defparameter *wheel-pixels-per-line* 100
   "The px of a wheel event (Clairn gives 100 for each notch) that scroll a line.")
@@ -141,6 +146,9 @@ knows its size: starts the editor thread.")
    (focused-widget :initform nil :accessor screen-focused-widget
                    :documentation "The widget that has the keys, or NIL for the background.")
    (apply-requested :initform nil :accessor screen-apply-requested)
+   (resize-behind :initform nil :accessor screen-resize-behind
+                  :documentation "True while the editor has not laid out the display for
+a resize that the window's thread stopped waiting for: it is busy.")
    (wake :initform nil :accessor screen-wake
          :documentation "The function that wakes the window's event loop.")
    (preedit :initform "" :accessor screen-preedit
@@ -256,12 +264,47 @@ window's thread."
   (cons (max 0 (floor (- x (car *margin*)) (screen-cell-width screen)))
         (max 0 (floor (- y (cdr *margin*)) (screen-cell-height screen)))))
 
+(defun grid-size (screen width height)
+  "The columns and the rows of cells in WIDTH x HEIGHT px, less the margins."
+  (values (max 1 (floor (- width (* 2 (car *margin*))) (screen-cell-width screen)))
+          (max 1 (floor (- height (* 2 (cdr *margin*))) (screen-cell-height screen)))))
+
+(defun resize-screen (screen width height)
+  "The window is now WIDTH x HEIGHT px; its page is not laid out yet.  When
+the number of cells changes, have the editor lay the display out again and,
+if it does within *RESIZE-WAIT*, show its frame at once: the page is then
+drawn once at the new size, with what the editor shows at that size, not
+first with the windows where they were.  While the editor is busy (it did
+not lay out in time for an earlier resize), the window does not wait for
+it.  The window's thread."
+  (when (and (screen-element screen) (null (screen-start-function screen)))
+    (ensure-fonts screen)
+    (multiple-value-bind (columns rows) (grid-size screen width height)
+      (unless (and (= columns (screen-columns screen))
+                   (= rows (screen-rows screen)))
+        (setf (screen-columns screen) columns
+              (screen-rows screen) rows)
+        (let ((semaphore (bt2:make-semaphore))
+              (behind (screen-resize-behind screen)))
+          (lem:send-event (lambda ()
+                            (unwind-protect (lem:update-on-display-resized)
+                              (setf (screen-resize-behind screen) nil)
+                              (bt2:signal-semaphore semaphore))))
+          (cond ((or behind
+                     (not (bt2:wait-on-semaphore semaphore :timeout *resize-wait*)))
+                 (setf (screen-resize-behind screen) t))
+                (t
+                 (apply-frame screen)
+                 ;; the widgets' new places on the page before it is laid
+                 ;; out for the new size: laid out and painted once
+                 (stele/ui:flush))))))))
+
 (defun update-grid (screen width height)
   "Fit the display to WIDTH x HEIGHT px, less the margins.  Start the editor
-the first time; after, tell it when the number of cells changed."
-  (let ((columns (max 1 (floor (- width (* 2 (car *margin*))) (screen-cell-width screen))))
-        (rows (max 1 (floor (- height (* 2 (cdr *margin*))) (screen-cell-height screen))))
-        (start (screen-start-function screen)))
+the first time; after, tell it when the number of cells changed (when
+RESIZE-SCREEN did not already)."
+  (multiple-value-bind (columns rows) (grid-size screen width height)
+   (let ((start (screen-start-function screen)))
     (cond (start
            (setf (screen-columns screen) columns
                  (screen-rows screen) rows
@@ -274,7 +317,7 @@ the first time; after, tell it when the number of cells changed."
                (/= rows (screen-rows screen)))
            (setf (screen-columns screen) columns
                  (screen-rows screen) rows)
-           (lem:send-event (lambda () (lem:update-on-display-resized)))))))
+           (lem:send-event (lambda () (lem:update-on-display-resized))))))))
 
 ;;; Where the widgets are
 
@@ -369,8 +412,8 @@ changed size."
 (defun lay-out-again (screen widgets)
   "Have Clairn lay out the elements of WIDGETS again, once Stele has put
 their new places on the page.  Clairn does not when, in the same change of
-the page, a sibling of the element was put on it or taken off: a split
-window kept the size it had."
+the page, a sibling of the element was put on it or taken off
+\(cxxxr/clairn#309): a split window kept the size it had."
   (when widgets
     (post-to-screen screen
                     (lambda ()
@@ -408,15 +451,18 @@ moves the others), and give each widget its window.  The window's thread."
       (let ((boxes (mapcar (lambda (snapshot) (snapshot-box screen snapshot))
                            (frame-snapshots frame)))
             (layout (screen-layout screen)))
-        (unless (equal boxes (layout-entries layout))
-          (setf (layout-entries layout) boxes))
-        (lay-out-again
-         screen
-         (loop :for snapshot :in (frame-snapshots frame)
-               :for box :in boxes
-               :for widget := (gethash (snapshot-id snapshot) (screen-widgets screen))
-               :when (and widget (update-widget widget box snapshot frame))
-                 :collect widget))
+        (let ((moved (loop :for snapshot :in (frame-snapshots frame)
+                           :for box :in boxes
+                           :for widget := (gethash (snapshot-id snapshot) (screen-widgets screen))
+                           :when (and widget (update-widget widget box snapshot frame))
+                             :collect widget))
+              (same-widgets (equal (mapcar #'first boxes)
+                                   (mapcar #'first (layout-entries layout)))))
+          (unless (equal boxes (layout-entries layout))
+            (setf (layout-entries layout) boxes))
+          ;; (only when widgets come or go: see LAY-OUT-AGAIN)
+          (unless same-widgets
+            (lay-out-again screen moved)))
         (forget-widgets screen frame)))))
 
 (defun mount-widget (screen id element)

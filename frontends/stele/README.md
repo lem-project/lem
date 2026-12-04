@@ -95,6 +95,16 @@ for example:
 $ CLAIRN_WINDOW_TEST="wait 3000;text hello;key x ctrl;text 3;wait 500;shot /tmp/lem.png;close" ./lem
 ```
 
+## HTML buffers, the color picker
+
+A window whose buffer is an HTML buffer (`lem:html-buffer`; opening an image
+file makes one) shows its page in an iframe over its rows, and `lem:js-eval`
+runs scripts in it. The mouse and the keys stay the editor's: the page is not
+interactive. Local files are `file:` URLs.
+
+Clicking a color with `color-preview` asks for a color in a dialog of the page.
+
 ## Not supported yet
 
-Images in buffers, HTML buffers and the color picker.
+Images drawn among the text (`image-object`): their images are made by the
+other frontends' own functions. Interacting with the pages of HTML buffers.

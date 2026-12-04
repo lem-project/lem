@@ -23,13 +23,16 @@
             box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.24); }
 .lem-modeline { border-radius: 4px;
                 box-shadow: 0 2px 4px rgba(0, 0, 0, 0.28); }
-.lem-modeline.lem-current { box-shadow: 0 4px 10px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.3); }"
+.lem-modeline.lem-current { box-shadow: 0 4px 10px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.3); }
+.lem-html { border: none; background: white; pointer-events: none; }"
   "The page of the window: the screen fills it, and each of Lem's windows is
 an element placed over the background.  A floating window with a border is a
 card that casts a shadow on what is below it; its radius is the screen's
 *corner-radius*.  The bar of a window's modeline is an element too, above
 the windows, whose shadow falls on the window below it (more for the
-current window); its radius is the screen's *modeline-radius*.")
+current window); its radius is the screen's *modeline-radius*.  A window
+whose buffer is an HTML buffer shows its page in an iframe over its rows;
+the mouse and the keys stay the editor's.")
 
 (defparameter *rule-share* 0.2
   "The share of the foreground in the color of the thin lines (the line
@@ -51,7 +54,8 @@ background: they follow the color theme.")
    :name :stele
    :redraw-after-modifying-floating-window nil
    :underline-color-support t
-   :support-proportional-text t)
+   :support-proportional-text t
+   :html-support t)
   (:documentation "Lem's frontend that draws with Clairn, in a window of Stele."))
 
 (defun current-screen ()
@@ -237,8 +241,26 @@ when it first knows its size, which the editor asks for at once."
   ;; in cells, as the views are: a fraction for proportional text
   (screen:char-advance (stele-screen implementation) character))
 
+(defparameter *local-file-prefix* "\"/local/"
+  "How the pages of Lem's HTML buffers name a local file (in src=\"/local/...\"),
+for the server frontend, which serves them; here they are file: URLs.")
+
+(defun view-html (view)
+  "The page that VIEW's window shows, when its buffer is an HTML buffer, or NIL."
+  (let ((buffer (lem:window-buffer (view:view-window view))))
+    (when (typep buffer 'lem:html-buffer)
+      (let ((html (lem:html-buffer-html buffer)))
+        (with-output-to-string (out)
+          (loop :with start := 0
+                :for found := (search *local-file-prefix* html :start2 start)
+                :do (write-string html out :start start :end (or found (length html)))
+                    (unless found (return))
+                    (write-string "\"file:///" out)
+                    (setf start (+ found (length *local-file-prefix*)))))))))
+
 (defun snapshot-view (view)
-  (screen:make-snapshot :id view
+  (screen:make-snapshot :html (view-html view)
+                        :id view
                         :kind (view:view-kind view)
                         :x (view:view-x view)
                         :y (view:view-y view)
@@ -283,6 +305,9 @@ when it first knows its size, which the editor asks for at once."
     (cons (background 'lem/frame-multiplexer:frame-multiplexer-active-frame-name-attribute)
           (background 'lem/frame-multiplexer:frame-multiplexer-frame-name-attribute))))
 
+(defmethod lem-if:js-eval ((implementation stele) view code &key wait)
+  (screen:js-eval (stele-screen implementation) view code :wait wait))
+
 (defmethod lem-if:update-display ((implementation stele))
   (screen:publish-frame (stele-screen implementation)
                         (make-display-frame implementation)))
@@ -320,6 +345,16 @@ so the display is laid out again)."
       (lem-if:set-font-size implementation (1- size)))))
 
 ;;; The clipboard
+
+#-lem-minimal-build
+(defmethod lem-color-preview:invoke-color-picker ((implementation stele) callback)
+  ;; color-preview's click on a color: the color chosen in the page's
+  ;; dialog replaces it
+  (screen:prompt-for-color (stele-screen implementation)
+                           (lambda (color)
+                             (let ((color (and color (lem:parse-color color))))
+                               (when color
+                                 (lem:send-event (lambda () (funcall callback color))))))))
 
 (defmethod lem-if:clipboard-paste ((implementation stele))
   (screen:call-on-screen (stele-screen implementation) #'platform:clipboard-text))

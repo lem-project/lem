@@ -20,6 +20,8 @@
            :call-on-screen
            :char-advance
            :change-font
+           :prompt-for-color
+           :js-eval
            :resize-screen))
 (in-package :lem-stele/screen)
 
@@ -89,8 +91,10 @@ for the editor to lay the display out again, before it draws.")
 (defstruct snapshot
   "A view as a frame shows it: ID (the view), its kind, position and size
 in cells, rows (a vector of lists of runs) and modeline (a list of runs, or
-NIL)."
-  id kind x y width height use-modeline border border-shape lines modeline)
+NIL).  HTML is the page that the window shows over its rows (its buffer is
+an HTML buffer), or NIL."
+  id kind x y width height use-modeline border border-shape lines modeline
+  (html nil))
 
 (defstruct frame
   "What the screen shows: SNAPSHOTS from the bottom up, the display's
@@ -161,6 +165,9 @@ so that the display reaches the margins: see COLUMN-X and CELL-Y.")
    (applied-frame :initform nil :accessor screen-applied-frame
                   :documentation "The frame the widgets show.")
    (layout :initform (make-instance 'layout) :reader screen-layout)
+   (html-frames :initform (make-hash-table :test 'eq) :reader screen-html-frames
+                :documentation "The iframe element of each window (its snapshot's ID)
+that shows an HTML page, once it is on the page.")
    (widgets :initform (make-hash-table :test 'equal) :reader screen-widgets
             :documentation "The widget of each ID of a box (see FRAME-BOXES), once its
 element is on the page.")
@@ -555,17 +562,37 @@ CURRENT: the current window's."
                 (right-radius (if (and tile (<= (screen-columns screen) end)) 0 *modeline-radius*)))
             (list left-radius right-radius right-radius left-radius)))))
 
+(defun html-id (id)
+  (cons id :html))
+
+(defun html-box (screen snapshot)
+  "The (id left top width height :html html) in px of the iframe over the
+rows of SNAPSHOT's window, which shows its HTML page."
+  (let* ((x (snapshot-x snapshot))
+         (y (snapshot-y snapshot))
+         (left (cell-x screen x))
+         (top (cell-y screen y)))
+    (list (html-id (snapshot-id snapshot))
+          left
+          top
+          (- (cell-x screen (+ x (snapshot-width snapshot))) left)
+          (- (cell-y screen (+ y (snapshot-height snapshot))) top)
+          :html
+          (snapshot-html snapshot))))
+
 (defun frame-boxes (screen frame)
   "The boxes of FRAME's widgets from the bottom up, each (box . snapshot):
-the windows, then the modelines that are widgets of their own (above the
-windows, so their shadows fall on the windows below them), the floating
-windows on top."
+the windows, the HTML pages over the windows that show one, then the
+modelines that are widgets of their own (above the windows, so their
+shadows fall on the windows below them), the floating windows on top."
   (flet ((floating-p (snapshot) (eq :floating (snapshot-kind snapshot))))
     (let ((windows '())
           (modelines '())
           (floating '()))
       (dolist (snapshot (frame-snapshots frame))
         (let ((window (cons (snapshot-box screen snapshot) snapshot))
+              (html (and (snapshot-html snapshot)
+                         (cons (html-box screen snapshot) snapshot)))
               (modeline (and (own-modeline-p snapshot)
                              (cons (modeline-box screen snapshot
                                                  (eq (snapshot-id snapshot)
@@ -573,9 +600,11 @@ windows on top."
                                    snapshot))))
           (cond ((floating-p snapshot)
                  (push window floating)
+                 (when html (push html floating))
                  (when modeline (push modeline floating)))
                 (t
                  (push window windows)
+                 (when html (push html windows))
                  (when modeline (push modeline modelines))))))
       (append (nreverse windows) (nreverse modelines) (nreverse floating)))))
 
@@ -674,7 +703,27 @@ keys, the background takes them."
                      (remhash (widget-id widget) (screen-widgets screen))
                      (when (eq widget (screen-focused-widget screen))
                        (setf (screen-focused-widget screen) nil)
-                       (focus-background screen))))))
+                       (focus-background screen))))
+    (loop :for id :being :the :hash-keys :of (screen-html-frames screen)
+          :unless (member (html-id id) ids :test #'equal)
+            :collect id :into gone
+          :finally (dolist (id gone)
+                     (remhash id (screen-html-frames screen))))))
+
+(defun html-ids (boxes)
+  (loop :for box :in boxes
+        :when (eq :html (sixth box))
+          :collect (first box)))
+
+(defun put-html-frames (screen)
+  "Put the iframes of the new HTML pages on the page now, with the page's
+window current.  Clairn makes the WindowProxy of a frame put on the page
+with the realm of the window that is current: Stele's update after the
+events has none, and fails (\"The value NIL is not of type REALM\",
+cxxxr/clairn#314)."
+  (let ((stele/ui:*backend* (screen-backend screen)))
+    (clairn/script:with-window ((stele/backend:backend-window (screen-backend screen)))
+      (stele/ui:flush))))
 
 (defun apply-frame (screen)
   "Show the last frame the editor published: set the layout (Stele puts the
@@ -697,7 +746,11 @@ moves the others), and give each widget its window.  The window's thread."
               (same-widgets (equal (mapcar #'first boxes)
                                    (mapcar #'first (layout-entries layout)))))
           (unless (equal boxes (layout-entries layout))
-            (setf (layout-entries layout) boxes))
+            (let ((new-html (set-difference (html-ids boxes) (html-ids (layout-entries layout))
+                                            :test #'equal)))
+              (setf (layout-entries layout) boxes)
+              (when new-html
+                (put-html-frames screen))))
           ;; (only when widgets come or go: see LAY-OUT-AGAIN)
           (unless same-widgets
             (lay-out-again screen moved)))
@@ -714,6 +767,26 @@ moves the others), and give each widget its window.  The window's thread."
                                  :test #'equal))))
       (when pair
         (update-widget widget (car pair) (cdr pair) frame)))))
+
+(defun prompt-for-color (screen continuation)
+  "Ask for a color in a dialog of the page, and call CONTINUATION with it
+(a string such as \"#3366cc\") or NIL when it is cancelled, on the window's
+thread; the display has the keys again after.  Any thread."
+  (post-to-screen
+   screen
+   (lambda ()
+     (let ((stele/ui:*backend* (screen-backend screen)))
+       (stele/ui:prompt-for-color
+        "Color"
+        :continuation (lambda (color okp)
+                        (focus-background screen)
+                        (funcall continuation (and okp color))))
+       ;; the keys go to the dialog while it is open
+       (let ((widget (screen-focused-widget screen)))
+         (stele/ui:node-call (screen-backend screen)
+                             (if widget (widget-element widget) (screen-element screen))
+                             "blur"))
+       (stele/ui:flush)))))
 
 (defun change-font (screen &key (family (screen-font-family screen)) (size (screen-font-size screen)))
   "Draw SCREEN with the font FAMILY (NIL: the system's monospace) at SIZE
@@ -1223,6 +1296,36 @@ which the page styles."
     (:left-border "lem-window lem-floating lem-aside")
     (otherwise "lem-window lem-floating lem-card")))
 
+(defun js-eval (screen id code &key wait)
+  "Run the JavaScript CODE in the page that the window ID (its view) shows,
+when it shows one.  With WAIT, wait for it and return its value as a
+string (NIL if it did not run).  Any thread but the window's."
+  (flet ((run ()
+           (let* ((frame (gethash id (screen-html-frames screen)))
+                  (window (and frame (getf (clairn/dom:node-plist frame) :content-window))))
+             (when window
+               (handler-case (clairn/script:window-eval-string window code)
+                 (error (condition)
+                   (log:error "lem-stele: ~A in js-eval" condition)
+                   nil))))))
+    (if wait
+        (call-on-screen screen #'run)
+        (post-to-screen screen #'run))))
+
+(stele/ui:defcomponent lem-html (screen box)
+  (destructuring-bind (id left top width height kind html) box
+    (declare (ignore kind))
+    (:iframe :class "lem-window lem-html"
+             ;; (the size as attributes too: the page's scripts, which run
+             ;; when the iframe is put on the page, see it)
+             :width (princ-to-string width)
+             :height (princ-to-string height)
+             :srcdoc html
+             :style (format nil "left:~Dpx;top:~Dpx;width:~Dpx;height:~Dpx"
+                            left top width height)
+             :on-mount (lambda (node)
+                         (setf (gethash (car id) (screen-html-frames screen)) node)))))
+
 (stele/ui:defcomponent lem-window (screen box)
   (destructuring-bind (id left top width height kind &optional radii) box
     (:div :class (widget-class kind)
@@ -1234,7 +1337,11 @@ which the page styles."
   (:div :class "lem-screen"
         (:div :class "lem-background"
               :on-mount (lambda (node) (mount-background screen node)))
-        (mapcar (lambda (box) (stele/ui:keyed (first box) (lem-window screen box)))
+        (mapcar (lambda (box)
+                  (stele/ui:keyed (first box)
+                                  (if (eq :html (sixth box))
+                                      (lem-html screen box)
+                                      (lem-window screen box))))
                 (layout-entries (screen-layout screen)))))
 
 (defun screen-component (screen)

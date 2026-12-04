@@ -2,7 +2,7 @@
   (:use :cl)
   (:local-nicknames (:screen :lem-stele/screen)
                     (:view :lem-stele/view)
-                    (:platform :clairn.platform))
+                    (:platform :clairn/platform))
   (:export :stele))
 (in-package :lem-stele)
 

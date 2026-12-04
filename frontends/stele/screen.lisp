@@ -1,7 +1,7 @@
 (defpackage :lem-stele/screen
   (:use :cl)
-  (:local-nicknames (:native :clairn.native-element)
-                    (:platform :clairn.platform)
+  (:local-nicknames (:native :clairn/native-element)
+                    (:platform :clairn/platform)
                     (:keyboard :lem-stele/keyboard)
                     (:view :lem-stele/view))
   (:export :screen
@@ -1023,7 +1023,7 @@ the rest is the bar.  A header that is not the tabs is drawn as any row."
 
 (defun handle-event (screen event left top)
   "Handle the window's EVENT given to an element at LEFT, TOP px of the page
-\(see clairn.native-element:native-event); true when it was taken."
+\(see clairn/native-element:native-event); true when it was taken."
   (destructuring-bind (kind &rest arguments) event
     (case kind
       (:key

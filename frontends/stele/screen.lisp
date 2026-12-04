@@ -124,6 +124,10 @@ the component of the screen shows."))
    (start-function :initarg :start-function :accessor screen-start-function
                    :documentation "Called once with no arguments when the screen first
 knows its size: starts the editor thread.")
+   (input-function :initarg :input-function :initform nil :reader screen-input-function
+                   :documentation "Called with no arguments on the window's thread
+before each input (a key, text, a press of a mouse button, the wheel) is
+given to the editor, or NIL.")
    (font-family :initarg :font-family :initform nil :accessor screen-font-family)
    (font-size :initarg :font-size :initform *default-font-size* :accessor screen-font-size)
    (fonts :initform nil :accessor screen-fonts
@@ -185,10 +189,12 @@ for the bar of the window's modeline.")
 or of the bar of its modeline.  LEFT and TOP are where its element is on
 the page, in px."))
 
-(defun make-screen (start-function &key font-family font-size line-spacing)
-  "Return a screen that calls START-FUNCTION when it first knows its size."
+(defun make-screen (start-function &key font-family font-size line-spacing input-function)
+  "Return a screen that calls START-FUNCTION when it first knows its size,
+and INPUT-FUNCTION (see the slot) before each input."
   (make-instance 'screen
                  :start-function start-function
+                 :input-function input-function
                  :font-family font-family
                  :font-size (or font-size *default-font-size*)
                  :line-spacing (or line-spacing *default-line-spacing*)))
@@ -1040,6 +1046,9 @@ the rest is the bar.  A header that is not the tabs is drawn as any row."
   "Handle the window's EVENT given to an element at LEFT, TOP px of the page
 \(see clairn/native-element:native-event); true when it was taken."
   (destructuring-bind (kind &rest arguments) event
+    (let ((input-function (screen-input-function screen)))
+      (when (and input-function (member kind '(:key :text :mouse-down :wheel)))
+        (funcall input-function)))
     (case kind
       (:key
        (destructuring-bind (name &optional ctrl alt shift) arguments

@@ -2,6 +2,7 @@
   (:use :cl)
   (:local-nicknames (:screen :lem-stele/screen)
                     (:view :lem-stele/view)
+                    (:cursor-blink :lem-stele/cursor-blink)
                     (:platform :clairn/platform))
   (:export :stele))
 (in-package :lem-stele)
@@ -42,6 +43,8 @@ background: they follow the color theme.")
    (foreground :initform (lem:make-color #xd8 #xd8 #xd4) :accessor stele-foreground)
    (background :initform (lem:make-color #x1e #x1f #x22) :accessor stele-background)
    (cursor-type :initform :box :accessor stele-cursor-type)
+   (cursor-blink :initform (cursor-blink:make-cursor-blink) :reader stele-cursor-blink
+                 :documentation "The cursor's blink (see cursor-blink.lisp).")
    (title :initform "Lem" :accessor stele-title)
    (fullscreen :initform nil :accessor stele-fullscreen))
   (:default-initargs
@@ -66,6 +69,15 @@ window does not close now."
   "Close the window once the editor has ended.  Any thread."
   (screen:post-to-screen screen (lambda () (stele/ui:quit-application))))
 
+(defun restart-cursor-blink (implementation)
+  "Show the cursor and blink it from the start once the editor is idle;
+draw again when that shows it.  Sent to the editor before each input, so
+that the cursor is shown when the editor draws after the input's command."
+  (lem:send-event
+   (lambda ()
+     (when (cursor-blink:restart-cursor-blink (stele-cursor-blink implementation))
+       (lem:redraw-display)))))
+
 (defun resize-filter (screen previous)
   "The filter of the window's events (stele/window:*event-filter*) that
 lets SCREEN fit the display to the window's new size before the page is
@@ -87,12 +99,15 @@ when it first knows its size, which the editor asks for at once."
                                (when report
                                  (format *error-output* "~&~A~%" report))
                                (end-window (stele-screen implementation)))))
+                  :input-function (lambda () (restart-cursor-blink implementation))
                   :font-family (lem:config :stele-font-family)
                   :font-size (lem:config :stele-font-size)
                   :line-spacing (lem:config :stele-line-spacing)))
          (stele/ui:*confirm-quit-function* #'ask-editor-to-exit)
          (stele/window:*event-filter* (resize-filter screen stele/window:*event-filter*)))
     (setf (stele-screen implementation) screen)
+    ;; the cursor blinks from the start, before any input
+    (restart-cursor-blink implementation)
     (stele/window:run-application
      (lambda ()
        (stele/ui:mount (screen:screen-component screen) "#app"))
@@ -127,6 +142,9 @@ when it first knows its size, which the editor asks for at once."
 
 (defmethod lem-if:update-cursor-shape ((implementation stele) cursor-type)
   (setf (stele-cursor-type implementation) cursor-type))
+
+(defmethod lem-if:cursor-blink-off-p ((implementation stele))
+  (cursor-blink:cursor-blink-off-p (stele-cursor-blink implementation)))
 
 (defmethod lem-if:display-width ((implementation stele))
   (screen:screen-columns (stele-screen implementation)))

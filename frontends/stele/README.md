@@ -62,6 +62,7 @@ size and save it.
 | `screen.lisp` | The widgets and the background: their places on the page, painting, the window's events as Lem's |
 | `view.lisp` | Views: Lem's drawing objects as runs of cells, drawn on the editor thread |
 | `keyboard.lisp` | Clairn's key events as Lem's keys |
+| `cursor-blink.lisp` | The cursor's blink while the editor waits for input |
 
 Two threads share the work. Lem's editor thread draws the rows of the views and,
 at each `lem-if:update-display`, publishes a frame, which is never changed after.
@@ -91,4 +92,4 @@ $ CLAIRN_WINDOW_TEST="wait 3000;text hello;key x ctrl;text 3;wait 500;shot /tmp/
 ## Not supported yet
 
 Images in buffers, icon fonts, proportional text (`variable-text-object`),
-HTML buffers, the color picker, and the cursor's blinking.
+HTML buffers and the color picker.

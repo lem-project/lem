@@ -13,6 +13,7 @@
                "trivial-main-thread")
   :serial t
   :components ((:file "keyboard")
+               (:file "cursor-blink")
                (:file "view")
                (:file "screen")
                (:file "stele"))

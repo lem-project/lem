@@ -48,12 +48,14 @@
 (defstruct (run (:constructor make-run (column width string foreground background
                                         &key bold underline cursor font)))
   "WIDTH cells from COLUMN filled with BACKGROUND, and STRING (or NIL for
-none) drawn over them in FOREGROUND.  UNDERLINE is NIL or the color of the
+none) drawn over them in FOREGROUND.  Proportional text (see FONT) makes
+COLUMN and WIDTH fractions of cells.  UNDERLINE is NIL or the color of the
 line under the text.  CURSOR is true when the run is the cursor.  FONT is
-the font of STRING: NIL for the display's, or the name of the file of an
-icon font (see lem:icon-value), whose family has that name."
-  (column 0 :type fixnum)
-  (width 0 :type fixnum)
+the font of STRING: NIL for the display's, :variable for the proportional
+font, or the name of the file of an icon font (see lem:icon-value), whose
+family has that name."
+  (column 0 :type real)
+  (width 0 :type real)
   (string nil)
   foreground
   background
@@ -178,17 +180,27 @@ other frontends draw a box cursor."
   (:method ((object extend-to-eol-object)) 0)
   (:method ((object line-end-object))
     (lem:string-width (text-object-string object)))
+  (:method ((object variable-text-object))
+    (variable-text-width (text-object-string object)))
   (:method ((object image-object)) 0))
 
-(defun text-run (string attribute column defaults &optional font)
-  "The run of STRING drawn with ATTRIBUTE from COLUMN, in FONT (see RUN).
-DEFAULTS is
+(defun variable-text-width (string)
+  "The cells that STRING takes in the proportional font: the sum of the
+advances of its characters (see lem-if:char-pixel-width), as Lem measures
+it to wrap the lines."
+  (let ((implementation (lem:implementation)))
+    (loop :for character :across string
+          :sum (lem-if:char-pixel-width implementation character))))
+
+(defun text-run (string attribute column defaults &optional font width)
+  "The run of STRING drawn with ATTRIBUTE from COLUMN, in FONT (see RUN), WIDTH
+cells wide (by default, those of STRING in the display's font).  DEFAULTS is
 \(foreground . background), the colors where ATTRIBUTE says none."
   (let ((attribute (lem:ensure-attribute attribute nil)))
     (multiple-value-bind (foreground background)
         (attribute-colors attribute :foreground (car defaults) :background (cdr defaults))
       (make-run column
-                (lem:string-width string)
+                (or width (lem:string-width string))
                 string
                 foreground
                 background
@@ -207,6 +219,11 @@ of VIEW.  DEFAULTS is (foreground . background), the colors of what says none.")
 (defmethod object-runs ((object text-object) column view defaults)
   (declare (ignore view))
   (list (text-run (text-object-string object) (text-object-attribute object) column defaults)))
+
+(defmethod object-runs ((object variable-text-object) column view defaults)
+  (declare (ignore view))
+  (list (text-run (text-object-string object) (text-object-attribute object) column defaults
+                  :variable (object-width object))))
 
 (defmethod object-runs ((object icon-object) column view defaults)
   (declare (ignore view))

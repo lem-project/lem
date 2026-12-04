@@ -50,6 +50,7 @@ open it.
 | `:stele-font-family` | The font family (default: the system's monospace) |
 | `:stele-font-size` | The font size in px (default: 15) |
 | `:stele-line-spacing` | The height of a row, in heights of the font's line (default: 1.1) |
+| `:stele-variable-font-family` | The proportional font of `variable-pitch-mode` (default: the system's sans-serif) |
 
 `M-x font-size-increase`, `font-size-decrease` and `font-size-set` change the
 size and save it.
@@ -96,5 +97,4 @@ $ CLAIRN_WINDOW_TEST="wait 3000;text hello;key x ctrl;text 3;wait 500;shot /tmp/
 
 ## Not supported yet
 
-Images in buffers, proportional text (`variable-text-object`), HTML buffers
-and the color picker.
+Images in buffers, HTML buffers and the color picker.

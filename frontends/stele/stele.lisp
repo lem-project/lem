@@ -50,7 +50,8 @@ background: they follow the color theme.")
   (:default-initargs
    :name :stele
    :redraw-after-modifying-floating-window nil
-   :underline-color-support t)
+   :underline-color-support t
+   :support-proportional-text t)
   (:documentation "Lem's frontend that draws with Clairn, in a window of Stele."))
 
 (defun current-screen ()
@@ -102,7 +103,8 @@ when it first knows its size, which the editor asks for at once."
                   :input-function (lambda () (restart-cursor-blink implementation))
                   :font-family (lem:config :stele-font-family)
                   :font-size (lem:config :stele-font-size)
-                  :line-spacing (lem:config :stele-line-spacing)))
+                  :line-spacing (lem:config :stele-line-spacing)
+                  :variable-font-family (lem:config :stele-variable-font-family)))
          (stele/ui:*confirm-quit-function* #'ask-editor-to-exit)
          (stele/window:*event-filter* (resize-filter screen stele/window:*event-filter*)))
     (setf (stele-screen implementation) screen)
@@ -230,6 +232,10 @@ when it first knows its size, which the editor asks for at once."
 
 (defmethod lem-if:get-char-height ((implementation stele))
   1)
+
+(defmethod lem-if:char-pixel-width ((implementation stele) character)
+  ;; in cells, as the views are: a fraction for proportional text
+  (screen:char-advance (stele-screen implementation) character))
 
 (defun snapshot-view (view)
   (screen:make-snapshot :id view

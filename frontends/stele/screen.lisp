@@ -18,6 +18,7 @@
            :publish-frame
            :post-to-screen
            :call-on-screen
+           :char-advance
            :change-font
            :resize-screen))
 (in-package :lem-stele/screen)
@@ -130,6 +131,14 @@ before each input (a key, text, a press of a mouse button, the wheel) is
 given to the editor, or NIL.")
    (font-family :initarg :font-family :initform nil :accessor screen-font-family)
    (font-size :initarg :font-size :initform *default-font-size* :accessor screen-font-size)
+   (variable-font-family :initarg :variable-font-family :initform nil
+                         :accessor screen-variable-font-family
+                         :documentation "The family of the proportional font, or NIL for the
+system's sans-serif.")
+   (advances :initform (make-hash-table) :accessor screen-advances
+             :documentation "The advance of each character measured in the proportional
+font, in cells, by the editor thread (see CHAR-ADVANCE).  A new table when
+the fonts change.")
    (fonts :initform nil :accessor screen-fonts
           :documentation "(regular . bold), opened on the window's thread.")
    (other-fonts :initform (make-hash-table :test 'equal) :reader screen-other-fonts
@@ -192,12 +201,14 @@ for the bar of the window's modeline.")
 or of the bar of its modeline.  LEFT and TOP are where its element is on
 the page, in px."))
 
-(defun make-screen (start-function &key font-family font-size line-spacing input-function)
+(defun make-screen (start-function &key font-family font-size line-spacing input-function
+                                        variable-font-family)
   "Return a screen that calls START-FUNCTION when it first knows its size,
 and INPUT-FUNCTION (see the slot) before each input."
   (make-instance 'screen
                  :start-function start-function
                  :input-function input-function
+                 :variable-font-family variable-font-family
                  :font-family font-family
                  :font-size (or font-size *default-font-size*)
                  :line-spacing (or line-spacing *default-line-spacing*)))
@@ -273,10 +284,32 @@ name (a missing file is skipped).  The window's thread, once."
 thread."
   (if (null font)
       (if bold (cdr (screen-fonts screen)) (car (screen-fonts screen)))
-      (let ((fonts (screen-other-fonts screen)))
-        (or (gethash font fonts)
-            (setf (gethash font fonts)
-                  (native:native-font (list font) (screen-font-size screen)))))))
+      (let ((fonts (screen-other-fonts screen))
+            (key (if (and bold (eq :variable font)) :variable-bold font)))
+        (or (gethash key fonts)
+            (setf (gethash key fonts)
+                  (if (eq :variable font)
+                      (native:native-font (let ((family (screen-variable-font-family screen)))
+                                            (if family (list family :sans-serif) (list :sans-serif)))
+                                          (screen-font-size screen)
+                                          :weight (if bold 700 400))
+                      (native:native-font (list font) (screen-font-size screen))))))))
+
+(defun char-advance (screen character)
+  "How far CHARACTER advances proportional text, in cells.  The editor
+thread: the fonts are the window's thread's, which measures printable
+ASCII when it opens them, and another character the first time it is
+asked for (the editor waits for it); the advances are kept."
+  (let ((advances (screen-advances screen)))
+    (or (gethash character advances)
+        (setf (gethash character advances)
+              (or (call-on-screen
+                   screen
+                   (lambda ()
+                     (ensure-fonts screen)
+                     (measure-advance screen character)))
+                  ;; (the window did not answer: as the display's font)
+                  (lem:char-width character 0))))))
 
 (defun open-fonts (screen)
   "Open the fonts of SCREEN and measure its cells: a row is the font's line
@@ -296,7 +329,19 @@ window's thread."
     (setf (screen-fonts screen) (cons regular bold)
           (screen-cell-width screen) (platform:text-width regular "0" 0 1)
           (screen-cell-height screen) cell-height
-          (screen-baseline screen) (round (+ ascent (/ (- cell-height line) 2))))))
+          (screen-baseline screen) (round (+ ascent (/ (- cell-height line) 2))))
+    ;; the editor finds the advances of printable ASCII measured: it does
+    ;; not wait for the window for them (a new table, whole when it is set)
+    (let ((advances (make-hash-table)))
+      (loop :for code :from 32 :below 127
+            :for character := (code-char code)
+            :do (setf (gethash character advances) (measure-advance screen character)))
+      (setf (screen-advances screen) advances))))
+
+(defun measure-advance (screen character)
+  "How far CHARACTER advances proportional text, in cells.  The window's thread."
+  (/ (platform:text-width (run-font screen :variable nil) (string character) 0 1)
+     (screen-cell-width screen)))
 
 (defun ensure-fonts (screen)
   (unless (screen-fonts screen)
@@ -716,12 +761,14 @@ monospace font draws them one cell apart.  Others are drawn cell by cell."
 
 (defun paint-text (widget string column row color bold &key (dy 0) font)
   "Draw STRING from the cell COLUMN of ROW in COLOR, DY px lower, in FONT
-\(see view:run-font)."
+\(see view:run-font).  The display's font draws characters other than
+printable ASCII a cell or two apart, as Lem lays them out; the
+proportional font draws the string as it is."
   (let* ((screen (widget-screen widget))
          (opened (run-font screen font bold))
          (baseline (+ (local-y widget row) (screen-baseline screen) dy)))
     (flet ((x (cell) (- (column-x screen cell) (widget-left widget))))
-      (if (simple-text-p string)
+      (if (or (simple-text-p string) (eq :variable font))
           (native:native-text (x column) baseline string opened color)
           (loop :with cell := column
                 :for character :across string
@@ -1046,6 +1093,12 @@ the rest is the bar.  A header that is not the tabs is drawn as any row."
     (3 :button-3)
     (4 :button-4)))
 
+(defun pixel-column (screen x)
+  "The cells from the display's left edge to X px of the page, a fraction:
+Lem's \"pixel\" x of the mouse (lem-if:get-char-width is 1), which places
+a click in proportional text."
+  (max 0 (/ (- x (car *margin*)) (screen-cell-width screen))))
+
 (defun handle-mouse-down (screen x y button count)
   (let ((button (mouse-button button))
         (cell (pixel-cell screen x y)))
@@ -1054,14 +1107,18 @@ the rest is the bar.  A header that is not the tabs is drawn as any row."
             (screen-pointer-cell screen) cell)
       ;; Lem counts in cells here (lem-if:get-char-width is 1), and so do
       ;; its "pixels".
-      (lem:receive-mouse-button-down (car cell) (cdr cell) (car cell) (cdr cell) button count))))
+      (lem:receive-mouse-button-down (car cell) (cdr cell)
+                                     (pixel-column screen x) (cdr cell)
+                                     button count))))
 
 (defun handle-mouse-up (screen x y button)
   (let ((button (mouse-button button))
         (cell (pixel-cell screen x y)))
     (setf (screen-pressed-button screen) nil)
     (when button
-      (lem:receive-mouse-button-up (car cell) (cdr cell) (car cell) (cdr cell) button))))
+      (lem:receive-mouse-button-up (car cell) (cdr cell)
+                                   (pixel-column screen x) (cdr cell)
+                                   button))))
 
 (defun handle-mouse-move (screen x y)
   (let ((cell (pixel-cell screen x y)))

@@ -8,7 +8,9 @@ The window is a Stele application whose page has a widget for each of Lem's
 windows (the tiled ones, the header and the floating ones). Each widget is an
 element of its own, placed where its window is, and is a Clairn *native
 element*: a Lisp object paints its picture and receives the keys, text, input
-method and mouse events over it. Below the widgets, a background element as
+method and mouse events over it. The bar of each window's modeline is a widget
+of its own too, above the windows, so that the page casts its shadow (CSS
+`box-shadow`) on the window below it. Below the widgets, a background element as
 large as the page paints the display's background, measures the display and
 takes the keys when no widget has them. Lem lays the display out in cells, as
 it does for a terminal (`lem-if:get-char-width` is 1), and the screen turns the

@@ -26,7 +26,8 @@
 ;;; each of Lem's windows: an element of its own, placed where the window
 ;;; is, which is a native element of Clairn (docs/gui-engine.md 5.6 in
 ;;; Clairn) that paints the window (NATIVE-PAINT) and gets the window
-;;; system's events over it (NATIVE-EVENT).  Below them, the background is
+;;; system's events over it (NATIVE-EVENT).  The bar of a window's modeline
+;;; is a widget of its own, above the windows, which the page shadows.  Below them, the background is
 ;;; a native element as large as the page: it paints the display's
 ;;; background, measures the display, and takes the keys when no widget has
 ;;; them.
@@ -55,14 +56,13 @@
 (defparameter *modeline-radius* 4
   "The px of the rounded corners of a modeline's bar.")
 
-(defparameter *modeline-edges*
-  '((:current 0.16 0.5)
-    (:other 0.08 0.3))
-  "How the modelines of the current window and of the others stand out of
-the display: (light shade), the share of the foreground in the line of
-light along the top of the bar, and the alpha of the black line along its
-bottom.  The bar fills its row, so it looks raised by its edges, and the
-current one more.")
+(defparameter *modeline-lights*
+  '((:current . 0.16)
+    (:other . 0.08))
+  "The share of the foreground in the line of light along the top of the
+modeline's bar, for the current window and for the others.  The bar is an
+element of its own, which the page shadows (*css* of stele.lisp): with the
+light along its top, it looks raised over the windows.")
 
 (defparameter *tab-inset* 5
   "The px between the top of the header's row and the top of its tabs.")
@@ -145,8 +145,9 @@ the display reaches the margins: see CELL-X and CELL-Y.")
    (applied-frame :initform nil :accessor screen-applied-frame
                   :documentation "The frame the widgets show.")
    (layout :initform (make-instance 'layout) :reader screen-layout)
-   (widgets :initform (make-hash-table :test 'eq) :reader screen-widgets
-            :documentation "The widget of each snapshot's ID, once its element is on the page.")
+   (widgets :initform (make-hash-table :test 'equal) :reader screen-widgets
+            :documentation "The widget of each ID of a box (see FRAME-BOXES), once its
+element is on the page.")
    (focused-widget :initform nil :accessor screen-focused-widget
                    :documentation "The widget that has the keys, or NIL for the background.")
    (apply-requested :initform nil :accessor screen-apply-requested)
@@ -169,7 +170,9 @@ object, and what the widgets share."))
 
 (defclass widget ()
   ((screen :initarg :screen :reader widget-screen)
-   (id :initarg :id :reader widget-id)
+   (id :initarg :id :reader widget-id
+       :documentation "The ID of its box: its window's view, or (view . :modeline)
+for the bar of the window's modeline.")
    (element :initarg :element :reader widget-element)
    (box :initform nil :accessor widget-box
         :documentation "(id left top width height) of its element, as the layout says.")
@@ -178,8 +181,9 @@ object, and what the widgets share."))
    (snapshot :initform nil :accessor widget-snapshot)
    (frame :initform nil :accessor widget-frame
           :documentation "The frame whose colors the widget paints with."))
-  (:documentation "The native object of the element of one of Lem's windows.
-LEFT and TOP are where its element is on the page, in px."))
+  (:documentation "The native object of the element of one of Lem's windows,
+or of the bar of its modeline.  LEFT and TOP are where its element is on
+the page, in px."))
 
 (defun make-screen (start-function &key font-family font-size line-spacing)
   "Return a screen that calls START-FUNCTION when it first knows its size."
@@ -404,6 +408,70 @@ and the line on its left."
     (list (snapshot-id snapshot) left top (- right left) (- bottom top)
           (if (bordered-p snapshot) (snapshot-border-shape snapshot) (snapshot-kind snapshot)))))
 
+(defun own-modeline-p (snapshot)
+  "True when SNAPSHOT's window has a modeline that is a widget of its own,
+over the window's last row: all but those of floating windows with a
+border, which have it inside their card."
+  (and (snapshot-use-modeline snapshot)
+       (not (bordered-p snapshot))))
+
+(defun modeline-id (id)
+  (cons id :modeline))
+
+(defun modeline-id-p (id)
+  (and (consp id) (eq :modeline (cdr id))))
+
+(defun window-id (id)
+  "The ID of the window of the box ID (a window's or its modeline's)."
+  (if (modeline-id-p id) (car id) id))
+
+(defun modeline-box (screen snapshot current)
+  "The (id left top width height kind) in px of the bar of SNAPSHOT's
+modeline: its row, the window's width.  CURRENT: the current window's."
+  (let* ((x (snapshot-x snapshot))
+         (row (+ (snapshot-y snapshot) (snapshot-height snapshot)))
+         (left (cell-x screen x))
+         (top (cell-y screen row)))
+    (list (modeline-id (snapshot-id snapshot))
+          left
+          top
+          (- (cell-x screen (+ x (snapshot-width snapshot))) left)
+          (- (row-bottom screen row) top)
+          (if current :modeline-current :modeline))))
+
+(defun frame-boxes (screen frame)
+  "The boxes of FRAME's widgets from the bottom up, each (box . snapshot):
+the windows, then the modelines that are widgets of their own (above the
+windows, so their shadows fall on the windows below them), the floating
+windows on top."
+  (flet ((floating-p (snapshot) (eq :floating (snapshot-kind snapshot))))
+    (let ((windows '())
+          (modelines '())
+          (floating '()))
+      (dolist (snapshot (frame-snapshots frame))
+        (let ((window (cons (snapshot-box screen snapshot) snapshot))
+              (modeline (and (own-modeline-p snapshot)
+                             (cons (modeline-box screen snapshot
+                                                 (eq (snapshot-id snapshot)
+                                                     (frame-current frame)))
+                                   snapshot))))
+          (cond ((floating-p snapshot)
+                 (push window floating)
+                 (when modeline (push modeline floating)))
+                (t
+                 (push window windows)
+                 (when modeline (push modeline modelines))))))
+      (append (nreverse windows) (nreverse modelines) (nreverse floating)))))
+
+(defun same-modeline-p (old new)
+  "True when the snapshots OLD and NEW show the same modeline at the same place."
+  (and old
+       (eql (snapshot-x old) (snapshot-x new))
+       (eql (snapshot-y old) (snapshot-y new))
+       (eql (snapshot-width old) (snapshot-width new))
+       (eql (snapshot-height old) (snapshot-height new))
+       (eq (snapshot-modeline old) (snapshot-modeline new))))
+
 (defun same-rows-p (old new)
   "True when the snapshots OLD and NEW show the same: the same place and the
 same rows, which the editor makes anew whenever it draws them."
@@ -416,7 +484,9 @@ same rows, which the editor makes anew whenever it draws them."
        (eq (snapshot-use-modeline old) (snapshot-use-modeline new))
        (eql (snapshot-border old) (snapshot-border new))
        (eq (snapshot-border-shape old) (snapshot-border-shape new))
-       (eq (snapshot-modeline old) (snapshot-modeline new))
+       ;; (a modeline of its own is another widget's)
+       (or (own-modeline-p new)
+           (eq (snapshot-modeline old) (snapshot-modeline new)))
        (= (length (snapshot-lines old)) (length (snapshot-lines new)))
        (every #'eq (snapshot-lines old) (snapshot-lines new))))
 
@@ -430,8 +500,12 @@ same rows, which the editor makes anew whenever it draws them."
        (equalp (frame-border old) (frame-border new))
        (equalp (frame-tabs old) (frame-tabs new))))
 
+(defun modeline-widget-p (widget)
+  (modeline-id-p (widget-id widget)))
+
 (defun current-widget-p (widget frame)
-  (eq (widget-id widget) (frame-current frame)))
+  "True when WIDGET is the current window's, or its modeline's."
+  (eq (window-id (widget-id widget)) (frame-current frame)))
 
 (defun widget-repaint (widget)
   (native:native-invalidate (widget-element widget)))
@@ -449,7 +523,9 @@ changed size."
         (old-frame (widget-frame widget)))
     (setf (widget-snapshot widget) snapshot
           (widget-frame widget) frame)
-    (unless (and (same-rows-p old-snapshot snapshot)
+    (unless (and (if (modeline-widget-p widget)
+                     (same-modeline-p old-snapshot snapshot)
+                     (same-rows-p old-snapshot snapshot))
                  (same-look-p old-frame frame)
                  (eq (current-widget-p widget old-frame) (current-widget-p widget frame)))
       (widget-repaint widget))
@@ -473,9 +549,10 @@ the page, a sibling of the element was put on it or taken off
 (defun forget-widgets (screen frame)
   "Forget the widgets of the windows FRAME no longer has.  When one had the
 keys, the background takes them."
-  (let ((ids (mapcar #'snapshot-id (frame-snapshots frame))))
+  (let ((ids (mapcar (lambda (pair) (first (car pair)))
+                     (frame-boxes screen frame))))
     (loop :for widget :being :the :hash-values :of (screen-widgets screen)
-          :unless (member (widget-id widget) ids)
+          :unless (member (widget-id widget) ids :test #'equal)
             :collect widget :into gone
           :finally (dolist (widget gone)
                      (remhash (widget-id widget) (screen-widgets screen))
@@ -494,12 +571,11 @@ moves the others), and give each widget its window.  The window's thread."
         ;; the background shows the display's background color
         (native:native-invalidate (screen-element screen)))
       (setf (screen-applied-frame screen) frame)
-      (let ((boxes (mapcar (lambda (snapshot) (snapshot-box screen snapshot))
-                           (frame-snapshots frame)))
-            (layout (screen-layout screen)))
-        (let ((moved (loop :for snapshot :in (frame-snapshots frame)
-                           :for box :in boxes
-                           :for widget := (gethash (snapshot-id snapshot) (screen-widgets screen))
+      (let* ((pairs (frame-boxes screen frame))
+             (boxes (mapcar #'car pairs))
+             (layout (screen-layout screen)))
+        (let ((moved (loop :for (box . snapshot) :in pairs
+                           :for widget := (gethash (first box) (screen-widgets screen))
                            :when (and widget (update-widget widget box snapshot frame))
                              :collect widget))
               (same-widgets (equal (mapcar #'first boxes)
@@ -517,9 +593,11 @@ moves the others), and give each widget its window.  The window's thread."
         (frame (screen-applied-frame screen)))
     (setf (gethash id (screen-widgets screen)) widget)
     (native:attach-native-element element widget)
-    (let ((snapshot (and frame (find id (frame-snapshots frame) :key #'snapshot-id))))
-      (when snapshot
-        (update-widget widget (snapshot-box screen snapshot) snapshot frame)))))
+    (let ((pair (and frame (find id (frame-boxes screen frame)
+                                 :key (lambda (pair) (first (car pair)))
+                                 :test #'equal))))
+      (when pair
+        (update-widget widget (car pair) (cdr pair) frame)))))
 
 (defun change-font (screen &key (family (screen-font-family screen)) (size (screen-font-size screen)))
   "Draw SCREEN with the font FAMILY (NIL: the system's monospace) at SIZE
@@ -669,9 +747,9 @@ bottom-left) when RADIUS is a list (a layer of Clairn's display list)."
 
 (defun paint-modeline (widget snapshot frame)
   "Draw the modeline of SNAPSHOT's window as a bar with rounded corners that
-fills its row and looks raised: a line of light along its top, a shade
-along its bottom (stronger for the current window).  Its segments are
-clipped to the bar."
+fills its row, with a line of light along its top (brighter for the
+current window).  Its segments are clipped to the bar.  WIDGET is the
+bar's own, or the card of a floating window."
   (let* ((runs (snapshot-modeline snapshot))
          (column (snapshot-x snapshot))
          (row (+ (snapshot-y snapshot) (snapshot-height snapshot)))
@@ -679,11 +757,10 @@ clipped to the bar."
          (top (local-y widget row))
          (width (- (local-x widget (+ column (snapshot-width snapshot))) left))
          (height (- (local-row-bottom widget row) top))
-         (radius (min *modeline-radius* (floor height 2))))
-    (destructuring-bind (light shade)
-        (rest (assoc (if (current-widget-p widget frame) :current :other) *modeline-edges*))
-      (paint-cells widget column row (snapshot-width snapshot) 1 (rgb :background frame))
-      (when (and runs (< 0 width) (< 0 height))
+         (radius (min *modeline-radius* (floor height 2)))
+         (light (cdr (assoc (if (current-widget-p widget frame) :current :other)
+                            *modeline-lights*))))
+    (when (and runs (< 0 width) (< 0 height))
         (call-with-rounded-clip
          left top width height radius
          (lambda ()
@@ -691,8 +768,7 @@ clipped to the bar."
              (paint-run widget run column row frame))
            (native:native-rect left top width 1
                                (rgb (list :mix :foreground (view:run-background (first runs)) light)
-                                    frame))
-           (native:native-rect left (+ top height -1) width 1 (list 0 0 0 shade))))))))
+                                    frame)))))))
 
 (defun tab-share (name)
   (getf *tab-shares* name))
@@ -791,7 +867,7 @@ the rest is the bar.  A header that is not the tabs is drawn as any row."
                   (dolist (run runs)
                     (paint-run widget run x row frame))))
     (native:native-unclip)
-    (when (snapshot-use-modeline snapshot)
+    (when (and (snapshot-use-modeline snapshot) (not (own-modeline-p snapshot)))
       (paint-modeline widget snapshot frame))
     (when (current-widget-p widget frame)
       (paint-preedit widget frame))))
@@ -801,7 +877,9 @@ the rest is the bar.  A header that is not the tabs is drawn as any row."
         (frame (widget-frame widget)))
     (ensure-fonts (widget-screen widget))
     (when (and snapshot frame)
-      (paint-window widget width height snapshot frame))))
+      (if (modeline-widget-p widget)
+          (paint-modeline widget snapshot frame)
+          (paint-window widget width height snapshot frame)))))
 
 (defmethod native:native-paint ((screen screen) width height)
   (ensure-fonts screen)
@@ -978,10 +1056,13 @@ while its loop runs."
 
 (defun widget-class (kind)
   "The classes of the element of a widget of a window of KIND (:tile, :header,
-:floating), or of a floating window with a border of KIND (:drop-curtain,
-:left-border...), which the page styles."
+:floating), of a floating window with a border of KIND (:drop-curtain,
+:left-border...), or of a modeline's bar (:modeline, :modeline-current),
+which the page styles."
   (case kind
     ((:tile :header) "lem-window")
+    (:modeline "lem-window lem-modeline")
+    (:modeline-current "lem-window lem-modeline lem-current")
     (:floating "lem-window lem-floating")
     (:left-border "lem-window lem-floating lem-aside")
     (otherwise "lem-window lem-floating lem-card")))

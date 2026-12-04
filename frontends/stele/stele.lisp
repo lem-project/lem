@@ -8,8 +8,8 @@
 
 ;;; Lem drawn by Clairn through Stele (Clairn's GUI framework): the window
 ;;; is a Stele application whose page has a widget for each of Lem's
-;;; windows (screen.lisp), a native element that paints the window cell by
-;;; cell.
+;;; windows and for the bar of each modeline (screen.lisp), a native
+;;; element that paints it cell by cell.
 ;;; Lem lays the display out in cells, as for a terminal (get-char-width
 ;;; is 1); the screen turns cells into pixels with its font.
 
@@ -19,11 +19,16 @@
 .lem-background { position: absolute; left: 0; top: 0; width: 100%; height: 100%; outline: none; }
 .lem-window { position: absolute; outline: none; }
 .lem-card { border-radius: 7px;
-            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.24); }"
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.24); }
+.lem-modeline { border-radius: 4px;
+                box-shadow: 0 2px 4px rgba(0, 0, 0, 0.28); }
+.lem-modeline.lem-current { box-shadow: 0 4px 10px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.3); }"
   "The page of the window: the screen fills it, and each of Lem's windows is
 an element placed over the background.  A floating window with a border is a
 card that casts a shadow on what is below it; its radius is the screen's
-*corner-radius*.")
+*corner-radius*.  The bar of a window's modeline is an element too, above
+the windows, whose shadow falls on the window below it (more for the
+current window); its radius is the screen's *modeline-radius*.")
 
 (defparameter *rule-share* 0.2
   "The share of the foreground in the color of the thin lines (the line

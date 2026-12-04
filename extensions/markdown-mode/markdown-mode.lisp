@@ -47,6 +47,8 @@
 
 (defun call-without-lsp-mode (function)
   "Call FUNCTION with lsp-mode kept off, if lem-lsp-mode is loaded."
+  ;; lem-lsp-mode is optional here (the Markdown mode loads without the LSP
+  ;; client), so it is called by name when it is loaded.
   (if (find-package :lem-lsp-mode)
       (uiop:symbol-call :lem-lsp-mode :call-without-lsp-mode function)
       (funcall function)))

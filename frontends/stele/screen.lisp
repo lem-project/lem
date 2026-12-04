@@ -425,17 +425,31 @@ border, which have it inside their card."
   "The ID of the window of the box ID (a window's or its modeline's)."
   (if (modeline-id-p id) (car id) id))
 
+(defun separator-x (screen column)
+  "The px of the line between side-by-side windows, drawn in COLUMN."
+  (+ (cell-x screen column) (floor (screen-cell-width screen) 2)))
+
 (defun modeline-box (screen snapshot current)
   "The (id left top width height kind) in px of the bar of SNAPSHOT's
-modeline: its row, the window's width.  CURRENT: the current window's."
+modeline: its row, as wide as the window and, for a tiled window, out to
+the window's edges and to the lines between side-by-side windows, with no
+gap beside it.  CURRENT: the current window's."
   (let* ((x (snapshot-x snapshot))
+         (end (+ x (snapshot-width snapshot)))
          (row (+ (snapshot-y snapshot) (snapshot-height snapshot)))
-         (left (cell-x screen x))
+         (tile (eq :tile (snapshot-kind snapshot)))
+         (left (cond ((not tile) (cell-x screen x))
+                     ((zerop x) 0)
+                     (t (1+ (separator-x screen (1- x))))))
+         (right (cond ((not tile) (cell-x screen end))
+                      ((<= (screen-columns screen) end)
+                       (+ (cell-x screen end) (car *margin*)))
+                      (t (separator-x screen end))))
          (top (cell-y screen row)))
     (list (modeline-id (snapshot-id snapshot))
           left
           top
-          (- (cell-x screen (+ x (snapshot-width snapshot))) left)
+          (- right left)
           (- (row-bottom screen row) top)
           (if current :modeline-current :modeline))))
 
@@ -725,8 +739,7 @@ line of documentation beside the text) has a line on its left only."
          (height (snapshot-total-height snapshot))
          (colors (frame-separator frame)))
     (paint-cells widget column row 1 height (rgb (cdr colors) frame))
-    (native:native-rect (+ (local-x widget column)
-                           (floor (screen-cell-width (widget-screen widget)) 2))
+    (native:native-rect (- (separator-x (widget-screen widget) column) (widget-left widget))
                         (local-y widget row)
                         1
                         (- (local-y widget (+ row height)) (local-y widget row))
@@ -745,18 +758,31 @@ bottom-left) when RADIUS is a list (a layer of Clairn's display list)."
     (unwind-protect (funcall function)
       (native:native-item (vector :unlayer)))))
 
-(defun paint-modeline (widget snapshot frame)
-  "Draw the modeline of SNAPSHOT's window as a bar with rounded corners that
-fills its row, with a line of light along its top (brighter for the
-current window).  Its segments are clipped to the bar.  WIDGET is the
-bar's own, or the card of a floating window."
+(defun run-at (runs column)
+  "The run of RUNS drawn last over COLUMN, or NIL."
+  (find-if (lambda (run)
+             (and (<= (view:run-column run) column)
+                  (< column (+ (view:run-column run) (view:run-width run)))))
+           runs
+           :from-end t))
+
+(defun paint-modeline (widget snapshot frame &optional bar)
+  "Draw the modeline of SNAPSHOT's window as a bar with rounded corners, with
+a line of light along its top (brighter for the current window).  BAR is
+\(left top width height) in px of WIDGET, the bar's own element, which may
+be wider than the window's cells: the segments at the ends then reach its
+edges.  Without BAR, the bar fills the modeline's row (in the card of a
+floating window).  The segments are clipped to the bar."
   (let* ((runs (snapshot-modeline snapshot))
          (column (snapshot-x snapshot))
+         (end (+ column (snapshot-width snapshot)))
          (row (+ (snapshot-y snapshot) (snapshot-height snapshot)))
-         (left (local-x widget column))
-         (top (local-y widget row))
-         (width (- (local-x widget (+ column (snapshot-width snapshot))) left))
-         (height (- (local-row-bottom widget row) top))
+         (cells-left (local-x widget column))
+         (cells-right (local-x widget end))
+         (left (if bar (first bar) cells-left))
+         (top (if bar (second bar) (local-y widget row)))
+         (width (if bar (third bar) (- cells-right left)))
+         (height (if bar (fourth bar) (- (local-row-bottom widget row) top)))
          (radius (min *modeline-radius* (floor height 2)))
          (light (cdr (assoc (if (current-widget-p widget frame) :current :other)
                             *modeline-lights*))))
@@ -764,6 +790,12 @@ bar's own, or the card of a floating window."
         (call-with-rounded-clip
          left top width height radius
          (lambda ()
+           (flet ((extend (run x1 x2)
+                    (when (and run (< x1 x2))
+                      (native:native-rect x1 top (- x2 x1) height
+                                          (rgb (view:run-background run) frame)))))
+             (extend (run-at runs 0) left cells-left)
+             (extend (run-at runs (1- (snapshot-width snapshot))) cells-right (+ left width)))
            (dolist (run runs)
              (paint-run widget run column row frame))
            (native:native-rect left top width 1
@@ -878,7 +910,7 @@ the rest is the bar.  A header that is not the tabs is drawn as any row."
     (ensure-fonts (widget-screen widget))
     (when (and snapshot frame)
       (if (modeline-widget-p widget)
-          (paint-modeline widget snapshot frame)
+          (paint-modeline widget snapshot frame (list 0 0 width height))
           (paint-window widget width height snapshot frame)))))
 
 (defmethod native:native-paint ((screen screen) width height)

@@ -30,15 +30,13 @@
                "log4cl"
                "split-sequence"
                "str"
-               "dexador"
+               "usocket"
+               "quri"
                "cl-mustache"
                ;; "lem-encodings"
                #+sbcl
                sb-concurrency
                "lem-mailbox"
-               ;; Disabled for Nix build due to QL-DIST dependency
-               #-nix-build
-               "lem-extension-manager"
                #+sbcl
                "sb-sprof")
   :pathname "src"
@@ -224,10 +222,8 @@
                              (:file "auto-save")
                              (:file "frame-multiplexer")
                              (:file "filer")
-                             (:file "deepl")
                              (:file "themes")
                              (:file "detective")
-                             (:file "extension-commands" :if-feature :quicklisp)
                              (:file "read-only-sources")
                              (:file "image-buffer")))
 
@@ -235,8 +231,24 @@
                 :serial t
                 :components ((:file "theme-list")))))
 
+(defsystem "lem/extension-manager"
+  :description "Lem's commands that install packages with Quicklisp"
+  :depends-on ("lem/core" "lem-extension-manager")
+  :pathname "src/ext"
+  :components ((:file "extension-commands" :if-feature :quicklisp)))
+
+(defsystem "lem/deepl"
+  :description "Lem's commands that translate with DeepL"
+  :depends-on ("lem/core" "dexador")
+  :pathname "src/ext"
+  :components ((:file "deepl")))
+
 (defsystem "lem/extensions"
-  :depends-on (#+sbcl
+  :depends-on (;; Disabled for Nix build due to QL-DIST dependency
+               #-nix-build
+               "lem/extension-manager"
+               "lem/deepl"
+               #+sbcl
                "lem-template"
                "lem-welcome"
                "lem-lsp-mode"

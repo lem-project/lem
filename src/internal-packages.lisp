@@ -232,6 +232,7 @@
    :get-frame
    :all-frames
    :current-frame
+   :current-frame-ready-p
    :unmap-frame
    :setup-frame
    :teardown-frame

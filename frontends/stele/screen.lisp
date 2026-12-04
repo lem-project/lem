@@ -88,6 +88,19 @@ for the editor to lay the display out again, before it draws.")
 (defparameter *wheel-pixels-per-line* 100
   "The px of a wheel event (Clairn gives 100 for each notch) that scroll a line.")
 
+(defparameter *icon-font-directory*
+  (asdf:system-relative-pathname "lem-stele" "../sdl3/resources/fonts/")
+  "The icon fonts that Lem's icons (see lem:icon-value) are drawn with: those
+of the SDL3 frontend, whose table of icons (icon.lisp) this frontend loads.")
+
+(defparameter *icon-fonts*
+  '("fontawesome.ttf" "file-icons.ttf" "material-design-icons.ttf" "octicons.ttf")
+  "The files of the icon fonts, in *ICON-FONT-DIRECTORY*: each is the font
+of the family of its name.")
+
+(defvar *icon-fonts-registered* nil
+  "True once the icon fonts are given to Clairn, which keeps them.")
+
 (defstruct snapshot
   "A view as a frame shows it: ID (the view), its kind, position and size
 in cells, rows (a vector of lists of runs) and modeline (a list of runs, or
@@ -133,8 +146,11 @@ knows its size: starts the editor thread.")
                    :documentation "Called with no arguments on the window's thread
 before each input (a key, text, a press of a mouse button, the wheel) is
 given to the editor, or NIL.")
-   (font-family :initarg :font-family :initform nil :accessor screen-font-family)
-   (font-size :initarg :font-size :initform *default-font-size* :accessor screen-font-size)
+   (font-family :initarg :font-family :initform nil :accessor screen-font-family
+                :documentation "The family of the display's font, or NIL for the
+system's monospace.")
+   (font-size :initarg :font-size :initform *default-font-size* :accessor screen-font-size
+              :documentation "The size of the fonts, in px.")
    (variable-font-family :initarg :variable-font-family :initform nil
                          :accessor screen-variable-font-family
                          :documentation "The family of the proportional font, or NIL for the
@@ -154,8 +170,10 @@ the fonts change.")
                  :accessor screen-line-spacing)
    (baseline :initform 0 :accessor screen-baseline
              :documentation "The px from the top of a cell to the baseline of its text.")
-   (columns :initform 80 :accessor screen-columns)
-   (rows :initform 24 :accessor screen-rows)
+   (columns :initform 80 :accessor screen-columns
+            :documentation "The display's width in cells.")
+   (rows :initform 24 :accessor screen-rows
+         :documentation "The display's height in cells.")
    (extra :initform (cons 0 0) :accessor screen-extra
           :documentation "(x . y): the px of the window, less its margins, that are not
 whole cells.  The last column takes the x px, and the rows share the y px,
@@ -259,19 +277,6 @@ did not return within TIMEOUT seconds.  From another thread."
     (if family
         (list family :monospace)
         (list :monospace))))
-
-(defparameter *icon-font-directory*
-  (asdf:system-relative-pathname "lem-stele" "../sdl3/resources/fonts/")
-  "The icon fonts that Lem's icons (see lem:icon-value) are drawn with: those
-of the SDL3 frontend, whose table of icons (icon.lisp) this frontend loads.")
-
-(defparameter *icon-fonts*
-  '("fontawesome.ttf" "file-icons.ttf" "material-design-icons.ttf" "octicons.ttf")
-  "The files of the icon fonts, in *ICON-FONT-DIRECTORY*: each is the font
-of the family of its name.")
-
-(defvar *icon-fonts-registered* nil
-  "True once the icon fonts are given to Clairn, which keeps them.")
 
 (defun register-icon-fonts ()
   "Give Clairn the icon fonts, each the font of the family of its file's

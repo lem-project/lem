@@ -39,6 +39,10 @@ the mouse and the keys stay the editor's.")
 between side-by-side windows, the border of floating windows), over the
 background: they follow the color theme.")
 
+(defparameter *local-file-prefix* "\"/local/"
+  "How the pages of Lem's HTML buffers name a local file (in src=\"/local/...\"),
+for the server frontend, which serves them; here they are file: URLs.")
+
 (defclass stele (lem:implementation)
   ((screen :initform nil :accessor stele-screen)
    (views :initform '() :accessor stele-views
@@ -240,10 +244,6 @@ when it first knows its size, which the editor asks for at once."
 (defmethod lem-if:char-pixel-width ((implementation stele) character)
   ;; in cells, as the views are: a fraction for proportional text
   (screen:char-advance (stele-screen implementation) character))
-
-(defparameter *local-file-prefix* "\"/local/"
-  "How the pages of Lem's HTML buffers name a local file (in src=\"/local/...\"),
-for the server frontend, which serves them; here they are file: URLs.")
 
 (defun view-html (view)
   "The page that VIEW's window shows, when its buffer is an HTML buffer, or NIL."

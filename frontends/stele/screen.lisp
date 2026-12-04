@@ -662,14 +662,13 @@ same rows, which the editor makes anew whenever it draws them."
 
 (defun update-widget (widget box snapshot frame)
   "Have WIDGET, whose element is at BOX, show SNAPSHOT of FRAME; paint it
-again when that changes what it shows.  True when its element moved or
-changed size."
+again when that changes what it shows."
   (destructuring-bind (id left top width height kind &optional radii) box
     (declare (ignore id width height kind radii))
-    (setf (widget-left widget) left
+    (setf (widget-box widget) box
+          (widget-left widget) left
           (widget-top widget) top))
-  (let ((old-box (shiftf (widget-box widget) box))
-        (old-snapshot (widget-snapshot widget))
+  (let ((old-snapshot (widget-snapshot widget))
         (old-frame (widget-frame widget)))
     (setf (widget-snapshot widget) snapshot
           (widget-frame widget) frame)
@@ -678,19 +677,7 @@ changed size."
                      (same-rows-p old-snapshot snapshot))
                  (same-look-p old-frame frame)
                  (eq (current-widget-p widget old-frame) (current-widget-p widget frame)))
-      (widget-repaint widget))
-    (and old-box (not (equal old-box box)))))
-
-(defun lay-out-again (screen widgets)
-  "Have Clairn lay out the elements of WIDGETS again, once Stele has put
-their new places on the page.  Clairn does not when, in the same change of
-the page, a sibling of the element was put on it or taken off
-\(cxxxr/clairn#309): a split window kept the size it had."
-  (when widgets
-    (post-to-screen screen
-                    (lambda ()
-                      (dolist (widget widgets)
-                        (native:native-size-changed (widget-element widget)))))))
+      (widget-repaint widget))))
 
 (defun focus-background (screen)
   (when (screen-element screen)
@@ -744,21 +731,16 @@ moves the others), and give each widget its window.  The window's thread."
       (let* ((pairs (frame-boxes screen frame))
              (boxes (mapcar #'car pairs))
              (layout (screen-layout screen)))
-        (let ((moved (loop :for (box . snapshot) :in pairs
-                           :for widget := (gethash (first box) (screen-widgets screen))
-                           :when (and widget (update-widget widget box snapshot frame))
-                             :collect widget))
-              (same-widgets (equal (mapcar #'first boxes)
-                                   (mapcar #'first (layout-entries layout)))))
-          (unless (equal boxes (layout-entries layout))
-            (let ((new-html (set-difference (html-ids boxes) (html-ids (layout-entries layout))
-                                            :test #'equal)))
-              (setf (layout-entries layout) boxes)
-              (when new-html
-                (put-html-frames screen))))
-          ;; (only when widgets come or go: see LAY-OUT-AGAIN)
-          (unless same-widgets
-            (lay-out-again screen moved)))
+        (loop :for (box . snapshot) :in pairs
+              :for widget := (gethash (first box) (screen-widgets screen))
+              :when widget
+                :do (update-widget widget box snapshot frame))
+        (unless (equal boxes (layout-entries layout))
+          (let ((new-html (set-difference (html-ids boxes) (html-ids (layout-entries layout))
+                                          :test #'equal)))
+            (setf (layout-entries layout) boxes)
+            (when new-html
+              (put-html-frames screen))))
         (forget-widgets screen frame)))))
 
 (defun mount-widget (screen id element)

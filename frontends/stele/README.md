@@ -77,11 +77,6 @@ of which widgets there are and where, and paints again only the widgets whose
 window shows something new. The editor thread hands it the frame by posting a
 function to Clairn's event loop.
 
-Clairn does not lay an element out again when its style changes in the same
-update that puts a sibling on the page or takes one off. The screen therefore
-tells Clairn that the size of each widget that moved has changed
-(`native-size-changed`) once the update is done.
-
 ## Testing
 
 ```lisp

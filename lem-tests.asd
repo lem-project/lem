@@ -93,6 +93,7 @@
                (:file "wrapped-lines")
                (:file "terminal")
                (:file "terminal-start")
-               (:file "frame-multiplexer"))
+               (:file "frame-multiplexer")
+               (:file "fold-region"))
   :perform (test-op (o c)
                     (symbol-call :rove :run c)))

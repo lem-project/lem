@@ -47,6 +47,7 @@ open it.
 |---|---|
 | `:stele-font-family` | The font family (default: the system's monospace) |
 | `:stele-font-size` | The font size in px (default: 15) |
+| `:stele-line-spacing` | The height of a row, in heights of the font's line (default: 1.1) |
 
 `M-x font-size-increase`, `font-size-decrease` and `font-size-set` change the
 size and save it.

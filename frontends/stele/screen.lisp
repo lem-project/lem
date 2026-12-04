@@ -42,6 +42,27 @@
 
 (defparameter *default-font-size* 15)
 
+(defparameter *default-line-spacing* 1.1
+  "The height of a row, in heights of the font's line.")
+
+(defparameter *margin* '(10 . 6)
+  "The px between the display's cells and the window's edges: (left-and-right . top-and-bottom).")
+
+(defparameter *corner-radius* 7
+  "The px of the rounded corners of floating windows.")
+
+(defparameter *modeline-radius* 4
+  "The px of the rounded corners of a modeline's bar.")
+
+(defparameter *modeline-edges*
+  '((:current 0.16 0.5)
+    (:other 0.08 0.3))
+  "How the modelines of the current window and of the others stand out of
+the display: (light shade), the share of the foreground in the line of
+light along the top of the bar, and the alpha of the black line along its
+bottom.  The bar fills its row, so it looks raised by its edges, and the
+current one more.")
+
 (defparameter *wheel-pixels-per-line* 100
   "The px of a wheel event (Clairn gives 100 for each notch) that scroll a line.")
 
@@ -88,7 +109,10 @@ knows its size: starts the editor thread.")
           :documentation "(regular . bold), opened on the window's thread.")
    (cell-width :initform 1 :accessor screen-cell-width)
    (cell-height :initform 1 :accessor screen-cell-height)
-   (ascent :initform 0 :accessor screen-ascent)
+   (line-spacing :initarg :line-spacing :initform *default-line-spacing*
+                 :accessor screen-line-spacing)
+   (baseline :initform 0 :accessor screen-baseline
+             :documentation "The px from the top of a cell to the baseline of its text.")
    (columns :initform 80 :accessor screen-columns)
    (rows :initform 24 :accessor screen-rows)
    (frame :initform nil :accessor screen-frame
@@ -129,12 +153,13 @@ object, and what the widgets share."))
   (:documentation "The native object of the element of one of Lem's windows.
 LEFT and TOP are where its element is on the page, in px."))
 
-(defun make-screen (start-function &key font-family font-size)
+(defun make-screen (start-function &key font-family font-size line-spacing)
   "Return a screen that calls START-FUNCTION when it first knows its size."
   (make-instance 'screen
                  :start-function start-function
                  :font-family font-family
-                 :font-size (or font-size *default-font-size*)))
+                 :font-size (or font-size *default-font-size*)
+                 :line-spacing (or line-spacing *default-line-spacing*)))
 
 ;;; Threads
 
@@ -177,40 +202,49 @@ did not return within TIMEOUT seconds.  From another thread."
         (list :monospace))))
 
 (defun open-fonts (screen)
-  "Open the fonts of SCREEN and measure its cells.  The window's thread."
+  "Open the fonts of SCREEN and measure its cells: a row is the font's line
+and the room that the line spacing adds, half above and half below.  The
+window's thread."
   (let* ((families (font-families screen))
          (size (screen-font-size screen))
          (regular (native:native-font families size))
          (bold (native:native-font families size :weight 700))
          (ascent (platform:font-ascent regular))
-         (descent (platform:font-descent regular)))
+         (line (ceiling (+ ascent
+                           (platform:font-descent regular)
+                           (platform:font-line-gap regular))))
+         (cell-height (max line (round (* line (screen-line-spacing screen))))))
     (setf (screen-fonts screen) (cons regular bold)
           (screen-cell-width screen) (platform:text-width regular "0" 0 1)
-          (screen-cell-height screen) (ceiling (+ ascent descent (platform:font-line-gap regular)))
-          (screen-ascent screen) ascent)))
+          (screen-cell-height screen) cell-height
+          (screen-baseline screen) (round (+ ascent (/ (- cell-height line) 2))))))
 
 (defun ensure-fonts (screen)
   (unless (screen-fonts screen)
     (open-fonts screen)))
 
+(defun column-x (screen column)
+  "The px, not rounded, of the left edge of COLUMN on the page."
+  (+ (car *margin*) (* column (screen-cell-width screen))))
+
 (defun cell-x (screen column)
   "The px of the left edge of COLUMN on the page."
-  (round (* column (screen-cell-width screen))))
+  (round (column-x screen column)))
 
 (defun cell-y (screen row)
   "The px of the top edge of ROW on the page."
-  (* row (screen-cell-height screen)))
+  (+ (cdr *margin*) (* row (screen-cell-height screen))))
 
 (defun pixel-cell (screen x y)
   "The (column . row) of the cell at X, Y px of the page."
-  (cons (max 0 (floor x (screen-cell-width screen)))
-        (max 0 (floor y (screen-cell-height screen)))))
+  (cons (max 0 (floor (- x (car *margin*)) (screen-cell-width screen)))
+        (max 0 (floor (- y (cdr *margin*)) (screen-cell-height screen)))))
 
 (defun update-grid (screen width height)
-  "Fit the display to WIDTH x HEIGHT px.  Start the editor the first time;
-after, tell it when the number of cells changed."
-  (let ((columns (max 1 (floor width (screen-cell-width screen))))
-        (rows (max 1 (floor height (screen-cell-height screen))))
+  "Fit the display to WIDTH x HEIGHT px, less the margins.  Start the editor
+the first time; after, tell it when the number of cells changed."
+  (let ((columns (max 1 (floor (- width (* 2 (car *margin*))) (screen-cell-width screen))))
+        (rows (max 1 (floor (- height (* 2 (cdr *margin*))) (screen-cell-height screen))))
         (start (screen-start-function screen)))
     (cond (start
            (setf (screen-columns screen) columns
@@ -244,8 +278,10 @@ it is the line between them, which its widget draws."
        (< 0 (snapshot-x snapshot))))
 
 (defun snapshot-box (screen snapshot)
-  "The (id left top width height) in px of the widget of SNAPSHOT: its cells,
-the border half a cell outside them, and the line on its left."
+  "The (id left top width height kind) in px of the widget of SNAPSHOT: its
+cells, the border around them (a cell on the left and the right, half a
+cell above and below, where Lem leaves a row between two floating windows),
+and the line on its left."
   (let* ((x (snapshot-x snapshot))
          (y (snapshot-y snapshot))
          (left (cell-x screen (if (separated-p snapshot) (1- x) x)))
@@ -253,13 +289,15 @@ the border half a cell outside them, and the line on its left."
          (right (cell-x screen (+ x (snapshot-width snapshot))))
          (bottom (cell-y screen (+ y (snapshot-total-height snapshot)))))
     (when (bordered-p snapshot)
-      (let ((half-width (floor (screen-cell-width screen) 2))
-            (half-height (floor (screen-cell-height screen) 2)))
-        (decf left half-width)
+      (let ((side (round (screen-cell-width screen)))
+            ;; (less a few px: two cards one above the other do not touch)
+            (half-height (max 0 (- (floor (screen-cell-height screen) 2) 3))))
+        (decf left side)
         (decf top half-height)
-        (incf right half-width)
+        (incf right side)
         (incf bottom half-height)))
-    (list (snapshot-id snapshot) left top (- right left) (- bottom top))))
+    (list (snapshot-id snapshot) left top (- right left) (- bottom top)
+          (if (bordered-p snapshot) (snapshot-border-shape snapshot) (snapshot-kind snapshot)))))
 
 (defun same-rows-p (old new)
   "True when the snapshots OLD and NEW show the same: the same place and the
@@ -296,8 +334,8 @@ same rows, which the editor makes anew whenever it draws them."
   "Have WIDGET, whose element is at BOX, show SNAPSHOT of FRAME; paint it
 again when that changes what it shows.  True when its element moved or
 changed size."
-  (destructuring-bind (id left top width height) box
-    (declare (ignore id width height))
+  (destructuring-bind (id left top width height kind) box
+    (declare (ignore id width height kind))
     (setf (widget-left widget) left
           (widget-top widget) top))
   (let ((old-box (shiftf (widget-box widget) box))
@@ -391,12 +429,18 @@ the places and pictures of the widgets, too."
 ;;; less its LEFT and TOP.
 
 (defun rgb (color frame)
-  "COLOR (a lem:color, :foreground or :background) as Clairn takes it: (r g b)."
-  (let ((color (case color
-                 (:foreground (frame-foreground frame))
-                 (:background (frame-background frame))
-                 (otherwise color))))
-    (list (lem:color-red color) (lem:color-green color) (lem:color-blue color))))
+  "COLOR as Clairn takes it, (r g b).  COLOR is a lem:color, :foreground,
+:background, or (:mix color-1 color-2 share): SHARE of COLOR-1 over COLOR-2."
+  (if (and (consp color) (eq :mix (first color)))
+      (destructuring-bind (color-1 color-2 share) (rest color)
+        (mapcar (lambda (a b) (round (+ (* share a) (* (- 1 share) b))))
+                (rgb color-1 frame)
+                (rgb color-2 frame)))
+      (let ((color (case color
+                     (:foreground (frame-foreground frame))
+                     (:background (frame-background frame))
+                     (otherwise color))))
+        (list (lem:color-red color) (lem:color-green color) (lem:color-blue color)))))
 
 (defun local-x (widget column)
   (- (cell-x (widget-screen widget) column) (widget-left widget)))
@@ -413,9 +457,8 @@ monospace font draws them one cell apart.  Others are drawn cell by cell."
   "Draw STRING from the cell COLUMN of ROW in COLOR."
   (let* ((screen (widget-screen widget))
          (font (if bold (cdr (screen-fonts screen)) (car (screen-fonts screen))))
-         (baseline (+ (local-y widget row) (screen-ascent screen)))
-         (cell-width (screen-cell-width screen)))
-    (flet ((x (cell) (- (* cell cell-width) (widget-left widget))))
+         (baseline (+ (local-y widget row) (screen-baseline screen))))
+    (flet ((x (cell) (- (column-x screen cell) (widget-left widget))))
       (if (simple-text-p string)
           (native:native-text (x column) baseline string font color)
           (loop :with cell := column
@@ -436,7 +479,7 @@ that the rectangles side by side leave no seam."
   "The line under the text of WIDTH cells from COLUMN, ROW."
   (let ((x (local-x widget column)))
     (native:native-rect x
-                        (+ (local-y widget row) (screen-ascent (widget-screen widget)) 2)
+                        (+ (local-y widget row) (screen-baseline (widget-screen widget)) 2)
                         (- (local-x widget (+ column width)) x)
                         1
                         color)))
@@ -469,17 +512,18 @@ that the rectangles side by side leave no seam."
                           (frame-cursor-type frame))))))
 
 (defun paint-border (width height snapshot frame)
-  "Draw the border of a floating window at the edges of its widget, WIDTH x
-HEIGHT px, over the display's background, as the SDL frontends do."
-  (let ((color (rgb (frame-border frame) frame)))
-    (native:native-rect 0 0 width height (rgb :background frame))
-    (flet ((line (x y width height)
-             (native:native-rect x y width height color)))
-      (line 0 (1- height) width 1)
-      (line (1- width) 0 1 height)
-      (line 0 0 1 height)
-      (unless (eq :left-border (snapshot-border-shape snapshot))
-        (line 0 0 width 1)))))
+  "Draw the frame of a floating window at the edges of its widget, WIDTH x
+HEIGHT px: a card with rounded corners and a thin border, which the page
+shadows (*css* of stele.lisp).  A window with the :left-border shape (as a
+line of documentation beside the text) has a line on its left only."
+  (let ((border (rgb (frame-border frame) frame))
+        (background (rgb :background frame)))
+    (cond ((eq :left-border (snapshot-border-shape snapshot))
+           (native:native-rect 0 0 width height background)
+           (native:native-rect 0 0 2 height border))
+          (t
+           (native:native-rrect 0 0 width height border *corner-radius*)
+           (native:native-rrect 1 1 (- width 2) (- height 2) background (1- *corner-radius*))))))
 
 (defun paint-separator (widget snapshot frame)
   "Draw the line in the column left of the window, which the widget has."
@@ -489,12 +533,48 @@ HEIGHT px, over the display's background, as the SDL frontends do."
          (colors (frame-separator frame)))
     (paint-cells widget column row 1 height (rgb (cdr colors) frame))
     (native:native-rect (+ (local-x widget column)
-                           (floor (screen-cell-width (widget-screen widget)) 2)
-                           -1)
+                           (floor (screen-cell-width (widget-screen widget)) 2))
                         (local-y widget row)
-                        2
+                        1
                         (- (local-y widget (+ row height)) (local-y widget row))
                         (rgb (car colors) frame))))
+
+(defun call-with-rounded-clip (x y width height radius function)
+  "Call FUNCTION, what it paints clipped to the box X Y WIDTH HEIGHT with
+corners of RADIUS (a layer of Clairn's display list)."
+  (flet ((px (n) (float n 1d0)))
+    (native:native-item (vector :layer (px x) (px y) (px width) (px height)
+                                (make-list 4 :initial-element (px radius))
+                                1d0))
+    (unwind-protect (funcall function)
+      (native:native-item (vector :unlayer)))))
+
+(defun paint-modeline (widget snapshot frame)
+  "Draw the modeline of SNAPSHOT's window as a bar with rounded corners that
+fills its row and looks raised: a line of light along its top, a shade
+along its bottom (stronger for the current window).  Its segments are
+clipped to the bar."
+  (let* ((runs (snapshot-modeline snapshot))
+         (column (snapshot-x snapshot))
+         (row (+ (snapshot-y snapshot) (snapshot-height snapshot)))
+         (left (local-x widget column))
+         (top (local-y widget row))
+         (width (- (local-x widget (+ column (snapshot-width snapshot))) left))
+         (height (- (local-y widget (1+ row)) top))
+         (radius (min *modeline-radius* (floor height 2))))
+    (destructuring-bind (light shade)
+        (rest (assoc (if (current-widget-p widget frame) :current :other) *modeline-edges*))
+      (paint-cells widget column row (snapshot-width snapshot) 1 (rgb :background frame))
+      (when (and runs (< 0 width) (< 0 height))
+        (call-with-rounded-clip
+         left top width height radius
+         (lambda ()
+           (dolist (run runs)
+             (paint-run widget run column row frame))
+           (native:native-rect left top width 1
+                               (rgb (list :mix :foreground (view:run-background (first runs)) light)
+                                    frame))
+           (native:native-rect left (+ top height -1) width 1 (list 0 0 0 shade))))))))
 
 (defun paint-preedit (widget frame)
   "Draw what the input method composes at the cursor, underlined."
@@ -523,10 +603,9 @@ HEIGHT px, over the display's background, as the SDL frontends do."
           :for row :from y
           :do (dolist (run runs)
                 (paint-run widget run x row frame)))
-    (when (snapshot-use-modeline snapshot)
-      (dolist (run (snapshot-modeline snapshot))
-        (paint-run widget run x (+ y (snapshot-height snapshot)) frame)))
     (native:native-unclip)
+    (when (snapshot-use-modeline snapshot)
+      (paint-modeline widget snapshot frame))
     (when (current-widget-p widget frame)
       (paint-preedit widget frame))))
 
@@ -710,9 +789,19 @@ while its loop runs."
   ;; the keys go to the display from the start
   (focus-background screen))
 
+(defun widget-class (kind)
+  "The classes of the element of a widget of a window of KIND (:tile, :header,
+:floating), or of a floating window with a border of KIND (:drop-curtain,
+:left-border...), which the page styles."
+  (case kind
+    ((:tile :header) "lem-window")
+    (:floating "lem-window lem-floating")
+    (:left-border "lem-window lem-floating lem-aside")
+    (otherwise "lem-window lem-floating lem-card")))
+
 (stele/ui:defcomponent lem-window (screen box)
-  (destructuring-bind (id left top width height) box
-    (:div :class "lem-window"
+  (destructuring-bind (id left top width height kind) box
+    (:div :class (widget-class kind)
           :style (format nil "left:~Dpx;top:~Dpx;width:~Dpx;height:~Dpx"
                          left top width height)
           :on-mount (lambda (node) (mount-widget screen id node)))))

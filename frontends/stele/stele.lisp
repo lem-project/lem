@@ -17,9 +17,18 @@
   "#app { overflow: hidden; }
 .lem-screen { position: relative; width: 100%; height: 100%; overflow: hidden; }
 .lem-background { position: absolute; left: 0; top: 0; width: 100%; height: 100%; outline: none; }
-.lem-window { position: absolute; outline: none; }"
+.lem-window { position: absolute; outline: none; }
+.lem-card { border-radius: 7px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.24); }"
   "The page of the window: the screen fills it, and each of Lem's windows is
-an element placed over the background.")
+an element placed over the background.  A floating window with a border is a
+card that casts a shadow on what is below it; its radius is the screen's
+*corner-radius*.")
+
+(defparameter *rule-share* 0.2
+  "The share of the foreground in the color of the thin lines (the line
+between side-by-side windows, the border of floating windows), over the
+background: they follow the color theme.")
 
 (defclass stele (lem:implementation)
   ((screen :initform nil :accessor stele-screen)
@@ -65,7 +74,8 @@ when it first knows its size, which the editor asks for at once."
                                  (format *error-output* "~&~A~%" report))
                                (end-window (stele-screen implementation)))))
                   :font-family (lem:config :stele-font-family)
-                  :font-size (lem:config :stele-font-size)))
+                  :font-size (lem:config :stele-font-size)
+                  :line-spacing (lem:config :stele-line-spacing)))
          (stele/ui:*confirm-quit-function* #'ask-editor-to-exit))
     (setf (stele-screen implementation) screen)
     (stele/window:run-application
@@ -215,17 +225,16 @@ when it first knows its size, which the editor asks for at once."
   (let ((views (stable-sort (copy-list (stele-views implementation))
                             #'<
                             :key (lambda (view)
-                                   (if (eq :floating (view:view-kind view)) 1 0)))))
-    (multiple-value-bind (separator-foreground separator-background)
-        (view:attribute-colors 'lem:modeline-inactive :background :background)
-      (screen:make-frame :snapshots (mapcar #'snapshot-view views)
-                         :foreground (stele-foreground implementation)
-                         :background (stele-background implementation)
-                         :cursor (cursor-position)
-                         :current (lem:window-view (lem:current-window))
-                         :cursor-type (stele-cursor-type implementation)
-                         :separator (cons separator-foreground separator-background)
-                         :border :foreground))))
+                                   (if (eq :floating (view:view-kind view)) 1 0))))
+        (rule (list :mix :foreground :background *rule-share*)))
+    (screen:make-frame :snapshots (mapcar #'snapshot-view views)
+                       :foreground (stele-foreground implementation)
+                       :background (stele-background implementation)
+                       :cursor (cursor-position)
+                       :current (lem:window-view (lem:current-window))
+                       :cursor-type (stele-cursor-type implementation)
+                       :separator (cons rule :background)
+                       :border rule)))
 
 (defmethod lem-if:update-display ((implementation stele))
   (screen:publish-frame (stele-screen implementation)

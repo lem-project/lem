@@ -4,11 +4,15 @@ Experimental frontend that draws Lem with [Clairn](https://github.com/cxxxr/clai
 a web browser written in Common Lisp, in a window of **Stele**, Clairn's GUI
 framework (`stele/ui`).
 
-The window is a Stele application whose page has a single element. That
-element is a Clairn *native element*: a Lisp object paints its picture and
-receives the window's keys, text, input method and mouse events. Lem lays the
-display out in cells, as it does for a terminal (`lem-if:get-char-width` is 1),
-and the screen turns the cells into pixels with a monospace font.
+The window is a Stele application whose page has a widget for each of Lem's
+windows (the tiled ones, the header and the floating ones). Each widget is an
+element of its own, placed where its window is, and is a Clairn *native
+element*: a Lisp object paints its picture and receives the keys, text, input
+method and mouse events over it. Below the widgets, a background element as
+large as the page paints the display's background, measures the display and
+takes the keys when no widget has them. Lem lays the display out in cells, as
+it does for a terminal (`lem-if:get-char-width` is 1), and the screen turns the
+cells into pixels with a monospace font.
 
 ## Requirements
 
@@ -52,14 +56,21 @@ size and save it.
 | File | Contents |
 |---|---|
 | `stele.lisp` | The implementation class `stele` and the `lem-if:*` methods; opens the window |
-| `screen.lisp` | The native element: paints frames, turns the window's events into Lem's |
+| `screen.lisp` | The widgets and the background: their places on the page, painting, the window's events as Lem's |
 | `view.lisp` | Views: Lem's drawing objects as runs of cells, drawn on the editor thread |
 | `keyboard.lisp` | Clairn's key events as Lem's keys |
 
 Two threads share the work. Lem's editor thread draws the rows of the views and,
 at each `lem-if:update-display`, publishes a frame, which is never changed after.
-The window's thread paints the latest frame. The editor thread asks it to paint
-by posting a function to Clairn's event loop.
+The window's thread takes the latest frame: it sets the layout, the Stele state
+of which widgets there are and where, and paints again only the widgets whose
+window shows something new. The editor thread hands it the frame by posting a
+function to Clairn's event loop.
+
+Clairn does not lay an element out again when its style changes in the same
+update that puts a sibling on the page or takes one off. The screen therefore
+tells Clairn that the size of each widget that moved has changed
+(`native-size-changed`) once the update is done.
 
 ## Testing
 

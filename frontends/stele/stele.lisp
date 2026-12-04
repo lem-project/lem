@@ -7,15 +7,19 @@
 (in-package :lem-stele)
 
 ;;; Lem drawn by Clairn through Stele (Clairn's GUI framework): the window
-;;; is a Stele application whose page has one element, the screen
-;;; (screen.lisp), a native element that paints Lem's display cell by cell.
+;;; is a Stele application whose page has a widget for each of Lem's
+;;; windows (screen.lisp), a native element that paints the window cell by
+;;; cell.
 ;;; Lem lays the display out in cells, as for a terminal (get-char-width
 ;;; is 1); the screen turns cells into pixels with its font.
 
 (defparameter *css*
   "#app { overflow: hidden; }
-.lem-screen { display: block; width: 100%; height: 100%; outline: none; }"
-  "The page of the window: the screen fills it.")
+.lem-screen { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.lem-background { position: absolute; left: 0; top: 0; width: 100%; height: 100%; outline: none; }
+.lem-window { position: absolute; outline: none; }"
+  "The page of the window: the screen fills it, and each of Lem's windows is
+an element placed over the background.")
 
 (defclass stele (lem:implementation)
   ((screen :initform nil :accessor stele-screen)
@@ -36,13 +40,6 @@
   (stele-screen (lem:implementation)))
 
 ;;; The window
-
-(stele/ui:defcomponent lem-screen (screen)
-  (:div :class "lem-screen"
-        :on-mount (lambda (node)
-                    (screen:screen-mount screen node)
-                    ;; the keys go to the screen from the start
-                    (stele/ui:node-call stele/ui:*backend* node "focus"))))
 
 (defun ask-editor-to-exit ()
   "The window's close button: Lem exits as with C-x C-c, asking first about
@@ -73,7 +70,7 @@ when it first knows its size, which the editor asks for at once."
     (setf (stele-screen implementation) screen)
     (stele/window:run-application
      (lambda ()
-       (stele/ui:mount (lem-screen screen) "#app"))
+       (stele/ui:mount (screen:screen-component screen) "#app"))
      :title (stele-title implementation)
      :width 1000
      :height 700
@@ -192,7 +189,8 @@ when it first knows its size, which the editor asks for at once."
   1)
 
 (defun snapshot-view (view)
-  (screen:make-snapshot :kind (view:view-kind view)
+  (screen:make-snapshot :id view
+                        :kind (view:view-kind view)
                         :x (view:view-x view)
                         :y (view:view-y view)
                         :width (view:view-width view)
@@ -224,6 +222,7 @@ when it first knows its size, which the editor asks for at once."
                          :foreground (stele-foreground implementation)
                          :background (stele-background implementation)
                          :cursor (cursor-position)
+                         :current (lem:window-view (lem:current-window))
                          :cursor-type (stele-cursor-type implementation)
                          :separator (cons separator-foreground separator-background)
                          :border :foreground))))

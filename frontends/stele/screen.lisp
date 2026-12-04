@@ -10,7 +10,7 @@
            :screen-rows
            :screen-font-family
            :screen-font-size
-           :screen-mount
+           :screen-component
            :frame
            :make-frame
            :snapshot
@@ -21,17 +21,24 @@
            :change-font))
 (in-package :lem-stele/screen)
 
-;;; The screen is the one element of the Stele application's page: a native
-;;; element of Clairn (docs/gui-engine.md 5.6 in Clairn), whose picture is
-;;; painted by NATIVE-PAINT and which gets the window's events by
-;;; NATIVE-EVENT.  It paints the last FRAME that the editor thread gave it.
+;;; The page of the Stele application shows Lem's display with a widget for
+;;; each of Lem's windows: an element of its own, placed where the window
+;;; is, which is a native element of Clairn (docs/gui-engine.md 5.6 in
+;;; Clairn) that paints the window (NATIVE-PAINT) and gets the window
+;;; system's events over it (NATIVE-EVENT).  Below them, the background is
+;;; a native element as large as the page: it paints the display's
+;;; background, measures the display, and takes the keys when no widget has
+;;; them.
 ;;;
 ;;; Two threads: the window's (Clairn's event loop, the main thread) paints
 ;;; and takes the events; Lem's editor thread draws the views and publishes
-;;; a frame at each lem-if:update-display.  A frame is not changed after it
+;;; a FRAME at each lem-if:update-display.  A frame is not changed after it
 ;;; is published, so the window's thread reads it without a lock.  The
-;;; editor thread asks the window's thread to paint by posting a function
-;;; to Clairn's loop (POST-TO-SCREEN).
+;;; editor thread has the window's thread take the frame (APPLY-FRAME) by
+;;; posting a function to Clairn's loop (POST-TO-SCREEN).  Taking a frame
+;;; sets the LAYOUT, Stele's state of which widgets there are and where,
+;;; whose component puts their elements on the page; a widget whose window
+;;; shows something else is painted again, the others keep their picture.
 
 (defparameter *default-font-size* 15)
 
@@ -39,13 +46,15 @@
   "The px of a wheel event (Clairn gives 100 for each notch) that scroll a line.")
 
 (defstruct snapshot
-  "A view as a frame shows it: VIEW:VIEW's position, size, rows (a vector of
-lists of runs) and modeline (a list of runs, or NIL)."
-  kind x y width height use-modeline border border-shape lines modeline)
+  "A view as a frame shows it: ID (the view), its kind, position and size
+in cells, rows (a vector of lists of runs) and modeline (a list of runs, or
+NIL)."
+  id kind x y width height use-modeline border border-shape lines modeline)
 
 (defstruct frame
-  "What the screen paints: SNAPSHOTS from the bottom up, the display's
-FOREGROUND and BACKGROUND (lem:colors), CURSOR (column . row) or NIL, the
+  "What the screen shows: SNAPSHOTS from the bottom up, the display's
+FOREGROUND and BACKGROUND (lem:colors), CURSOR (column . row) on the display
+or NIL, CURRENT, the ID of the snapshot of the current window, the
 CURSOR-TYPE, SEPARATOR, the (foreground . background) of the line between
 side-by-side windows, and BORDER, the color of the borders of floating
 windows."
@@ -53,12 +62,23 @@ windows."
   foreground
   background
   (cursor nil)
+  (current nil)
   (cursor-type :box)
   separator
   border)
 
+(stele/ui:defmodel layout ()
+  ((entries :initform '() :accessor layout-entries
+            :documentation "(id left top width height) of each widget in px, from
+the bottom up."))
+  (:documentation "Which widgets the page has and where: Stele's state, which
+the component of the screen shows."))
+
 (defclass screen ()
-  ((element :initform nil :accessor screen-element)
+  ((element :initform nil :accessor screen-element
+            :documentation "The background's element.")
+   (backend :initform nil :accessor screen-backend
+            :documentation "Stele's backend of the page, for calls made outside its events.")
    (start-function :initarg :start-function :accessor screen-start-function
                    :documentation "Called once with no arguments when the screen first
 knows its size: starts the editor thread.")
@@ -71,8 +91,16 @@ knows its size: starts the editor thread.")
    (ascent :initform 0 :accessor screen-ascent)
    (columns :initform 80 :accessor screen-columns)
    (rows :initform 24 :accessor screen-rows)
-   (frame :initform nil :accessor screen-frame)
-   (paint-requested :initform nil :accessor screen-paint-requested)
+   (frame :initform nil :accessor screen-frame
+          :documentation "The last frame the editor published.")
+   (applied-frame :initform nil :accessor screen-applied-frame
+                  :documentation "The frame the widgets show.")
+   (layout :initform (make-instance 'layout) :reader screen-layout)
+   (widgets :initform (make-hash-table :test 'eq) :reader screen-widgets
+            :documentation "The widget of each snapshot's ID, once its element is on the page.")
+   (focused-widget :initform nil :accessor screen-focused-widget
+                   :documentation "The widget that has the keys, or NIL for the background.")
+   (apply-requested :initform nil :accessor screen-apply-requested)
    (wake :initform nil :accessor screen-wake
          :documentation "The function that wakes the window's event loop.")
    (preedit :initform "" :accessor screen-preedit
@@ -84,7 +112,22 @@ the text the window may give for it after is not typed.")
    (pointer-cell :initform nil :accessor screen-pointer-cell)
    (wheel :initform (cons 0 0) :accessor screen-wheel
           :documentation "The px of wheel events not scrolled yet, (dx . dy)."))
-  (:documentation "The native element that shows Lem's display in the Stele window."))
+  (:documentation "Lem's display in the Stele window: the background's native
+object, and what the widgets share."))
+
+(defclass widget ()
+  ((screen :initarg :screen :reader widget-screen)
+   (id :initarg :id :reader widget-id)
+   (element :initarg :element :reader widget-element)
+   (box :initform nil :accessor widget-box
+        :documentation "(id left top width height) of its element, as the layout says.")
+   (left :initform 0 :accessor widget-left)
+   (top :initform 0 :accessor widget-top)
+   (snapshot :initform nil :accessor widget-snapshot)
+   (frame :initform nil :accessor widget-frame
+          :documentation "The frame whose colors the widget paints with."))
+  (:documentation "The native object of the element of one of Lem's windows.
+LEFT and TOP are where its element is on the page, in px."))
 
 (defun make-screen (start-function &key font-family font-size)
   "Return a screen that calls START-FUNCTION when it first knows its size."
@@ -115,20 +158,15 @@ did not return within TIMEOUT seconds.  From another thread."
     (and (bt2:wait-on-semaphore semaphore :timeout timeout)
          result)))
 
-(defun request-paint (screen)
-  "Have the screen painted again on the window's thread."
-  (unless (screen-paint-requested screen)
-    (setf (screen-paint-requested screen) t)
-    (post-to-screen screen
-                    (lambda ()
-                      (setf (screen-paint-requested screen) nil)
-                      (when (screen-element screen)
-                        (native:native-invalidate (screen-element screen)))))))
-
 (defun publish-frame (screen frame)
   "Show FRAME on SCREEN.  The editor thread calls it; FRAME is not changed after."
   (setf (screen-frame screen) frame)
-  (request-paint screen))
+  (unless (screen-apply-requested screen)
+    (setf (screen-apply-requested screen) t)
+    (post-to-screen screen
+                    (lambda ()
+                      (setf (screen-apply-requested screen) nil)
+                      (apply-frame screen)))))
 
 ;;; Fonts and cells
 
@@ -155,23 +193,16 @@ did not return within TIMEOUT seconds.  From another thread."
   (unless (screen-fonts screen)
     (open-fonts screen)))
 
-(defun change-font (screen &key (family (screen-font-family screen)) (size (screen-font-size screen)))
-  "Draw SCREEN with the font FAMILY (NIL: the system's monospace) at SIZE
-px.  The window's thread.  The cells change: the size of the display too."
-  (setf (screen-font-family screen) family
-        (screen-font-size screen) size
-        (screen-fonts screen) nil)
-  (when (screen-element screen)
-    (native:native-invalidate (screen-element screen))))
-
 (defun cell-x (screen column)
+  "The px of the left edge of COLUMN on the page."
   (round (* column (screen-cell-width screen))))
 
 (defun cell-y (screen row)
+  "The px of the top edge of ROW on the page."
   (* row (screen-cell-height screen)))
 
 (defun pixel-cell (screen x y)
-  "The (column . row) of the cell at X, Y px."
+  "The (column . row) of the cell at X, Y px of the page."
   (cons (max 0 (floor x (screen-cell-width screen)))
         (max 0 (floor y (screen-cell-height screen)))))
 
@@ -195,7 +226,169 @@ after, tell it when the number of cells changed."
                  (screen-rows screen) rows)
            (lem:send-event (lambda () (lem:update-on-display-resized)))))))
 
-;;; Painting
+;;; Where the widgets are
+
+(defun snapshot-total-height (snapshot)
+  "The rows of SNAPSHOT's window, with its modeline."
+  (+ (snapshot-height snapshot) (if (snapshot-use-modeline snapshot) 1 0)))
+
+(defun bordered-p (snapshot)
+  (and (eq :floating (snapshot-kind snapshot))
+       (snapshot-border snapshot)
+       (< 0 (snapshot-border snapshot))))
+
+(defun separated-p (snapshot)
+  "True when SNAPSHOT's window has another on its left: the column left of
+it is the line between them, which its widget draws."
+  (and (eq :tile (snapshot-kind snapshot))
+       (< 0 (snapshot-x snapshot))))
+
+(defun snapshot-box (screen snapshot)
+  "The (id left top width height) in px of the widget of SNAPSHOT: its cells,
+the border half a cell outside them, and the line on its left."
+  (let* ((x (snapshot-x snapshot))
+         (y (snapshot-y snapshot))
+         (left (cell-x screen (if (separated-p snapshot) (1- x) x)))
+         (top (cell-y screen y))
+         (right (cell-x screen (+ x (snapshot-width snapshot))))
+         (bottom (cell-y screen (+ y (snapshot-total-height snapshot)))))
+    (when (bordered-p snapshot)
+      (let ((half-width (floor (screen-cell-width screen) 2))
+            (half-height (floor (screen-cell-height screen) 2)))
+        (decf left half-width)
+        (decf top half-height)
+        (incf right half-width)
+        (incf bottom half-height)))
+    (list (snapshot-id snapshot) left top (- right left) (- bottom top))))
+
+(defun same-rows-p (old new)
+  "True when the snapshots OLD and NEW show the same: the same place and the
+same rows, which the editor makes anew whenever it draws them."
+  (and old
+       (eq (snapshot-kind old) (snapshot-kind new))
+       (eql (snapshot-x old) (snapshot-x new))
+       (eql (snapshot-y old) (snapshot-y new))
+       (eql (snapshot-width old) (snapshot-width new))
+       (eql (snapshot-height old) (snapshot-height new))
+       (eq (snapshot-use-modeline old) (snapshot-use-modeline new))
+       (eql (snapshot-border old) (snapshot-border new))
+       (eq (snapshot-border-shape old) (snapshot-border-shape new))
+       (eq (snapshot-modeline old) (snapshot-modeline new))
+       (= (length (snapshot-lines old)) (length (snapshot-lines new)))
+       (every #'eq (snapshot-lines old) (snapshot-lines new))))
+
+(defun same-look-p (old new)
+  "True when the frames OLD and NEW paint with the same colors and cursor shape."
+  (and old
+       (equalp (frame-foreground old) (frame-foreground new))
+       (equalp (frame-background old) (frame-background new))
+       (eq (frame-cursor-type old) (frame-cursor-type new))
+       (equalp (frame-separator old) (frame-separator new))
+       (equalp (frame-border old) (frame-border new))))
+
+(defun current-widget-p (widget frame)
+  (eq (widget-id widget) (frame-current frame)))
+
+(defun widget-repaint (widget)
+  (native:native-invalidate (widget-element widget)))
+
+(defun update-widget (widget box snapshot frame)
+  "Have WIDGET, whose element is at BOX, show SNAPSHOT of FRAME; paint it
+again when that changes what it shows.  True when its element moved or
+changed size."
+  (destructuring-bind (id left top width height) box
+    (declare (ignore id width height))
+    (setf (widget-left widget) left
+          (widget-top widget) top))
+  (let ((old-box (shiftf (widget-box widget) box))
+        (old-snapshot (widget-snapshot widget))
+        (old-frame (widget-frame widget)))
+    (setf (widget-snapshot widget) snapshot
+          (widget-frame widget) frame)
+    (unless (and (same-rows-p old-snapshot snapshot)
+                 (same-look-p old-frame frame)
+                 (eq (current-widget-p widget old-frame) (current-widget-p widget frame)))
+      (widget-repaint widget))
+    (and old-box (not (equal old-box box)))))
+
+(defun lay-out-again (screen widgets)
+  "Have Clairn lay out the elements of WIDGETS again, once Stele has put
+their new places on the page.  Clairn does not when, in the same change of
+the page, a sibling of the element was put on it or taken off: a split
+window kept the size it had."
+  (when widgets
+    (post-to-screen screen
+                    (lambda ()
+                      (dolist (widget widgets)
+                        (native:native-size-changed (widget-element widget)))))))
+
+(defun focus-background (screen)
+  (when (screen-element screen)
+    (stele/ui:node-call (screen-backend screen) (screen-element screen) "focus")))
+
+(defun forget-widgets (screen frame)
+  "Forget the widgets of the windows FRAME no longer has.  When one had the
+keys, the background takes them."
+  (let ((ids (mapcar #'snapshot-id (frame-snapshots frame))))
+    (loop :for widget :being :the :hash-values :of (screen-widgets screen)
+          :unless (member (widget-id widget) ids)
+            :collect widget :into gone
+          :finally (dolist (widget gone)
+                     (remhash (widget-id widget) (screen-widgets screen))
+                     (when (eq widget (screen-focused-widget screen))
+                       (setf (screen-focused-widget screen) nil)
+                       (focus-background screen))))))
+
+(defun apply-frame (screen)
+  "Show the last frame the editor published: set the layout (Stele puts the
+elements of new widgets on the page, takes those of the windows gone, and
+moves the others), and give each widget its window.  The window's thread."
+  (let ((frame (screen-frame screen)))
+    (when (and frame (screen-element screen))
+      (ensure-fonts screen)
+      (unless (same-look-p (screen-applied-frame screen) frame)
+        ;; the background shows the display's background color
+        (native:native-invalidate (screen-element screen)))
+      (setf (screen-applied-frame screen) frame)
+      (let ((boxes (mapcar (lambda (snapshot) (snapshot-box screen snapshot))
+                           (frame-snapshots frame)))
+            (layout (screen-layout screen)))
+        (unless (equal boxes (layout-entries layout))
+          (setf (layout-entries layout) boxes))
+        (lay-out-again
+         screen
+         (loop :for snapshot :in (frame-snapshots frame)
+               :for box :in boxes
+               :for widget := (gethash (snapshot-id snapshot) (screen-widgets screen))
+               :when (and widget (update-widget widget box snapshot frame))
+                 :collect widget))
+        (forget-widgets screen frame)))))
+
+(defun mount-widget (screen id element)
+  "ELEMENT is on the page for the window ID: make it that window's widget."
+  (let ((widget (make-instance 'widget :screen screen :id id :element element))
+        (frame (screen-applied-frame screen)))
+    (setf (gethash id (screen-widgets screen)) widget)
+    (native:attach-native-element element widget)
+    (let ((snapshot (and frame (find id (frame-snapshots frame) :key #'snapshot-id))))
+      (when snapshot
+        (update-widget widget (snapshot-box screen snapshot) snapshot frame)))))
+
+(defun change-font (screen &key (family (screen-font-family screen)) (size (screen-font-size screen)))
+  "Draw SCREEN with the font FAMILY (NIL: the system's monospace) at SIZE
+px.  The window's thread.  The cells change: the size of the display, and
+the places and pictures of the widgets, too."
+  (setf (screen-font-family screen) family
+        (screen-font-size screen) size
+        (screen-fonts screen) nil)
+  (when (screen-element screen)
+    (native:native-invalidate (screen-element screen))
+    (apply-frame screen)
+    (loop :for widget :being :the :hash-values :of (screen-widgets screen)
+          :do (widget-repaint widget))))
+
+;;; Painting.  A widget paints in the px of its element: those of the page
+;;; less its LEFT and TOP.
 
 (defun rgb (color frame)
   "COLOR (a lem:color, :foreground or :background) as Clairn takes it: (r g b)."
@@ -205,34 +398,58 @@ after, tell it when the number of cells changed."
                  (otherwise color))))
     (list (lem:color-red color) (lem:color-green color) (lem:color-blue color))))
 
+(defun local-x (widget column)
+  (- (cell-x (widget-screen widget) column) (widget-left widget)))
+
+(defun local-y (widget row)
+  (- (cell-y (widget-screen widget) row) (widget-top widget)))
+
 (defun simple-text-p (string)
   "True when each character of STRING is a printable ASCII character: the
 monospace font draws them one cell apart.  Others are drawn cell by cell."
   (every (lambda (character) (char<= #\Space character #\~)) string))
 
-(defun paint-text (screen string column row color bold)
+(defun paint-text (widget string column row color bold)
   "Draw STRING from the cell COLUMN of ROW in COLOR."
-  (let ((font (if bold (cdr (screen-fonts screen)) (car (screen-fonts screen))))
-        (baseline (+ (cell-y screen row) (screen-ascent screen))))
-    (if (simple-text-p string)
-        (native:native-text (* column (screen-cell-width screen)) baseline string font color)
-        (loop :with cell := column
-              :for character :across string
-              :for width := (lem:string-width (string character))
-              :do (native:native-text (* cell (screen-cell-width screen))
-                                      baseline (string character) font color)
-                  (incf cell width)))))
+  (let* ((screen (widget-screen widget))
+         (font (if bold (cdr (screen-fonts screen)) (car (screen-fonts screen))))
+         (baseline (+ (local-y widget row) (screen-ascent screen)))
+         (cell-width (screen-cell-width screen)))
+    (flet ((x (cell) (- (* cell cell-width) (widget-left widget))))
+      (if (simple-text-p string)
+          (native:native-text (x column) baseline string font color)
+          (loop :with cell := column
+                :for character :across string
+                :do (native:native-text (x cell) baseline (string character) font color)
+                    (incf cell (lem:string-width (string character))))))))
 
-(defun paint-cell-rect (screen column row width height color)
+(defun paint-cells (widget column row width height color)
   "Fill WIDTH x HEIGHT cells from COLUMN, ROW with COLOR, on whole px so
 that the rectangles side by side leave no seam."
-  (let ((x (cell-x screen column))
-        (y (cell-y screen row)))
-    (native:native-rect x y (- (cell-x screen (+ column width)) x)
-                        (- (cell-y screen (+ row height)) y)
+  (let ((x (local-x widget column))
+        (y (local-y widget row)))
+    (native:native-rect x y (- (local-x widget (+ column width)) x)
+                        (- (local-y widget (+ row height)) y)
                         color)))
 
-(defun paint-run (screen run x y frame)
+(defun paint-line-under (widget column row width color)
+  "The line under the text of WIDTH cells from COLUMN, ROW."
+  (let ((x (local-x widget column)))
+    (native:native-rect x
+                        (+ (local-y widget row) (screen-ascent (widget-screen widget)) 2)
+                        (- (local-x widget (+ column width)) x)
+                        1
+                        color)))
+
+(defun paint-cursor-bar (widget column row color cursor-type)
+  (let ((x (local-x widget column))
+        (cell-height (screen-cell-height (widget-screen widget))))
+    (if (eq :bar cursor-type)
+        (native:native-rect x (local-y widget row) 2 cell-height color)
+        (native:native-rect x (- (local-y widget (1+ row)) 2)
+                            (- (local-x widget (1+ column)) x) 2 color))))
+
+(defun paint-run (widget run x y frame)
   "Paint RUN of the row Y of a view whose left edge is the cell X."
   (let* ((column (+ x (view:run-column run)))
          (width (view:run-width run))
@@ -242,126 +459,123 @@ that the rectangles side by side leave no seam."
          (background (rgb (if cursor-bar-p :background (view:run-background run)) frame))
          (foreground (rgb (if cursor-bar-p :foreground (view:run-foreground run)) frame)))
     (when (< 0 width)
-      (paint-cell-rect screen column y width 1 background)
+      (paint-cells widget column y width 1 background)
       (when (and string (< 0 (length string)))
-        (paint-text screen string column y foreground (view:run-bold run)))
+        (paint-text widget string column y foreground (view:run-bold run)))
       (when (view:run-underline run)
-        (native:native-rect (cell-x screen column)
-                            (+ (cell-y screen y) (screen-ascent screen) 2)
-                            (- (cell-x screen (+ column width)) (cell-x screen column))
-                            1
-                            (rgb (view:run-underline run) frame)))
+        (paint-line-under widget column y width (rgb (view:run-underline run) frame)))
       (when cursor-bar-p
-        (let ((color (rgb (view:run-background run) frame)))
-          (if (eq :bar (frame-cursor-type frame))
-              (native:native-rect (cell-x screen column) (cell-y screen y)
-                                  2 (screen-cell-height screen) color)
-              (native:native-rect (cell-x screen column)
-                                  (- (cell-y screen (1+ y)) 2)
-                                  (- (cell-x screen (1+ column)) (cell-x screen column))
-                                  2 color)))))))
+        (paint-cursor-bar widget column y (rgb (view:run-background run) frame)
+                          (frame-cursor-type frame))))))
 
-(defun paint-border (screen snapshot frame)
-  "Draw the border of a floating window half a cell outside it, over the
-display's background, as the SDL frontends do."
-  (let* ((half-width (floor (screen-cell-width screen) 2))
-         (half-height (floor (screen-cell-height screen) 2))
-         (x1 (- (cell-x screen (snapshot-x snapshot)) half-width))
-         (y1 (- (cell-y screen (snapshot-y snapshot)) half-height))
-         (x2 (+ (cell-x screen (+ (snapshot-x snapshot) (snapshot-width snapshot))) half-width))
-         (y2 (+ (cell-y screen (+ (snapshot-y snapshot) (snapshot-height snapshot)
-                                  (if (snapshot-use-modeline snapshot) 1 0)))
-                half-height))
-         (color (rgb (frame-border frame) frame)))
-    (native:native-rect x1 y1 (- x2 x1) (- y2 y1) (rgb :background frame))
+(defun paint-border (width height snapshot frame)
+  "Draw the border of a floating window at the edges of its widget, WIDTH x
+HEIGHT px, over the display's background, as the SDL frontends do."
+  (let ((color (rgb (frame-border frame) frame)))
+    (native:native-rect 0 0 width height (rgb :background frame))
     (flet ((line (x y width height)
              (native:native-rect x y width height color)))
-      (line x1 (1- y2) (- x2 x1) 1)
-      (line (1- x2) y1 1 (- y2 y1))
-      (line x1 y1 1 (- y2 y1))
+      (line 0 (1- height) width 1)
+      (line (1- width) 0 1 height)
+      (line 0 0 1 height)
       (unless (eq :left-border (snapshot-border-shape snapshot))
-        (line x1 y1 (- x2 x1) 1)))))
+        (line 0 0 width 1)))))
 
-(defun paint-separator (screen snapshot frame)
-  "Draw the line in the column left of a window that has another on its left."
+(defun paint-separator (widget snapshot frame)
+  "Draw the line in the column left of the window, which the widget has."
   (let* ((column (1- (snapshot-x snapshot)))
          (row (snapshot-y snapshot))
-         (height (+ (snapshot-height snapshot) (if (snapshot-use-modeline snapshot) 1 0)))
+         (height (snapshot-total-height snapshot))
          (colors (frame-separator frame)))
-    (paint-cell-rect screen column row 1 height (rgb (cdr colors) frame))
-    (native:native-rect (+ (cell-x screen column) (floor (screen-cell-width screen) 2) -1)
-                        (cell-y screen row)
+    (paint-cells widget column row 1 height (rgb (cdr colors) frame))
+    (native:native-rect (+ (local-x widget column)
+                           (floor (screen-cell-width (widget-screen widget)) 2)
+                           -1)
+                        (local-y widget row)
                         2
-                        (- (cell-y screen (+ row height)) (cell-y screen row))
+                        (- (local-y widget (+ row height)) (local-y widget row))
                         (rgb (car colors) frame))))
 
-(defun paint-snapshot (screen snapshot frame)
-  (let ((x (snapshot-x snapshot))
-        (y (snapshot-y snapshot)))
-    (when (and (eq :floating (snapshot-kind snapshot))
-               (snapshot-border snapshot)
-               (< 0 (snapshot-border snapshot)))
-      (paint-border screen snapshot frame))
-    (when (and (eq :tile (snapshot-kind snapshot)) (< 0 x))
-      (paint-separator screen snapshot frame))
-    (native:native-clip (cell-x screen x) (cell-y screen y)
-                        (- (cell-x screen (+ x (snapshot-width snapshot))) (cell-x screen x))
-                        (- (cell-y screen (+ y (snapshot-height snapshot)
-                                             (if (snapshot-use-modeline snapshot) 1 0)))
-                           (cell-y screen y)))
-    (loop :for runs :across (snapshot-lines snapshot)
-          :for row :from y
-          :do (dolist (run runs)
-                (paint-run screen run x row frame)))
-    (when (snapshot-use-modeline snapshot)
-      (dolist (run (snapshot-modeline snapshot))
-        (paint-run screen run x (+ y (snapshot-height snapshot)) frame)))
-    (native:native-unclip)))
-
-(defun paint-preedit (screen frame)
+(defun paint-preedit (widget frame)
   "Draw what the input method composes at the cursor, underlined."
-  (let ((preedit (screen-preedit screen))
+  (let ((preedit (screen-preedit (widget-screen widget)))
         (cursor (frame-cursor frame)))
     (when (and cursor (< 0 (length preedit)))
       (let ((width (lem:string-width preedit))
             (column (car cursor))
             (row (cdr cursor)))
-        (paint-cell-rect screen column row width 1 (rgb :background frame))
-        (paint-text screen preedit column row (rgb :foreground frame) nil)
-        (native:native-rect (cell-x screen column)
-                            (+ (cell-y screen row) (screen-ascent screen) 2)
-                            (- (cell-x screen (+ column width)) (cell-x screen column))
-                            1
-                            (rgb :foreground frame))))))
+        (paint-cells widget column row width 1 (rgb :background frame))
+        (paint-text widget preedit column row (rgb :foreground frame) nil)
+        (paint-line-under widget column row width (rgb :foreground frame))))))
+
+(defun paint-window (widget width height snapshot frame)
+  (let ((x (snapshot-x snapshot))
+        (y (snapshot-y snapshot)))
+    (when (bordered-p snapshot)
+      (paint-border width height snapshot frame))
+    (when (separated-p snapshot)
+      (paint-separator widget snapshot frame))
+    (native:native-clip (local-x widget x) (local-y widget y)
+                        (- (local-x widget (+ x (snapshot-width snapshot))) (local-x widget x))
+                        (- (local-y widget (+ y (snapshot-total-height snapshot)))
+                           (local-y widget y)))
+    (loop :for runs :across (snapshot-lines snapshot)
+          :for row :from y
+          :do (dolist (run runs)
+                (paint-run widget run x row frame)))
+    (when (snapshot-use-modeline snapshot)
+      (dolist (run (snapshot-modeline snapshot))
+        (paint-run widget run x (+ y (snapshot-height snapshot)) frame)))
+    (native:native-unclip)
+    (when (current-widget-p widget frame)
+      (paint-preedit widget frame))))
+
+(defmethod native:native-paint ((widget widget) width height)
+  (let ((snapshot (widget-snapshot widget))
+        (frame (widget-frame widget)))
+    (ensure-fonts (widget-screen widget))
+    (when (and snapshot frame)
+      (paint-window widget width height snapshot frame))))
 
 (defmethod native:native-paint ((screen screen) width height)
   (ensure-fonts screen)
   (update-grid screen width height)
-  (let ((frame (screen-frame screen)))
-    (if (null frame)
-        (native:native-rect 0 0 width height '(0 0 0))
-        (progn
-          (native:native-rect 0 0 width height (rgb :background frame))
-          (dolist (snapshot (frame-snapshots frame))
-            (paint-snapshot screen snapshot frame))
-          (paint-preedit screen frame)))))
+  (let ((frame (screen-applied-frame screen)))
+    (native:native-rect 0 0 width height (if frame (rgb :background frame) '(0 0 0)))))
 
-(defmethod native:native-caret-rect ((screen screen))
-  (let* ((frame (screen-frame screen))
+(defun caret-rect (screen left top)
+  "The cursor's cell (x y w h) in the px of an element at LEFT, TOP, or NIL."
+  (let* ((frame (screen-applied-frame screen))
          (cursor (and frame (frame-cursor frame))))
     (when (and cursor (screen-fonts screen))
-      (list (cell-x screen (car cursor))
-            (cell-y screen (cdr cursor))
-            (max 1 (- (cell-x screen (1+ (car cursor))) (cell-x screen (car cursor))))
-            (screen-cell-height screen)))))
+      (let ((x (cell-x screen (car cursor))))
+        (list (- x left)
+              (- (cell-y screen (cdr cursor)) top)
+              (max 1 (- (cell-x screen (1+ (car cursor))) x))
+              (screen-cell-height screen))))))
 
-;;; Events
+(defmethod native:native-caret-rect ((widget widget))
+  (caret-rect (widget-screen widget) (widget-left widget) (widget-top widget)))
+
+(defmethod native:native-caret-rect ((screen screen))
+  (caret-rect screen 0 0))
+
+;;; Events.  Positions are px of the element that got the event: a widget's
+;;; are moved by its LEFT and TOP to be the page's.
 
 (defun send-key (key)
   "Give KEY to the editor; C-] interrupts what it does, as in the SDL frontends."
   (if (lem:match-key key :ctrl t :sym "]")
       (lem:send-abort-event (lem:find-editor-thread) nil)
       (lem:send-event key)))
+
+(defun current-widget (screen)
+  (let ((frame (screen-applied-frame screen)))
+    (and frame (gethash (frame-current frame) (screen-widgets screen)))))
+
+(defun repaint-preedit (screen)
+  (let ((widget (current-widget screen)))
+    (when widget (widget-repaint widget))))
 
 (defun handle-key (screen name ctrl alt shift)
   (setf (screen-typed-key-character screen) nil)
@@ -373,16 +587,17 @@ display's background, as the SDL frontends do."
 
 (defun handle-text (screen text)
   (let ((typed (shiftf (screen-typed-key-character screen) nil)))
-    (setf (screen-preedit screen) "")
     ;; The window may give the text of a key pressed with Alt after it: that
     ;; key was sent as M-x, the x is not typed.
     (unless (and typed (= 1 (length text)) (char-equal typed (char text 0)))
       (mapc #'send-key (keyboard:text-to-keys text)))
-    (native:native-invalidate (screen-element screen))))
+    (unless (string= "" (screen-preedit screen))
+      (setf (screen-preedit screen) "")
+      (repaint-preedit screen))))
 
 (defun handle-text-editing (screen text)
   (setf (screen-preedit screen) text)
-  (native:native-invalidate (screen-element screen)))
+  (repaint-preedit screen))
 
 (defun mouse-button (button)
   (case button
@@ -430,9 +645,9 @@ display's background, as the SDL frontends do."
         (lem:receive-mouse-wheel (car cell) (cdr cell) (car cell) (cdr cell)
                                  lines-x (- lines-y))))))
 
-(defun handle-event (screen event)
-  "Handle the window's EVENT given to the element (see
-clairn.native-element:native-event); true when it was taken."
+(defun handle-event (screen event left top)
+  "Handle the window's EVENT given to an element at LEFT, TOP px of the page
+\(see clairn.native-element:native-event); true when it was taken."
   (destructuring-bind (kind &rest arguments) event
     (case kind
       (:key
@@ -444,34 +659,71 @@ clairn.native-element:native-event); true when it was taken."
       (:mouse-down
        (destructuring-bind (x y &optional (button 1) (count 1) &rest modifiers) arguments
          (declare (ignore modifiers))
-         (handle-mouse-down screen x y button count))
+         (handle-mouse-down screen (+ x left) (+ y top) button count))
        t)
       (:mouse-up
        (destructuring-bind (x y &optional (button 1) &rest modifiers) arguments
          (declare (ignore modifiers))
-         (handle-mouse-up screen x y button))
+         (handle-mouse-up screen (+ x left) (+ y top) button))
        t)
-      (:mouse-move (handle-mouse-move screen (first arguments) (second arguments)) t)
+      (:mouse-move
+       (handle-mouse-move screen (+ (first arguments) left) (+ (second arguments) top))
+       t)
       (:wheel
        (destructuring-bind (dx dy x y) arguments
-         (handle-wheel screen dx dy x y))
+         (handle-wheel screen dx dy (+ x left) (+ y top)))
        t)
       ((:focus :blur) t)
       (otherwise nil))))
 
-(defmethod native:native-event ((screen screen) event)
-  (handler-case (handle-event screen event)
+(defun call-with-event-errors-logged (event function)
+  (handler-case (funcall function)
     (error (condition)
       (log:error "lem-stele: ~A while handling ~S" condition event)
       t)))
 
-;;; The element
+(defmethod native:native-event ((widget widget) event)
+  (let ((screen (widget-screen widget)))
+    (call-with-event-errors-logged
+     event
+     (lambda ()
+       (case (first event)
+         (:focus (setf (screen-focused-widget screen) widget))
+         (:blur (when (eq widget (screen-focused-widget screen))
+                  (setf (screen-focused-widget screen) nil))))
+       (handle-event screen event (widget-left widget) (widget-top widget))))))
 
-(defun screen-mount (screen element)
-  "Make ELEMENT, an element of the page, the native element of SCREEN.  The
-window's thread, while its loop runs."
+(defmethod native:native-event ((screen screen) event)
+  (call-with-event-errors-logged event (lambda () (handle-event screen event 0 0))))
+
+;;; The page
+
+(defun mount-background (screen element)
+  "Make ELEMENT, as large as the page, the background.  The window's thread,
+while its loop runs."
   (setf (screen-element screen) element
+        (screen-backend screen) stele/ui:*backend*
         ;; Clairn binds the function that wakes its loop while the window
         ;; runs; other threads need it to have what they post run at once.
         (screen-wake screen) clairn/platform/common:*wake-window*)
-  (native:attach-native-element element screen))
+  (native:attach-native-element element screen)
+  ;; the keys go to the display from the start
+  (focus-background screen))
+
+(stele/ui:defcomponent lem-window (screen box)
+  (destructuring-bind (id left top width height) box
+    (:div :class "lem-window"
+          :style (format nil "left:~Dpx;top:~Dpx;width:~Dpx;height:~Dpx"
+                         left top width height)
+          :on-mount (lambda (node) (mount-widget screen id node)))))
+
+(stele/ui:defcomponent lem-screen (screen)
+  (:div :class "lem-screen"
+        (:div :class "lem-background"
+              :on-mount (lambda (node) (mount-background screen node)))
+        (mapcar (lambda (box) (stele/ui:keyed (first box) (lem-window screen box)))
+                (layout-entries (screen-layout screen)))))
+
+(defun screen-component (screen)
+  "The node of Stele's markup that shows SCREEN, to mount into the page."
+  (lem-screen screen))

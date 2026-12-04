@@ -136,6 +136,10 @@ knows its size: starts the editor thread.")
              :documentation "The px from the top of a cell to the baseline of its text.")
    (columns :initform 80 :accessor screen-columns)
    (rows :initform 24 :accessor screen-rows)
+   (extra :initform (cons 0 0) :accessor screen-extra
+          :documentation "(x . y): the px of the window, less its margins, that are not
+whole cells.  The right edge and the last row are moved by them, so that
+the display reaches the margins: see CELL-X and CELL-Y.")
    (frame :initform nil :accessor screen-frame
           :documentation "The last frame the editor published.")
    (applied-frame :initform nil :accessor screen-applied-frame
@@ -248,26 +252,54 @@ window's thread."
     (open-fonts screen)))
 
 (defun column-x (screen column)
-  "The px, not rounded, of the left edge of COLUMN on the page."
-  (+ (car *margin*) (* column (screen-cell-width screen))))
+  "The px, not rounded, of the left edge of COLUMN on the page.  The right
+edge of the display (COLUMN past the last one) is at the right margin: the
+last column takes the px that are not a whole cell."
+  (+ (car *margin*)
+     (* column (screen-cell-width screen))
+     (if (<= (screen-columns screen) column) (car (screen-extra screen)) 0)))
 
 (defun cell-x (screen column)
   "The px of the left edge of COLUMN on the page."
   (round (column-x screen column)))
 
 (defun cell-y (screen row)
-  "The px of the top edge of ROW on the page."
-  (+ (cdr *margin*) (* row (screen-cell-height screen))))
+  "The px of the top edge of ROW on the page.  The last row is at the
+bottom margin: above it, the px that are not a whole row (inside the
+windows at the bottom, which have their modeline there)."
+  (+ (cdr *margin*)
+     (* row (screen-cell-height screen))
+     (if (<= (1- (screen-rows screen)) row) (cdr (screen-extra screen)) 0)))
+
+(defun row-bottom (screen row)
+  "The px of the bottom edge of ROW on the page: a row is a cell high,
+the one above the last too."
+  (+ (cell-y screen row) (screen-cell-height screen)))
 
 (defun pixel-cell (screen x y)
-  "The (column . row) of the cell at X, Y px of the page."
-  (cons (max 0 (floor (- x (car *margin*)) (screen-cell-width screen)))
-        (max 0 (floor (- y (cdr *margin*)) (screen-cell-height screen)))))
+  "The (column . row) of the cell at X, Y px of the page.  The px that are
+not whole cells belong to the column and the row before them."
+  (let ((columns (screen-columns screen))
+        (rows (screen-rows screen)))
+    (cons (max 0 (min (1- columns)
+                      (floor (- x (car *margin*)) (screen-cell-width screen))))
+          (max 0 (if (<= (cell-y screen (1- rows)) y)
+                     (1- rows)
+                     (min (max 0 (- rows 2))
+                          (floor (- y (cdr *margin*)) (screen-cell-height screen))))))))
 
 (defun grid-size (screen width height)
-  "The columns and the rows of cells in WIDTH x HEIGHT px, less the margins."
-  (values (max 1 (floor (- width (* 2 (car *margin*))) (screen-cell-width screen)))
-          (max 1 (floor (- height (* 2 (cdr *margin*))) (screen-cell-height screen)))))
+  "The columns and the rows of cells in WIDTH x HEIGHT px, less the
+margins, and the px left over, (x . y)."
+  (let* ((width (- width (* 2 (car *margin*))))
+         (height (- height (* 2 (cdr *margin*))))
+         (columns (max 1 (floor width (screen-cell-width screen))))
+         (rows (max 1 (floor height (screen-cell-height screen)))))
+    (values columns
+            rows
+            ;; (whole px: the sizes given are floats)
+            (cons (max 0 (floor (- width (* columns (screen-cell-width screen)))))
+                  (max 0 (floor (- height (* rows (screen-cell-height screen)))))))))
 
 (defun resize-screen (screen width height)
   "The window is now WIDTH x HEIGHT px; its page is not laid out yet.  When
@@ -279,11 +311,19 @@ not lay out in time for an earlier resize), the window does not wait for
 it.  The window's thread."
   (when (and (screen-element screen) (null (screen-start-function screen)))
     (ensure-fonts screen)
-    (multiple-value-bind (columns rows) (grid-size screen width height)
-      (unless (and (= columns (screen-columns screen))
-                   (= rows (screen-rows screen)))
+    (multiple-value-bind (columns rows extra) (grid-size screen width height)
+      (cond
+        ((and (= columns (screen-columns screen))
+              (= rows (screen-rows screen)))
+         ;; the same cells: only the edges move
+         (unless (equalp extra (screen-extra screen))
+           (setf (screen-extra screen) extra)
+           (apply-frame screen)
+           (stele/ui:flush)))
+        (t
         (setf (screen-columns screen) columns
-              (screen-rows screen) rows)
+              (screen-rows screen) rows
+              (screen-extra screen) extra)
         (let ((semaphore (bt2:make-semaphore))
               (behind (screen-resize-behind screen)))
           (lem:send-event (lambda ()
@@ -297,17 +337,18 @@ it.  The window's thread."
                  (apply-frame screen)
                  ;; the widgets' new places on the page before it is laid
                  ;; out for the new size: laid out and painted once
-                 (stele/ui:flush))))))))
+                 (stele/ui:flush)))))))))
 
 (defun update-grid (screen width height)
   "Fit the display to WIDTH x HEIGHT px, less the margins.  Start the editor
 the first time; after, tell it when the number of cells changed (when
 RESIZE-SCREEN did not already)."
-  (multiple-value-bind (columns rows) (grid-size screen width height)
+  (multiple-value-bind (columns rows extra) (grid-size screen width height)
    (let ((start (screen-start-function screen)))
     (cond (start
            (setf (screen-columns screen) columns
                  (screen-rows screen) rows
+                 (screen-extra screen) extra
                  (screen-start-function screen) nil)
            ;; The first paint is before the window is shown.  The editor
            ;; starts once it is: starting it while SDL makes the window on
@@ -316,8 +357,13 @@ RESIZE-SCREEN did not already)."
           ((or (/= columns (screen-columns screen))
                (/= rows (screen-rows screen)))
            (setf (screen-columns screen) columns
-                 (screen-rows screen) rows)
-           (lem:send-event (lambda () (lem:update-on-display-resized))))))))
+                 (screen-rows screen) rows
+                 (screen-extra screen) extra)
+           (lem:send-event (lambda () (lem:update-on-display-resized))))
+          ((not (equalp extra (screen-extra screen)))
+           ;; the same cells: the edges move (not while the page is painted)
+           (setf (screen-extra screen) extra)
+           (post-to-screen screen (lambda () (apply-frame screen))))))))
 
 ;;; Where the widgets are
 
@@ -511,6 +557,9 @@ the places and pictures of the widgets, too."
 (defun local-y (widget row)
   (- (cell-y (widget-screen widget) row) (widget-top widget)))
 
+(defun local-row-bottom (widget row)
+  (- (row-bottom (widget-screen widget) row) (widget-top widget)))
+
 (defun simple-text-p (string)
   "True when each character of STRING is a printable ASCII character: the
 monospace font draws them one cell apart.  Others are drawn cell by cell."
@@ -535,7 +584,10 @@ that the rectangles side by side leave no seam."
   (let ((x (local-x widget column))
         (y (local-y widget row)))
     (native:native-rect x y (- (local-x widget (+ column width)) x)
-                        (- (local-y widget (+ row height)) y)
+                        (- (if (= height 1)
+                               (local-row-bottom widget row)
+                               (local-y widget (+ row height)))
+                           y)
                         color)))
 
 (defun paint-line-under (widget column row width color)
@@ -552,7 +604,7 @@ that the rectangles side by side leave no seam."
         (cell-height (screen-cell-height (widget-screen widget))))
     (if (eq :bar cursor-type)
         (native:native-rect x (local-y widget row) 2 cell-height color)
-        (native:native-rect x (- (local-y widget (1+ row)) 2)
+        (native:native-rect x (- (local-row-bottom widget row) 2)
                             (- (local-x widget (1+ column)) x) 2 color))))
 
 (defun paint-run (widget run x y frame)
@@ -626,7 +678,7 @@ clipped to the bar."
          (left (local-x widget column))
          (top (local-y widget row))
          (width (- (local-x widget (+ column (snapshot-width snapshot))) left))
-         (height (- (local-y widget (1+ row)) top))
+         (height (- (local-row-bottom widget row) top))
          (radius (min *modeline-radius* (floor height 2))))
     (destructuring-bind (light shade)
         (rest (assoc (if (current-widget-p widget frame) :current :other) *modeline-edges*))
@@ -653,7 +705,7 @@ windows below have too, and a line of its own color along its top; it
 covers the line along the bottom of the bar, so it opens into the windows.
 The others stand on that line."
   (let* ((left (local-x widget column))
-         (bottom (- (local-y widget (1+ row)) (if active 0 1)))
+         (bottom (- (local-row-bottom widget row) (if active 0 1)))
          (top (+ (local-y widget row) *tab-inset*))
          (width (- (local-x widget (+ column (view:run-width run))) left))
          (height (- bottom top))
@@ -694,7 +746,7 @@ the rest is the bar.  A header that is not the tabs is drawn as any row."
             (unless (funcall tab-p run)
               (paint-run widget run x row frame)))
           (let ((left (local-x widget x)))
-            (native:native-rect left (1- (local-y widget (1+ row)))
+            (native:native-rect left (1- (local-row-bottom widget row))
                                 (- (local-x widget (+ x (view-width-of-runs runs))) left)
                                 1
                                 (rgb (list :mix :foreground base (tab-share :rule)) frame)))

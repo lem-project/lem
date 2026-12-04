@@ -10,6 +10,7 @@
            :run-bold
            :run-underline
            :run-cursor
+           :run-font
            :view
            :create-view
            :view-window
@@ -45,10 +46,12 @@
 ;;; colors, which the screen knows when it paints.
 
 (defstruct (run (:constructor make-run (column width string foreground background
-                                        &key bold underline cursor)))
+                                        &key bold underline cursor font)))
   "WIDTH cells from COLUMN filled with BACKGROUND, and STRING (or NIL for
 none) drawn over them in FOREGROUND.  UNDERLINE is NIL or the color of the
-line under the text.  CURSOR is true when the run is the cursor."
+line under the text.  CURSOR is true when the run is the cursor.  FONT is
+the font of STRING: NIL for the display's, or the name of the file of an
+icon font (see lem:icon-value), whose family has that name."
   (column 0 :type fixnum)
   (width 0 :type fixnum)
   (string nil)
@@ -56,7 +59,8 @@ line under the text.  CURSOR is true when the run is the cursor."
   background
   (bold nil)
   (underline nil)
-  (cursor nil))
+  (cursor nil)
+  (font nil))
 
 (defclass view ()
   ((window :initarg :window :reader view-window)
@@ -176,8 +180,9 @@ other frontends draw a box cursor."
     (lem:string-width (text-object-string object)))
   (:method ((object image-object)) 0))
 
-(defun text-run (string attribute column defaults)
-  "The run of STRING drawn with ATTRIBUTE from COLUMN.  DEFAULTS is
+(defun text-run (string attribute column defaults &optional font)
+  "The run of STRING drawn with ATTRIBUTE from COLUMN, in FONT (see RUN).
+DEFAULTS is
 \(foreground . background), the colors where ATTRIBUTE says none."
   (let ((attribute (lem:ensure-attribute attribute nil)))
     (multiple-value-bind (foreground background)
@@ -189,7 +194,8 @@ other frontends draw a box cursor."
                 background
                 :bold (and attribute (lem:attribute-bold attribute))
                 :underline (underline-color attribute foreground)
-                :cursor (and attribute (lem:cursor-attribute-p attribute))))))
+                :cursor (and attribute (lem:cursor-attribute-p attribute))
+                :font font))))
 
 (defgeneric object-runs (object column view defaults)
   (:documentation "The runs that draw the drawing OBJECT from COLUMN of a row
@@ -201,6 +207,12 @@ of VIEW.  DEFAULTS is (foreground . background), the colors of what says none.")
 (defmethod object-runs ((object text-object) column view defaults)
   (declare (ignore view))
   (list (text-run (text-object-string object) (text-object-attribute object) column defaults)))
+
+(defmethod object-runs ((object icon-object) column view defaults)
+  (declare (ignore view))
+  (let ((string (text-object-string object)))
+    (list (text-run string (text-object-attribute object) column defaults
+                    (lem:icon-value (char-code (char string 0)) :font)))))
 
 (defmethod object-runs ((object eol-cursor-object) column view defaults)
   (declare (ignore view defaults))

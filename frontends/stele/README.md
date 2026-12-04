@@ -64,6 +64,11 @@ size and save it.
 | `keyboard.lisp` | Clairn's key events as Lem's keys |
 | `cursor-blink.lisp` | The cursor's blink while the editor waits for input |
 
+Lem's icons (the file icons of the filer and of directory mode) are drawn with
+the icon fonts of the SDL3 frontend: the system loads its table of icons
+(`../sdl3/icon.lisp`) and the screen gives Clairn its font files
+(`../sdl3/resources/fonts/`).
+
 Two threads share the work. Lem's editor thread draws the rows of the views and,
 at each `lem-if:update-display`, publishes a frame, which is never changed after.
 The window's thread takes the latest frame: it sets the layout, the Stele state
@@ -91,5 +96,5 @@ $ CLAIRN_WINDOW_TEST="wait 3000;text hello;key x ctrl;text 3;wait 500;shot /tmp/
 
 ## Not supported yet
 
-Images in buffers, icon fonts, proportional text (`variable-text-object`),
-HTML buffers and the color picker.
+Images in buffers, proportional text (`variable-text-object`), HTML buffers
+and the color picker.

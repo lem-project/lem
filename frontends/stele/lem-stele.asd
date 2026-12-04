@@ -10,10 +10,14 @@
                (:feature (:not :lem-minimal-build) "lem/extensions")
                "clairn/stele"
                "clairn/native-element"
+               "alexandria"
                "trivial-main-thread")
   :serial t
   :components ((:file "keyboard")
                (:file "cursor-blink")
+               ;; Lem's icons and their fonts: the table of the SDL3
+               ;; frontend, whose font files the screen uses too
+               (:file "icon" :pathname "../sdl3/icon")
                (:file "view")
                (:file "screen")
                (:file "stele"))

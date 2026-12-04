@@ -132,6 +132,9 @@ given to the editor, or NIL.")
    (font-size :initarg :font-size :initform *default-font-size* :accessor screen-font-size)
    (fonts :initform nil :accessor screen-fonts
           :documentation "(regular . bold), opened on the window's thread.")
+   (other-fonts :initform (make-hash-table :test 'equal) :reader screen-other-fonts
+                :documentation "The fonts of runs that are not in the display's
+\(see view:run-font), by their names, opened at the display's size.")
    (cell-width :initform 1 :accessor screen-cell-width)
    (cell-height :initform 1 :accessor screen-cell-height)
    (line-spacing :initarg :line-spacing :initform *default-line-spacing*
@@ -239,10 +242,48 @@ did not return within TIMEOUT seconds.  From another thread."
         (list family :monospace)
         (list :monospace))))
 
+(defparameter *icon-font-directory*
+  (asdf:system-relative-pathname "lem-stele" "../sdl3/resources/fonts/")
+  "The icon fonts that Lem's icons (see lem:icon-value) are drawn with: those
+of the SDL3 frontend, whose table of icons (icon.lisp) this frontend loads.")
+
+(defparameter *icon-fonts*
+  '("fontawesome.ttf" "file-icons.ttf" "material-design-icons.ttf" "octicons.ttf")
+  "The files of the icon fonts, in *ICON-FONT-DIRECTORY*: each is the font
+of the family of its name.")
+
+(defvar *icon-fonts-registered* nil
+  "True once the icon fonts are given to Clairn, which keeps them.")
+
+(defun register-icon-fonts ()
+  "Give Clairn the icon fonts, each the font of the family of its file's
+name (a missing file is skipped).  The window's thread, once."
+  (unless *icon-fonts-registered*
+    (setf *icon-fonts-registered* t)
+    (dolist (name *icon-fonts*)
+      (let ((pathname (merge-pathnames name *icon-font-directory*)))
+        (when (probe-file pathname)
+          (platform:register-web-font
+           name
+           (alexandria:read-file-into-byte-vector pathname)
+           1 1000 nil))))))
+
+(defun run-font (screen font bold)
+  "The font of a run whose FONT (see view:run-font) is FONT.  The window's
+thread."
+  (if (null font)
+      (if bold (cdr (screen-fonts screen)) (car (screen-fonts screen)))
+      (let ((fonts (screen-other-fonts screen)))
+        (or (gethash font fonts)
+            (setf (gethash font fonts)
+                  (native:native-font (list font) (screen-font-size screen)))))))
+
 (defun open-fonts (screen)
   "Open the fonts of SCREEN and measure its cells: a row is the font's line
 and the room that the line spacing adds, half above and half below.  The
 window's thread."
+  (register-icon-fonts)
+  (clrhash (screen-other-fonts screen))
   (let* ((families (font-families screen))
          (size (screen-font-size screen))
          (regular (native:native-font families size))
@@ -673,17 +714,18 @@ the places and pictures of the widgets, too."
 monospace font draws them one cell apart.  Others are drawn cell by cell."
   (every (lambda (character) (char<= #\Space character #\~)) string))
 
-(defun paint-text (widget string column row color bold &key (dy 0))
-  "Draw STRING from the cell COLUMN of ROW in COLOR, DY px lower."
+(defun paint-text (widget string column row color bold &key (dy 0) font)
+  "Draw STRING from the cell COLUMN of ROW in COLOR, DY px lower, in FONT
+\(see view:run-font)."
   (let* ((screen (widget-screen widget))
-         (font (if bold (cdr (screen-fonts screen)) (car (screen-fonts screen))))
+         (opened (run-font screen font bold))
          (baseline (+ (local-y widget row) (screen-baseline screen) dy)))
     (flet ((x (cell) (- (column-x screen cell) (widget-left widget))))
       (if (simple-text-p string)
-          (native:native-text (x column) baseline string font color)
+          (native:native-text (x column) baseline string opened color)
           (loop :with cell := column
                 :for character :across string
-                :do (native:native-text (x cell) baseline (string character) font color)
+                :do (native:native-text (x cell) baseline (string character) opened color)
                     (incf cell (lem:string-width (string character))))))))
 
 (defun paint-cells (widget column row width height color)
@@ -728,7 +770,8 @@ that the rectangles side by side leave no seam."
     (when (< 0 width)
       (paint-cells widget column y width 1 background)
       (when (and string (< 0 (length string)))
-        (paint-text widget string column y foreground (view:run-bold run)))
+        (paint-text widget string column y foreground (view:run-bold run)
+                    :font (view:run-font run)))
       (when (view:run-underline run)
         (paint-line-under widget column y width (rgb (view:run-underline run) frame)))
       (when cursor-bar-p

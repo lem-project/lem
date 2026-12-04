@@ -1,0 +1,276 @@
+(defpackage :lem-stele
+  (:use :cl)
+  (:local-nicknames (:screen :lem-stele/screen)
+                    (:view :lem-stele/view)
+                    (:platform :clairn.platform))
+  (:export :stele))
+(in-package :lem-stele)
+
+;;; Lem drawn by Clairn through Stele (Clairn's GUI framework): the window
+;;; is a Stele application whose page has one element, the screen
+;;; (screen.lisp), a native element that paints Lem's display cell by cell.
+;;; Lem lays the display out in cells, as for a terminal (get-char-width
+;;; is 1); the screen turns cells into pixels with its font.
+
+(defparameter *css*
+  "#app { overflow: hidden; }
+.lem-screen { display: block; width: 100%; height: 100%; outline: none; }"
+  "The page of the window: the screen fills it.")
+
+(defclass stele (lem:implementation)
+  ((screen :initform nil :accessor stele-screen)
+   (views :initform '() :accessor stele-views
+          :documentation "The views, oldest first.  The editor thread's.")
+   (foreground :initform (lem:make-color #xd8 #xd8 #xd4) :accessor stele-foreground)
+   (background :initform (lem:make-color #x1e #x1f #x22) :accessor stele-background)
+   (cursor-type :initform :box :accessor stele-cursor-type)
+   (title :initform "Lem" :accessor stele-title)
+   (fullscreen :initform nil :accessor stele-fullscreen))
+  (:default-initargs
+   :name :stele
+   :redraw-after-modifying-floating-window nil
+   :underline-color-support t)
+  (:documentation "Lem's frontend that draws with Clairn, in a window of Stele."))
+
+(defun current-screen ()
+  (stele-screen (lem:implementation)))
+
+;;; The window
+
+(stele/ui:defcomponent lem-screen (screen)
+  (:div :class "lem-screen"
+        :on-mount (lambda (node)
+                    (screen:screen-mount screen node)
+                    ;; the keys go to the screen from the start
+                    (stele/ui:node-call stele/ui:*backend* node "focus"))))
+
+(defun ask-editor-to-exit ()
+  "The window's close button: Lem exits as with C-x C-c, asking first about
+what is not saved; the window closes when the editor has ended.  NIL: the
+window does not close now."
+  (lem:send-event (lambda () (lem:exit-lem)))
+  nil)
+
+(defun end-window (screen)
+  "Close the window once the editor has ended.  Any thread."
+  (screen:post-to-screen screen (lambda () (stele/ui:quit-application))))
+
+(defun run-window (implementation function)
+  "Open the window and run its loop until it closes.  The main thread.
+FUNCTION starts the editor thread (see lem-if:invoke); the screen calls it
+when it first knows its size, which the editor asks for at once."
+  (let* ((screen (screen:make-screen
+                  (lambda ()
+                    (funcall function
+                             nil
+                             (lambda (report)
+                               (when report
+                                 (format *error-output* "~&~A~%" report))
+                               (end-window (stele-screen implementation)))))
+                  :font-family (lem:config :stele-font-family)
+                  :font-size (lem:config :stele-font-size)))
+         (stele/ui:*confirm-quit-function* #'ask-editor-to-exit))
+    (setf (stele-screen implementation) screen)
+    (stele/window:run-application
+     (lambda ()
+       (stele/ui:mount (lem-screen screen) "#app"))
+     :title (stele-title implementation)
+     :width 1000
+     :height 700
+     :sheets (list *css*))))
+
+(defmethod lem-if:invoke ((implementation stele) function)
+  ;; Clairn's window runs on the main thread (a window of GNOME on Wayland
+  ;; gets its title bar only there); the editor has a thread of its own.
+  (trivial-main-thread:with-body-in-main-thread ()
+    (run-window implementation function)))
+
+;;; The display
+
+(defmethod lem-if:get-background-color ((implementation stele))
+  (stele-background implementation))
+
+(defmethod lem-if:get-foreground-color ((implementation stele))
+  (stele-foreground implementation))
+
+(defmethod lem-if:update-foreground ((implementation stele) color-name)
+  (let ((color (lem:parse-color color-name)))
+    (when color
+      (setf (stele-foreground implementation) color))))
+
+(defmethod lem-if:update-background ((implementation stele) color-name)
+  (let ((color (lem:parse-color color-name)))
+    (when color
+      (setf (stele-background implementation) color))))
+
+(defmethod lem-if:update-cursor-shape ((implementation stele) cursor-type)
+  (setf (stele-cursor-type implementation) cursor-type))
+
+(defmethod lem-if:display-width ((implementation stele))
+  (screen:screen-columns (stele-screen implementation)))
+
+(defmethod lem-if:display-height ((implementation stele))
+  (screen:screen-rows (stele-screen implementation)))
+
+(defmethod lem-if:display-title ((implementation stele))
+  (stele-title implementation))
+
+(defmethod lem-if:set-display-title ((implementation stele) title)
+  (setf (stele-title implementation) title)
+  (screen:post-to-screen (stele-screen implementation)
+                         (lambda () (platform:set-window-title title)))
+  title)
+
+(defmethod lem-if:display-fullscreen-p ((implementation stele))
+  (stele-fullscreen implementation))
+
+(defmethod lem-if:set-display-fullscreen-p ((implementation stele) fullscreen-p)
+  (setf (stele-fullscreen implementation) fullscreen-p)
+  (screen:post-to-screen (stele-screen implementation)
+                         (lambda () (platform:set-window-fullscreen fullscreen-p))))
+
+;;; Views
+
+(defmethod lem-if:make-view ((implementation stele) window x y width height use-modeline)
+  (let ((view (view:create-view window x y width height use-modeline)))
+    (setf (stele-views implementation)
+          (append (stele-views implementation) (list view)))
+    view))
+
+(defmethod lem-if:delete-view ((implementation stele) view)
+  (setf (stele-views implementation)
+        (remove view (stele-views implementation))))
+
+(defmethod lem-if:clear ((implementation stele) view)
+  (view:clear-view view))
+
+(defmethod lem-if:set-view-size ((implementation stele) view width height)
+  (view:resize-view view width height))
+
+(defmethod lem-if:set-view-pos ((implementation stele) view x y)
+  (view:move-view view x y))
+
+(defmethod lem-if:view-width ((implementation stele) view)
+  (view:view-width view))
+
+(defmethod lem-if:view-height ((implementation stele) view)
+  (view:view-height view))
+
+(defmethod lem-if:redraw-view-before ((implementation stele) view)
+  (declare (ignore view)))
+
+(defmethod lem-if:redraw-view-after ((implementation stele) view)
+  (declare (ignore view)))
+
+(defmethod lem-if:will-update-display ((implementation stele)))
+
+;;; Drawing
+
+(defmethod lem-if:render-line ((implementation stele) view x y objects height)
+  (declare (ignore height))
+  (view:render-line view x y objects))
+
+(defmethod lem-if:render-line-on-modeline ((implementation stele) view left-objects right-objects
+                                           default-attribute height)
+  (declare (ignore height))
+  (view:render-modeline view left-objects right-objects default-attribute))
+
+(defmethod lem-if:clear-to-end-of-window ((implementation stele) view y)
+  (view:clear-to-end-of-view view y))
+
+(defmethod lem-if:object-width ((implementation stele) drawing-object)
+  (view:object-width drawing-object))
+
+(defmethod lem-if:object-height ((implementation stele) drawing-object)
+  (declare (ignore drawing-object))
+  1)
+
+(defmethod lem-if:get-char-width ((implementation stele))
+  1)
+
+(defmethod lem-if:get-char-height ((implementation stele))
+  1)
+
+(defun snapshot-view (view)
+  (screen:make-snapshot :kind (view:view-kind view)
+                        :x (view:view-x view)
+                        :y (view:view-y view)
+                        :width (view:view-width view)
+                        :height (view:view-height view)
+                        :use-modeline (view:view-use-modeline view)
+                        :border (view:view-border view)
+                        :border-shape (view:view-border-shape view)
+                        :lines (copy-seq (view:view-lines view))
+                        :modeline (view:view-modeline view)))
+
+(defun cursor-position ()
+  "The cell of the cursor on the display, (column . row), or NIL when it is hidden."
+  (let* ((window (lem:current-window))
+         (view (lem:window-view window))
+         (cursor (view:view-cursor view)))
+    (when (and cursor (not (lem:window-cursor-invisible-p window)))
+      (cons (+ (view:view-x view) (car cursor))
+            (+ (view:view-y view) (cdr cursor))))))
+
+(defun make-display-frame (implementation)
+  "The frame of what the views show now: the floating windows above the others."
+  (let ((views (stable-sort (copy-list (stele-views implementation))
+                            #'<
+                            :key (lambda (view)
+                                   (if (eq :floating (view:view-kind view)) 1 0)))))
+    (multiple-value-bind (separator-foreground separator-background)
+        (view:attribute-colors 'lem:modeline-inactive :background :background)
+      (screen:make-frame :snapshots (mapcar #'snapshot-view views)
+                         :foreground (stele-foreground implementation)
+                         :background (stele-background implementation)
+                         :cursor (cursor-position)
+                         :cursor-type (stele-cursor-type implementation)
+                         :separator (cons separator-foreground separator-background)
+                         :border :foreground))))
+
+(defmethod lem-if:update-display ((implementation stele))
+  (screen:publish-frame (stele-screen implementation)
+                        (make-display-frame implementation)))
+
+;;; Fonts
+
+(defun change-font (&rest arguments &key family size)
+  "Draw with the font FAMILY at SIZE px from now on (the cells change size,
+so the display is laid out again)."
+  (declare (ignore family size))
+  (let ((screen (current-screen)))
+    (screen:post-to-screen screen
+                           (lambda () (apply #'screen:change-font screen arguments)))))
+
+(defmethod lem-if:get-font ((implementation stele))
+  (let ((screen (stele-screen implementation)))
+    (values (screen:screen-font-family screen)
+            (screen:screen-font-size screen))))
+
+(defmethod lem-if:set-font-name ((implementation stele) font-name)
+  (setf (lem:config :stele-font-family) font-name)
+  (change-font :family font-name))
+
+(defmethod lem-if:set-font-size ((implementation stele) size)
+  (setf (lem:config :stele-font-size) size)
+  (change-font :size size))
+
+(defmethod lem-if:increase-font-size ((implementation stele))
+  (lem-if:set-font-size implementation
+                        (1+ (screen:screen-font-size (stele-screen implementation)))))
+
+(defmethod lem-if:decrease-font-size ((implementation stele))
+  (let ((size (screen:screen-font-size (stele-screen implementation))))
+    (when (< 4 size)
+      (lem-if:set-font-size implementation (1- size)))))
+
+;;; The clipboard
+
+(defmethod lem-if:clipboard-paste ((implementation stele))
+  (screen:call-on-screen (stele-screen implementation) #'platform:clipboard-text))
+
+(defmethod lem-if:clipboard-copy ((implementation stele) text)
+  (screen:post-to-screen (stele-screen implementation)
+                         (lambda () (platform:set-clipboard-text text))))
+
+(pushnew :lem-stele *features*)

@@ -27,6 +27,14 @@ sdl3:
 	$(LISP) --load .qlot/setup.lisp \
 		--load scripts/build-sdl3.lisp
 
+# Experimental frontend drawn by Clairn in a window of Stele; needs a checkout
+# of https://github.com/cxxxr/clairn ($CLAIRN, else ~/src/clairn) and SDL3.
+stele:
+	qlot install
+	-$(MAKE) terminal-lib
+	$(LISP) --load .qlot/setup.lisp \
+		--load scripts/build-stele.lisp
+
 sdl2-ncurses:
 	qlot install
 	-$(MAKE) terminal-lib

@@ -63,6 +63,20 @@ light along the top of the bar, and the alpha of the black line along its
 bottom.  The bar fills its row, so it looks raised by its edges, and the
 current one more.")
 
+(defparameter *tab-inset* 5
+  "The px between the top of the header's row and the top of its tabs.")
+
+(defparameter *tab-radius* 6
+  "The px of the rounded top corners of a tab.")
+
+(defparameter *tab-accent-height* 2
+  "The px of the line in the active tab's color along the active tab's top.")
+
+(defparameter *tab-shares*
+  '(:other-fill 0.07 :other-text 0.55 :rule 0.14)
+  "The shares of the foreground, over the tab bar's color, in the fill of
+the tabs not active, their text, and the line along the bottom of the bar.")
+
 (defparameter *wheel-pixels-per-line* 100
   "The px of a wheel event (Clairn gives 100 for each notch) that scroll a line.")
 
@@ -77,8 +91,9 @@ NIL)."
 FOREGROUND and BACKGROUND (lem:colors), CURSOR (column . row) on the display
 or NIL, CURRENT, the ID of the snapshot of the current window, the
 CURSOR-TYPE, SEPARATOR, the (foreground . background) of the line between
-side-by-side windows, and BORDER, the color of the borders of floating
-windows."
+side-by-side windows, BORDER, the color of the borders of floating windows,
+and TABS, the backgrounds (active . other) that frame-multiplexer gives its
+tabs in the header window."
   (snapshots '())
   foreground
   background
@@ -86,7 +101,8 @@ windows."
   (current nil)
   (cursor-type :box)
   separator
-  border)
+  border
+  (tabs nil))
 
 (stele/ui:defmodel layout ()
   ((entries :initform '() :accessor layout-entries
@@ -322,7 +338,8 @@ same rows, which the editor makes anew whenever it draws them."
        (equalp (frame-background old) (frame-background new))
        (eq (frame-cursor-type old) (frame-cursor-type new))
        (equalp (frame-separator old) (frame-separator new))
-       (equalp (frame-border old) (frame-border new))))
+       (equalp (frame-border old) (frame-border new))
+       (equalp (frame-tabs old) (frame-tabs new))))
 
 (defun current-widget-p (widget frame)
   (eq (widget-id widget) (frame-current frame)))
@@ -453,11 +470,11 @@ the places and pictures of the widgets, too."
 monospace font draws them one cell apart.  Others are drawn cell by cell."
   (every (lambda (character) (char<= #\Space character #\~)) string))
 
-(defun paint-text (widget string column row color bold)
-  "Draw STRING from the cell COLUMN of ROW in COLOR."
+(defun paint-text (widget string column row color bold &key (dy 0))
+  "Draw STRING from the cell COLUMN of ROW in COLOR, DY px lower."
   (let* ((screen (widget-screen widget))
          (font (if bold (cdr (screen-fonts screen)) (car (screen-fonts screen))))
-         (baseline (+ (local-y widget row) (screen-baseline screen))))
+         (baseline (+ (local-y widget row) (screen-baseline screen) dy)))
     (flet ((x (cell) (- (column-x screen cell) (widget-left widget))))
       (if (simple-text-p string)
           (native:native-text (x column) baseline string font color)
@@ -541,10 +558,13 @@ line of documentation beside the text) has a line on its left only."
 
 (defun call-with-rounded-clip (x y width height radius function)
   "Call FUNCTION, what it paints clipped to the box X Y WIDTH HEIGHT with
-corners of RADIUS (a layer of Clairn's display list)."
+corners of RADIUS px, or of the radii (top-left top-right bottom-right
+bottom-left) when RADIUS is a list (a layer of Clairn's display list)."
   (flet ((px (n) (float n 1d0)))
     (native:native-item (vector :layer (px x) (px y) (px width) (px height)
-                                (make-list 4 :initial-element (px radius))
+                                (if (listp radius)
+                                    (mapcar #'px radius)
+                                    (make-list 4 :initial-element (px radius)))
                                 1d0))
     (unwind-protect (funcall function)
       (native:native-item (vector :unlayer)))))
@@ -576,6 +596,73 @@ clipped to the bar."
                                     frame))
            (native:native-rect left (+ top height -1) width 1 (list 0 0 0 shade))))))))
 
+(defun tab-share (name)
+  (getf *tab-shares* name))
+
+(defun paint-tab (widget run column row active base frame)
+  "Draw the tab RUN of frame-multiplexer, from the cell COLUMN of ROW: a
+shape with rounded top corners standing on the bottom of the bar, whose
+color is BASE.  The ACTIVE tab has the editor's background, which the
+windows below have too, and a line of its own color along its top; it
+covers the line along the bottom of the bar, so it opens into the windows.
+The others stand on that line."
+  (let* ((left (local-x widget column))
+         (bottom (- (local-y widget (1+ row)) (if active 0 1)))
+         (top (+ (local-y widget row) *tab-inset*))
+         (width (- (local-x widget (+ column (view:run-width run))) left))
+         (height (- bottom top))
+         (dy (floor *tab-inset* 2)))
+    (call-with-rounded-clip
+     left top width height (list *tab-radius* *tab-radius* 0 0)
+     (lambda ()
+       (cond (active
+              (native:native-rect left top width height (rgb :background frame))
+              (native:native-rect left top width *tab-accent-height*
+                                  (rgb (view:run-background run) frame))
+              (paint-text widget (view:run-string run) column row (rgb :foreground frame) t
+                          :dy dy))
+             (t
+              (native:native-rect left top width height
+                                  (rgb (list :mix :foreground base (tab-share :other-fill)) frame))
+              (paint-text widget (view:run-string run) column row
+                          (rgb (list :mix :foreground base (tab-share :other-text)) frame)
+                          nil
+                          :dy dy)))))))
+
+(defun paint-header-row (widget runs x row frame)
+  "Draw the row of the header window, where frame-multiplexer has its tabs:
+the runs with the backgrounds of its tabs (FRAME-TABS) are drawn as tabs,
+the rest is the bar.  A header that is not the tabs is drawn as any row."
+  (let* ((tabs (frame-tabs frame))
+         (tab-p (lambda (run)
+                  (and tabs (view:run-string run)
+                       (member (view:run-background run) (list (car tabs) (cdr tabs))
+                               :test #'equalp))))
+         (bar (find-if (lambda (run) (and (view:run-string run) (not (funcall tab-p run))))
+                       runs)))
+    (if (not (and tabs bar (some tab-p runs)))
+        (dolist (run runs)
+          (paint-run widget run x row frame))
+        (let ((base (view:run-background bar)))
+          (dolist (run runs)
+            (unless (funcall tab-p run)
+              (paint-run widget run x row frame)))
+          (let ((left (local-x widget x)))
+            (native:native-rect left (1- (local-y widget (1+ row)))
+                                (- (local-x widget (+ x (view-width-of-runs runs))) left)
+                                1
+                                (rgb (list :mix :foreground base (tab-share :rule)) frame)))
+          (dolist (run runs)
+            (when (funcall tab-p run)
+              (paint-tab widget run (+ x (view:run-column run)) row
+                         (equalp (view:run-background run) (car tabs))
+                         base frame)))))))
+
+(defun view-width-of-runs (runs)
+  "The cells from the left edge of the row to the end of its last run."
+  (loop :for run :in runs
+        :maximize (+ (view:run-column run) (view:run-width run))))
+
 (defun paint-preedit (widget frame)
   "Draw what the input method composes at the cursor, underlined."
   (let ((preedit (screen-preedit (widget-screen widget)))
@@ -601,8 +688,10 @@ clipped to the bar."
                            (local-y widget y)))
     (loop :for runs :across (snapshot-lines snapshot)
           :for row :from y
-          :do (dolist (run runs)
-                (paint-run widget run x row frame)))
+          :do (if (eq :header (snapshot-kind snapshot))
+                  (paint-header-row widget runs x row frame)
+                  (dolist (run runs)
+                    (paint-run widget run x row frame))))
     (native:native-unclip)
     (when (snapshot-use-modeline snapshot)
       (paint-modeline widget snapshot frame))

@@ -234,7 +234,15 @@ when it first knows its size, which the editor asks for at once."
                        :current (lem:window-view (lem:current-window))
                        :cursor-type (stele-cursor-type implementation)
                        :separator (cons rule :background)
-                       :border rule)))
+                       :border rule
+                       :tabs (tab-backgrounds))))
+
+(defun tab-backgrounds ()
+  "The backgrounds of the tabs of frame-multiplexer, (active . other)."
+  (flet ((background (attribute)
+           (nth-value 1 (view:attribute-colors attribute))))
+    (cons (background 'lem/frame-multiplexer:frame-multiplexer-active-frame-name-attribute)
+          (background 'lem/frame-multiplexer:frame-multiplexer-frame-name-attribute))))
 
 (defmethod lem-if:update-display ((implementation stele))
   (screen:publish-frame (stele-screen implementation)

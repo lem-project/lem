@@ -10,6 +10,7 @@
                #+sbcl "lem-lsp-mode"
                "lem-tree-sitter"
                "lem-yaml-mode"
+               "lem-markdown-mode"
                "lem-wat-mode"
                "lem-nix-mode"
                "lem-clojure-mode"
@@ -94,6 +95,7 @@
                (:file "terminal")
                (:file "terminal-start")
                (:file "frame-multiplexer")
-               (:file "fold-region"))
+               (:file "fold-region")
+               (:file "markdown-mode"))
   :perform (test-op (o c)
                     (symbol-call :rove :run c)))

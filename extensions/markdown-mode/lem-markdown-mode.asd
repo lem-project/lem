@@ -6,6 +6,7 @@
                "trivial-ws"
                "trivial-open-browser"
                "lem-lisp-mode"
+               "lem-lsp-mode"
                "lem-elisp-mode"
                "lem-posix-shell-mode"
                "lem-json-mode"

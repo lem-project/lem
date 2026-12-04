@@ -6,7 +6,7 @@
 
 Key rules from contract.yml:
 
-- `defpackage_rule`: First form must be `defpackage`, package name matches filename
+- `defpackage_rule`: First form of a `.lisp` file must be `defpackage`, package name matches filename (`.asd` files start with `defsystem`)
 - `file_structure_rule`: defpackage → defvar → keybindings → classes → functions
 - `loop_keywords_rule`: Use `(loop :for ... :do ...)` with colons
 - `naming_conventions_rule`: kebab-case, *earmuffs*, +constants+, -p suffix

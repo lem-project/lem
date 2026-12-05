@@ -379,6 +379,15 @@ accessors for its size, so its slots are set)."
             "and after it shrank")
         (lem-core::delete-leftside-window)))))
 
+;;; The tests of teardown and kill-buffer below use internals of lem-core
+;;; (lem-core::, lem/buffer/internal::): what they check has no exported
+;;; accessor.  buffer-attached-buffer and window-attached-window give the
+;;; attached buffer and window, %window-point and buffer-points the points a
+;;; window leaves in a buffer, %free-window is redefined to make freeing a
+;;; window fail, window-deleted-p tells a freed window, map-protected and
+;;; map-frame are the functions under test, and the side window and layout
+;;; functions build and measure the frame.
+
 (defun side-windows ()
   (list (lem:frame-leftside-window (lem:current-frame))
         (lem:frame-rightside-window (lem:current-frame))

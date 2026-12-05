@@ -48,8 +48,9 @@
   "(colours of the theme . plist of the attributes made for them)")
 
 (defvar *markdown-images* (make-hash-table :test 'equal)
-  "(source . its file's write date, NIL for a URL) -> (:loaded image),
-:loading or (:failed message time)")
+  "A cache of the images of all the buffers: source -> (:loaded image
+version), (:loading version) or (:failed message time version), where the
+version is the write date of a file (:url for a URL).")
 
 (defparameter *image-retry-seconds* 30
   "How long an image that could not be loaded is not tried again.")
@@ -201,47 +202,56 @@ column; CELLS, line -> the widths of its cells."
           (t (namestring (merge-pathnames target (or (lem:buffer-directory buffer)
                                                      (user-homedir-pathname))))))))
 
-(defun image-key (source)
-  "The key of the image of SOURCE in *MARKDOWN-IMAGES*, or NIL with why it
-cannot be loaded: a file is known by its write date too, so that it is
-loaded again when it changes."
+(defun image-version (source)
+  "The version of the image of SOURCE (the write date of a file, so that a
+file changed is loaded again; :URL for a URL), or NIL and why it cannot be
+loaded."
   (cond ((http-url-p source)
          (if *markdown-remote-images*
-             (cons source nil)
+             :url
              (values nil "remote images are off")))
         ((url-p source) (values nil "not an http(s) URL"))
         (t
-         (let ((date (ignore-errors (and (probe-file source) (file-write-date source)))))
-           (if date
-               (cons source date)
-               (values nil "no such file"))))))
+         (or (ignore-errors (and (probe-file source) (file-write-date source)))
+             (values nil "no such file")))))
 
 (defun markdown-image (source &key (load t))
   "The image of SOURCE if it is loaded; otherwise :LOADING (it is being
 loaded, or not yet with LOAD false: the buffers are drawn again when it is)
 or (:FAILED message).  An image that failed is tried again after
-*IMAGE-RETRY-SECONDS*."
-  (multiple-value-bind (key why) (image-key source)
-    (unless key
+*IMAGE-RETRY-SECONDS*, one of another version at once (it replaces the
+old one in the cache)."
+  (multiple-value-bind (version why) (image-version source)
+    (unless version
       (return-from markdown-image (list :failed why)))
-    (let ((state (gethash key *markdown-images*)))
-      (when (and (consp state) (eq (first state) :failed)
-                 (> (get-universal-time) (+ (third state) *image-retry-seconds*)))
-        (remhash key *markdown-images*)
+    (let ((state (gethash source *markdown-images*)))
+      (when (and state
+                 (or (not (equal version (car (last state))))
+                     (and (eq (first state) :failed)
+                          (> (get-universal-time) (+ (third state) *image-retry-seconds*)))))
+        (remhash source *markdown-images*)
         (setf state nil))
-      (cond ((and (consp state) (eq (first state) :loaded)) (second state))
-            (state state)
-            ((not load) :loading)
-            (t
-             (setf (gethash key *markdown-images*) :loading)
-             (stele:load-image source
-                               (lambda (image &optional error)
-                                 (setf (gethash key *markdown-images*)
-                                       (if image
-                                           (list :loaded image)
-                                           (list :failed error (get-universal-time))))
-                                 (refresh-markdown-buffers :force t)))
-             :loading)))))
+      (case (first state)
+        (:loaded (second state))
+        (:loading :loading)
+        (:failed (list :failed (second state)))
+        (t
+         (cond ((not load) :loading)
+               (t
+                (setf (gethash source *markdown-images*) (list :loading version))
+                (stele:load-image
+                 source
+                 (lambda (image &optional error)
+                   ;; (unless a newer version replaced it meanwhile)
+                   (when (equal (gethash source *markdown-images*) (list :loading version))
+                     (setf (gethash source *markdown-images*)
+                           (if image
+                               (list :loaded image version)
+                               (list :failed error (get-universal-time) version))))
+                   ;; (an event of send-event is not followed by a redisplay)
+                   (refresh-markdown-buffers :force t)
+                   (lem:redraw-display)))
+                :loading)))))))
 
 (defun image-display (source alt width rows &key (load t))
   "What an image shows as, (string attribute): the image of SOURCE, at most
@@ -1168,6 +1178,34 @@ if it moved."
       (show-line-at-row window (max 0 (- height (line-rows buffer cursor columns))))
       t)))
 
+(defun pull-cursor-into-view (window)
+  "After WINDOW scrolled, move its cursor up to the last line it shows (Lem
+counts a taller row as one and may leave the cursor under the window);
+true if it moved."
+  (let* ((buffer (lem:window-buffer window))
+         (view (lem:window-view-point window))
+         (cursor (lem:window-point window))
+         (height (shown-rows window))
+         (columns (text-columns window)))
+    (when (and (lem:point<= view cursor)
+               (not (lem:same-line-p view cursor))
+               (> (rows-through buffer view cursor columns height) height))
+      (lem:with-point ((p view)
+                       (last view))
+        (lem:line-start p)
+        (lem:line-start last)
+        (loop :with total := 0
+              :for rows := (line-rows buffer p columns)
+              :do (incf total rows)
+                  (when (> total height)
+                    (return))
+                  (when (plusp rows)
+                    (lem:move-point last p))
+                  (unless (lem:line-offset p 1)
+                    (return)))
+        (lem:move-point cursor last))
+      t)))
+
 (defun cursor-wrap-rows (window)
   "The lines of WINDOW that the line of its cursor takes before the cursor."
   (let ((point (lem:window-point window)))
@@ -1224,21 +1262,34 @@ windows in it (with KEEP-CURSOR)."
         (when (or force (not (equal state old)))
           (setf (lem:buffer-value buffer 'markdown-state) state)
           (update-decoration buffer old state force)
-          (let ((moved (and keep-cursor
-                            (remove-if-not #'keep-cursor-shown (buffer-windows buffer)))))
-            (when moved
-              ;; the lines now shown are decorated, and counted again
-              (decorate-buffer buffer)
-              (mapc #'keep-cursor-shown moved)
-              (setf (lem:buffer-value buffer 'markdown-state) (markdown-state buffer)))))))))
+          (when keep-cursor
+            (let* ((scrolled (lem:buffer-value buffer 'markdown-scrolled))
+                   (moved (remove-if-not (lambda (window)
+                                           ;; after a scroll, the cursor
+                                           ;; moves, not the view
+                                           (if (member window scrolled)
+                                               (pull-cursor-into-view window)
+                                               (keep-cursor-shown window)))
+                                         (buffer-windows buffer))))
+              (setf (lem:buffer-value buffer 'markdown-scrolled) nil)
+              (when moved
+                ;; the lines now shown (and the cursor's) are decorated,
+                ;; and counted again
+                (let ((now (markdown-state buffer)))
+                  (update-decoration buffer state now nil)
+                  (mapc #'keep-cursor-shown moved)
+                  (setf (lem:buffer-value buffer 'markdown-state) (markdown-state buffer)))))))))))
 
 (defun refresh-markdown-after-command ()
   (refresh-markdown-buffers))
 
 (defun refresh-markdown-after-scroll (window)
-  "WINDOW scrolled: the lines it shows now are decorated.  Its cursor is not
-put back in it: the command that scrolls moves the cursor after."
-  (declare (ignore window))
+  "WINDOW scrolled: the lines it shows now are decorated.  Its view is not
+moved back to the cursor: the command that scrolls moves the cursor after,
+by Lem's count, and the refresh after the command moves it into the view."
+  (let ((buffer (lem:window-buffer window)))
+    (when (lem:mode-active-p buffer 'markdown-live-mode)
+      (pushnew window (lem:buffer-value buffer 'markdown-scrolled))))
   (refresh-markdown-buffers :keep-cursor nil))
 
 (defun refresh-markdown-after-show (window)

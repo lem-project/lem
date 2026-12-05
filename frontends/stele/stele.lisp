@@ -77,20 +77,23 @@ for the server frontend, which serves them; here they are file: URLs.")
 ;;; Images
 
 (defun read-octets-limited (stream)
-  "The octets of the binary STREAM, an error past *IMAGE-OCTETS-LIMIT*."
+  "The octets of the binary STREAM, or NIL and why when it has more than
+*IMAGE-OCTETS-LIMIT*."
   (let ((octets (make-array 0 :element-type '(unsigned-byte 8) :adjustable t :fill-pointer 0))
         (chunk (make-array 65536 :element-type '(unsigned-byte 8))))
     (loop :for end := (read-sequence chunk stream)
           :while (plusp end)
           :do (when (> (+ (length octets) end) *image-octets-limit*)
-                (error "larger than ~D MB" (floor *image-octets-limit* (* 1024 1024))))
+                (return-from read-octets-limited
+                  (values nil (format nil "larger than ~D MB"
+                                      (floor *image-octets-limit* (* 1024 1024))))))
               (loop :for i :below end
                     :do (vector-push-extend (aref chunk i) octets)))
     (coerce octets '(simple-array (unsigned-byte 8) (*)))))
 
 (defun read-image-octets (source)
-  "The octets of the image SOURCE: an http(s) URL or a file (at most
-*IMAGE-OCTETS-LIMIT*)."
+  "The octets of the image SOURCE, an http(s) URL or a file, or NIL and why
+when it is larger than *IMAGE-OCTETS-LIMIT*."
   (let ((stream (if (alexandria:starts-with-subseq "http" (string-downcase source))
                     (dex:get source :want-stream t :force-binary t)
                     (open source :element-type '(unsigned-byte 8)))))
@@ -108,16 +111,18 @@ decoded on the window's thread, whose fonts and images Clairn's are."
       (bt2:make-thread
        (lambda ()
          (handler-case
-             (let ((octets (read-image-octets source)))
-               (screen:post-to-screen
-                screen
-                (lambda ()
-                  (let ((native (ignore-errors (platform:decode-image octets))))
-                    (if native
-                        (answer (view:make-image native
-                                                 (platform:image-width native)
-                                                 (platform:image-height native)))
-                        (answer nil "cannot be decoded"))))))
+             (multiple-value-bind (octets why) (read-image-octets source)
+               (if octets
+                   (screen:post-to-screen
+                    screen
+                    (lambda ()
+                      (let ((native (ignore-errors (platform:decode-image octets))))
+                        (if native
+                            (answer (view:make-image native
+                                                     (platform:image-width native)
+                                                     (platform:image-height native)))
+                            (answer nil "cannot be decoded")))))
+                   (answer nil why)))
            (error (condition)
              (answer nil (princ-to-string condition)))))
        :name "lem-stele image"))))

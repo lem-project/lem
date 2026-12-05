@@ -39,22 +39,31 @@
 (deftest remote-images-are-off-by-default
   ;; opening a Markdown file must not make requests to the hosts it names
   (let ((markdown:*markdown-remote-images* nil))
-    (multiple-value-bind (key why) (markdown::image-key "https://example.com/a.png")
-      (ok (null key))
+    (multiple-value-bind (version why) (markdown::image-version "https://example.com/a.png")
+      (ok (null version))
       (ok (equal "remote images are off" why))))
   (let ((markdown:*markdown-remote-images* t))
-    (ok (equal '("https://example.com/a.png") (markdown::image-key "https://example.com/a.png")))))
+    (ok (eq :url (markdown::image-version "https://example.com/a.png")))))
 
 (deftest a-file-image-is-known-by-its-write-date
-  ;; a missing file is not remembered (it may be made later), and a file
-  ;; changed on disk has another key (it is loaded again)
-  (uiop:with-temporary-file (:pathname path :type "png")
-    (let ((source (namestring path)))
-      (ok (equal (cons source (file-write-date path)) (markdown::image-key source)))))
-  (multiple-value-bind (key why) (markdown::image-key "/no/such/dir/x.png")
-    (ok (null key))
+  ;; a missing file is not remembered (it may be made later)
+  (multiple-value-bind (version why) (markdown::image-version "/no/such/dir/x.png")
+    (ok (null version))
     (ok (equal "no such file" why)))
-  (ok (equal '(:failed "no such file") (markdown::markdown-image "/no/such/dir/x.png"))))
+  (ok (equal '(:failed "no such file") (markdown::markdown-image "/no/such/dir/x.png")))
+  (uiop:with-temporary-file (:pathname path :type "png")
+    (let ((source (namestring path))
+          (markdown::*markdown-images* (make-hash-table :test 'equal)))
+      (ok (eql (file-write-date path) (markdown::image-version source)))
+      ;; the image of an older version of the file is replaced, not kept
+      ;; beside the new one
+      (setf (gethash source markdown::*markdown-images*) (list :loaded :old-image 1))
+      (ok (eq :loading (markdown::markdown-image source :load nil)))
+      (ok (zerop (hash-table-count markdown::*markdown-images*)))
+      ;; the same version is the image loaded
+      (setf (gethash source markdown::*markdown-images*)
+            (list :loaded :image (file-write-date path)))
+      (ok (eq :image (markdown::markdown-image source :load nil))))))
 
 (deftest tab-indents-a-line-that-does-not-fold
   ;; neither a heading nor a code block: Tab indents, as in markdown-mode

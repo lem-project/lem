@@ -26,6 +26,7 @@
            :frame-multiplexer-recent
            :frame-multiplexer-rename
            :toggle-frame-multiplexer
+           :frame-multiplexer-separate-buffers
            :frame-multiplexer-normalize-ids)
   #+sbcl
   (:lock t))
@@ -51,6 +52,13 @@
     (if value
         (frame-multiplexer-on)
         (frame-multiplexer-off))))
+
+(define-editor-variable frame-multiplexer-separate-buffers t
+  "If non-NIL, each frame (tab) is a workspace with its own buffers:
+buffer completion, list-buffers, next-buffer and previous-buffer only offer
+the buffers shown in the current frame, plus the buffers no frame has shown yet.
+Buffers themselves are shared, so opening a file another frame already visits
+reuses its buffer and adds it to the current frame.")
 
 (defvar *keymap*
   (make-keymap :description '*frame-multiplexer-keymap*)
@@ -83,7 +91,8 @@
 
 (defstruct frame-table-entry
   frame
-  name)
+  name
+  (buffers '()))
 
 (defun make-tabs (virtual-frame frames)
   (loop :for frame :in frames
@@ -151,7 +160,11 @@
   (declare (type frame frame))
   (let* ((buffer (make-buffer "*frame-multiplexer*" :enable-undo-p nil :temporary t))
          (id/frame-table (make-array +max-number-of-frames+ :initial-element nil)))
-    (setf (aref id/frame-table 0) (make-frame-table-entry :frame frame :name nil))
+    (setf (aref id/frame-table 0)
+          (make-frame-table-entry :frame frame
+                                  :name nil
+                                  :buffers (remove-duplicates
+                                            (mapcar #'window-buffer (window-list frame)))))
     (setf (variable-value 'line-wrap :buffer buffer) nil)
     (make-instance 'virtual-frame
                    :impl impl
@@ -202,9 +215,10 @@
     ;; primordial-bufferは現在のバッファリストから*tmp*バッファを返すが
     ;; バッファリストをフレームごとに管理する場合にここで*tmp*バッファを返すと
     ;; 元のフレームの*tmp*バッファを新しい方のフレームから参照することになってしまう
-    (setup-frame frame (primordial-buffer))
-    (setf (aref (virtual-frame-id/frame-table virtual-frame) id)
-          (make-frame-table-entry :frame frame :name nil))))
+    (let ((buffer (primordial-buffer)))
+      (setup-frame frame buffer)
+      (setf (aref (virtual-frame-id/frame-table virtual-frame) id)
+            (make-frame-table-entry :frame frame :name nil :buffers (list buffer))))))
 
 (defun free-frame (virtual-frame frame)
   (declare (type frame frame))
@@ -309,6 +323,65 @@
     (setf (virtual-frame-height window) (display-height))
     (call-next-method)))
 
+(defun claimed-buffers (virtual-frame)
+  "Return a hash table of the buffers that some frame of VIRTUAL-FRAME has shown."
+  (let ((claimed (make-hash-table :test 'eq)))
+    (loop :for entry :across (virtual-frame-id/frame-table virtual-frame)
+          :when entry
+            :do (dolist (buffer (frame-table-entry-buffers entry))
+                  (setf (gethash buffer claimed) t)))
+    claimed))
+
+(defun workspace-buffer-list (frame)
+  "Return the buffers of FRAME's workspace, and T as the second value.
+They are the buffers FRAME has shown, plus the ones no frame has shown (such as
+one a background process created), so that those can be found at all.
+Return NIL and NIL, to offer every buffer, when the buffers are not separated.
+This is set to lem:*frame-buffer-list-function* while frame-multiplexer is on."
+  (let* ((vf (and (variable-value 'frame-multiplexer-separate-buffers :global)
+                  (gethash (implementation) *virtual-frame-map*)))
+         (entry (and vf (find-frame-table-entry vf frame))))
+    (if entry
+        (let ((own (frame-table-entry-buffers entry))
+              (claimed (claimed-buffers vf)))
+          (values (remove-if-not (lambda (buffer)
+                                   (or (member buffer own)
+                                       (not (gethash buffer claimed))))
+                                 (buffer-list))
+                  t))
+        (values nil nil))))
+
+(defun windows-of-frame (frame)
+  "Return every window of FRAME: the tiled ones, the floating ones and the side ones."
+  (append (window-list frame)
+          (frame-floating-windows frame)
+          (remove nil (list (frame-leftside-window frame)
+                            (frame-rightside-window frame)
+                            (frame-bottomside-window frame)))))
+
+(defun find-entry-of-current-window (virtual-frame)
+  "Return the entry of the frame that holds the current window.
+It is not always the displayed frame: killing a buffer switches the windows
+of every frame, including their floating and side windows, to another buffer."
+  (or (find-if (lambda (entry)
+                 (member (current-window) (windows-of-frame (frame-table-entry-frame entry))))
+               (virtual-frame-entries virtual-frame))
+      (find-frame-table-entry virtual-frame (virtual-frame-current virtual-frame))))
+
+(defun add-buffer-to-workspace (buffer)
+  "Record that BUFFER is shown in the frame of the current window."
+  (alexandria:when-let* ((vf (gethash (implementation) *virtual-frame-map*))
+                         (entry (find-entry-of-current-window vf)))
+    (pushnew buffer (frame-table-entry-buffers entry))))
+
+(defun remove-buffer-from-workspaces (buffer)
+  "Forget BUFFER, which is being killed, in every frame."
+  (maphash (lambda (impl vf)
+             (declare (ignore impl))
+             (dolist (entry (virtual-frame-entries vf))
+               (alexandria:deletef (frame-table-entry-buffers entry) buffer)))
+           *virtual-frame-map*))
+
 (defun frame-multiplexer-init ()
   (clrhash *virtual-frame-map*)
   (loop
@@ -328,7 +401,8 @@
 
 (defun frame-multiplexer-on ()
   (unless (enabled-frame-multiplexer-p)
-    (frame-multiplexer-init)))
+    (frame-multiplexer-init)
+    (setf *frame-buffer-list-function* 'workspace-buffer-list)))
 
 (defun call-logging-errors (what function)
   "Call FUNCTION, logging an error it signals (as WHAT) instead of signalling
@@ -357,7 +431,8 @@ all-frames.  An error freeing one is logged and the others are freed still."
              (free-hidden-frames virtual-frame)
              (call-logging-errors "deleting the tab bar"
                                   (lambda () (delete-window virtual-frame))))
-        (clrhash *virtual-frame-map*)))))
+        (clrhash *virtual-frame-map*)
+        (setf *frame-buffer-list-function* nil)))))
 
 (defclass frame-multiplexer-advice () ())
 
@@ -533,6 +608,8 @@ With prefix argument ID, rename the frame with the given ID."
   (setf (variable-value 'frame-multiplexer :global) nil)
   (setq *recent-list* nil))
 
+(add-hook *switch-to-buffer-hook* 'add-buffer-to-workspace)
+(add-hook (variable-value 'kill-buffer-hook :global) 'remove-buffer-from-workspaces)
 (add-hook *after-init-hook* 'enable-frame-multiplexer)
 (add-hook *exit-editor-hook* 'disable-frame-multiplexer)
 

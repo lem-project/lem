@@ -889,14 +889,14 @@ its own and is not a place to show another buffer."
           :collect window))
 
 (defun other-buffer ()
-  (let ((buffer-list (buffer-list)))
+  (let ((buffer-list (frame-buffer-list)))
     (dolist (win (window-list))
       (setq buffer-list
             (remove (window-buffer win)
                     buffer-list)))
-    (if (null buffer-list)
-        (car (buffer-list))
-        (car buffer-list))))
+    (or (car buffer-list)
+        (car (frame-buffer-list))
+        (current-buffer))))
 
 (defun change-buffer-p (window)
   (window-parameter window 'change-buffer))
@@ -1053,7 +1053,14 @@ its own and is not a place to show another buffer."
       (t
        (if kill-buffer
            (delete-buffer (window-buffer window))
-           (switch-to-buffer (bury-buffer (window-buffer window)) nil))
+           (progn
+             (bury-buffer (window-buffer window))
+             ;; Take the next buffer from this frame's buffers, not from the
+             ;; whole buffer list, so that a frame used as a workspace keeps
+             ;; showing its own buffers.
+             (switch-to-buffer (or (car (frame-buffer-list))
+                                   (primordial-buffer))
+                               nil)))
        (unless (deleted-window-p parent-window)
          (setf (current-window) parent-window))))))
 

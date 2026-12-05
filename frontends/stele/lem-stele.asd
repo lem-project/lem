@@ -11,6 +11,8 @@
                "clairn/stele"
                "clairn/native-element"
                "alexandria"
+               "bordeaux-threads"
+               "dexador"
                "trivial-main-thread")
   :serial t
   :components ((:file "keyboard")

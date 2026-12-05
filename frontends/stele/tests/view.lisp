@@ -83,3 +83,48 @@
       ;; a box cursor: the glyph in the background, over the cursor's color
       (ok (eq :background (view:run-foreground run)))
       (ok (equalp (lem:make-color 255 255 255) (view:run-background run))))))
+
+(deftest larger-text-takes-more-cells-and-rows
+  (let ((big (lem:make-attribute :plist '(:scale 2)))
+        (mid (lem:make-attribute :plist '(:scale 1.5))))
+    (ok (= 6 (view:object-width (text "abc" big))))
+    (ok (= 2 (view:object-height (text "abc" big))))
+    ;; (not rounded: the text after it stays where Lem puts it)
+    (ok (= 9/2 (view:object-width (text "abc" mid))))
+    (ok (= 2 (view:object-height (text "abc" mid))))
+    (ok (= 3 (view:object-width (text "abc"))))
+    (ok (= 1 (view:object-height (text "abc"))))))
+
+(deftest render-line-keeps-the-rows-a-row-takes
+  (let ((view (make-test-view :height 4))
+        (big (lem:make-attribute :plist '(:scale 2))))
+    (view:render-line view 0 1 (list (text "ab" big) (text "c")) 2)
+    (ok (equalp #(1 2 1 1) (view:view-heights view)))
+    (let ((runs (aref (view:view-lines view) 1)))
+      (ok (equal '((0 20 nil) (0 4 "ab") (4 1 "c")) (row-text runs)))
+      (ok (eql 2 (view:run-scale (second runs))))
+      (ok (null (view:run-scale (third runs)))))
+    (view:clear-to-end-of-view view 1)
+    (ok (equalp #(1 1 1 1) (view:view-heights view)))))
+
+(deftest italic-and-struck-text
+  (let* ((view (make-test-view))
+         (attribute (lem:make-attribute :foreground "#ff0000" :italic t :strikethrough t)))
+    (view:render-line view 0 0 (list (text "x" attribute)))
+    (let ((run (second (aref (view:view-lines view) 0))))
+      (ok (view:run-italic run))
+      ;; the line through the text has its color
+      (ok (equalp (lem:make-color 255 0 0) (view:run-strike run))))))
+
+(deftest an-image-takes-the-cells-of-its-attribute
+  (let* ((view (make-test-view))
+         (image (view:make-image nil 100 50))
+         (object (make-instance 'display:image-object
+                                :image image :width 5/2 :height 3/2 :attribute nil)))
+    (ok (= 5/2 (view:object-width object)))
+    (ok (= 2 (view:object-height object)))
+    (view:render-line view 0 0 (list object (text "z")) 2)
+    (let ((runs (aref (view:view-lines view) 0)))
+      (ok (eq image (view:run-image (second runs))))
+      (ok (= 3/2 (view:run-height (second runs))))
+      (ok (= 5/2 (view:run-column (third runs)))))))

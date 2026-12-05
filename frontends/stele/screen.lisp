@@ -19,6 +19,7 @@
            :post-to-screen
            :call-on-screen
            :char-advance
+           :cell-size
            :change-font
            :prompt-for-color
            :js-eval
@@ -103,10 +104,11 @@ of the family of its name.")
 
 (defstruct snapshot
   "A view as a frame shows it: ID (the view), its kind, position and size
-in cells, rows (a vector of lists of runs) and modeline (a list of runs, or
-NIL).  HTML is the page that the window shows over its rows (its buffer is
-an HTML buffer), or NIL."
-  id kind x y width height use-modeline border border-shape lines modeline
+in cells, rows (a vector of lists of runs), the rows each row takes
+\(HEIGHTS, a vector: a row more than one high covers the rows under it) and
+modeline (a list of runs, or NIL).  HTML is the page that the window shows
+over its rows (its buffer is an HTML buffer), or NIL."
+  id kind x y width height use-modeline border border-shape lines (heights nil) modeline
   (html nil))
 
 (defstruct frame
@@ -291,21 +293,25 @@ name (a missing file is skipped).  The window's thread, once."
            (alexandria:read-file-into-byte-vector pathname)
            1 1000 nil))))))
 
-(defun run-font (screen font bold)
-  "The font of a run whose FONT (see view:run-font) is FONT.  The window's
-thread."
-  (if (null font)
+(defun run-font (screen font bold &key italic scale)
+  "The font of a run whose FONT (see view:run-font) is FONT, BOLD, ITALIC, at
+SCALE (NIL: the display's size).  The window's thread."
+  (if (and (null font) (not italic) (not scale))
       (if bold (cdr (screen-fonts screen)) (car (screen-fonts screen)))
-      (let ((fonts (screen-other-fonts screen))
-            (key (if (and bold (eq :variable font)) :variable-bold font)))
+      (let* ((fonts (screen-other-fonts screen))
+             (icon (and font (not (eq :variable font))))
+             (bold (and bold (not icon)))
+             (key (list font bold (and italic (not icon)) scale)))
         (or (gethash key fonts)
             (setf (gethash key fonts)
-                  (if (eq :variable font)
-                      (native:native-font (let ((family (screen-variable-font-family screen)))
-                                            (if family (list family :sans-serif) (list :sans-serif)))
-                                          (screen-font-size screen)
-                                          :weight (if bold 700 400))
-                      (native:native-font (list font) (screen-font-size screen))))))))
+                  (native:native-font (cond ((eq :variable font)
+                                             (let ((family (screen-variable-font-family screen)))
+                                               (if family (list family :sans-serif) (list :sans-serif))))
+                                            (icon (list font))
+                                            (t (font-families screen)))
+                                      (* (screen-font-size screen) (or scale 1))
+                                      :weight (if bold 700 400)
+                                      :italic (and italic (not icon))))))))
 
 (defun char-advance (screen character)
   "How far CHARACTER advances proportional text, in cells.  The editor
@@ -349,6 +355,11 @@ window's thread."
             :for character := (code-char code)
             :do (setf (gethash character advances) (measure-advance screen character)))
       (setf (screen-advances screen) advances))))
+
+(defun cell-size (screen)
+  "The px of a cell of SCREEN: its width and its height (two values).  Any
+thread: the window's thread sets them when it opens the fonts."
+  (values (screen-cell-width screen) (screen-cell-height screen)))
 
 (defun measure-advance (screen character)
   "How far CHARACTER advances proportional text, in cells.  The window's thread."
@@ -638,7 +649,8 @@ same rows, which the editor makes anew whenever it draws them."
        (or (own-modeline-p new)
            (eq (snapshot-modeline old) (snapshot-modeline new)))
        (= (length (snapshot-lines old)) (length (snapshot-lines new)))
-       (every #'eq (snapshot-lines old) (snapshot-lines new))))
+       (every #'eq (snapshot-lines old) (snapshot-lines new))
+       (equalp (snapshot-heights old) (snapshot-heights new))))
 
 (defun same-look-p (old new)
   "True when the frames OLD and NEW paint with the same colors and cursor shape."
@@ -819,21 +831,33 @@ the places and pictures of the widgets, too."
 monospace font draws them one cell apart.  Others are drawn cell by cell."
   (every (lambda (character) (char<= #\Space character #\~)) string))
 
-(defun paint-text (widget string column row color bold &key (dy 0) font)
-  "Draw STRING from the cell COLUMN of ROW in COLOR, DY px lower, in FONT
-\(see view:run-font).  The display's font draws characters other than
-printable ASCII a cell or two apart, as Lem lays them out; the
-proportional font draws the string as it is."
+(defun text-baseline (widget row &key (height 1) (scale 1))
+  "The px of the baseline of the text of ROW, in the px of WIDGET.  A row
+HEIGHT rows high, or with text of SCALE (the largest of its text), has its
+text on its bottom, as low as the text of that SCALE is in a row of its own."
+  (let ((screen (widget-screen widget)))
+    (if (and (= height 1) (= scale 1))
+        (+ (local-y widget row) (screen-baseline screen))
+        (- (local-y widget (+ row height))
+           (round (* scale (- (screen-cell-height screen) (screen-baseline screen))))))))
+
+(defun paint-text (widget string column row color bold
+                   &key (dy 0) font italic scale (baseline (text-baseline widget row)))
+  "Draw STRING from the cell COLUMN of ROW in COLOR on BASELINE (px of
+WIDGET), DY px lower, in FONT (see view:run-font), ITALIC, at SCALE (NIL:
+the display's size).  The display's font draws characters other than
+printable ASCII a cell or two apart (SCALE times), as Lem lays them out;
+the proportional font draws the string as it is."
   (let* ((screen (widget-screen widget))
-         (opened (run-font screen font bold))
-         (baseline (+ (local-y widget row) (screen-baseline screen) dy)))
+         (opened (run-font screen font bold :italic italic :scale scale))
+         (baseline (+ baseline dy)))
     (flet ((x (cell) (- (column-x screen cell) (widget-left widget))))
       (if (or (simple-text-p string) (eq :variable font))
           (native:native-text (x column) baseline string opened color)
           (loop :with cell := column
                 :for character :across string
                 :do (native:native-text (x cell) baseline (string character) opened color)
-                    (incf cell (lem:string-width (string character))))))))
+                    (incf cell (* (or scale 1) (lem:string-width (string character)))))))))
 
 (defun paint-cells (widget column row width height color)
   "Fill WIDTH x HEIGHT cells from COLUMN, ROW with COLOR, on whole px so
@@ -847,43 +871,109 @@ that the rectangles side by side leave no seam."
                            y)
                         color)))
 
-(defun paint-line-under (widget column row width color)
-  "The line under the text of WIDTH cells from COLUMN, ROW."
+(defun paint-line-under (widget column row width color &key (baseline (text-baseline widget row)))
+  "The line under the text of WIDTH cells from COLUMN, ROW, on BASELINE."
   (let ((x (local-x widget column)))
     (native:native-rect x
-                        (+ (local-y widget row) (screen-baseline (widget-screen widget)) 2)
+                        (+ baseline 2)
                         (- (local-x widget (+ column width)) x)
                         1
                         color)))
 
-(defun paint-cursor-bar (widget column row color cursor-type)
+(defun paint-line-through (widget column width color baseline scale)
+  "The line through the text of WIDTH cells from COLUMN, on BASELINE, at
+SCALE: about the middle of its small letters."
   (let ((x (local-x widget column)))
-    (if (eq :bar cursor-type)
-        (native:native-rect x (local-y widget row) 2
-                            (- (local-row-bottom widget row) (local-y widget row))
-                            color)
-        (native:native-rect x (- (local-row-bottom widget row) 2)
-                            (- (local-x widget (1+ column)) x) 2 color))))
+    (native:native-rect x
+                        (- baseline (round (* 0.3 scale (screen-baseline (widget-screen widget)))))
+                        (- (local-x widget (+ column width)) x)
+                        (max 1 (round scale))
+                        color)))
 
-(defun paint-run (widget run x y frame)
-  "Paint RUN of the row Y of a view whose left edge is the cell X."
+(defun paint-cursor-bar (widget column row color cursor-type &optional (height 1))
+  (let ((x (local-x widget column))
+        (bottom (if (= height 1)
+                    (local-row-bottom widget row)
+                    (local-y widget (+ row height)))))
+    (if (eq :bar cursor-type)
+        (native:native-rect x (local-y widget row) 2 (- bottom (local-y widget row)) color)
+        (native:native-rect x (- bottom 2) (- (local-x widget (1+ column)) x) 2 color))))
+
+(defun paint-image (widget run column row)
+  "Draw the image of RUN in its cells from COLUMN of ROW: its width, and as
+many rows as it is high (a fraction), from the top of the row."
+  (let* ((screen (widget-screen widget))
+         (x (local-x widget column))
+         (y (local-y widget row)))
+    (native:native-image x y
+                         (max 1 (- (local-x widget (+ column (view:run-width run))) x))
+                         (max 1 (round (* (view:run-height run) (screen-cell-height screen))))
+                         (view:image-native (view:run-image run)))))
+
+(defun row-scale (runs)
+  "The largest size of the text of RUNS (1 for the display's)."
+  (loop :for run :in runs
+        :maximize (or (view:run-scale run) 1)))
+
+(defun cursor-bar-run-p (run frame)
+  "True when RUN is the cursor, drawn as a bar or an underline: the run
+then has the colors of the text around it."
+  (and (view:run-cursor run)
+       (not (eq :box (frame-cursor-type frame)))))
+
+(defun paint-run-background (widget run x y frame &key (height 1))
+  "Fill the cells of RUN of the row Y, HEIGHT rows high, of a view whose
+left edge is the cell X, with its background."
+  (let ((width (view:run-width run)))
+    (when (< 0 width)
+      (paint-cells widget (+ x (view:run-column run)) y width height
+                   (rgb (if (cursor-bar-run-p run frame) :background (view:run-background run))
+                        frame)))))
+
+(defun paint-run-foreground (widget run x y frame &key (height 1) (baseline (text-baseline widget y)))
+  "Draw the text or the image of RUN of the row Y, HEIGHT rows high, of a
+view whose left edge is the cell X, its text on BASELINE (px of WIDGET), and
+the lines under and through it, and a cursor bar."
   (let* ((column (+ x (view:run-column run)))
          (width (view:run-width run))
          (string (view:run-string run))
-         (cursor-bar-p (and (view:run-cursor run)
-                            (not (eq :box (frame-cursor-type frame)))))
-         (background (rgb (if cursor-bar-p :background (view:run-background run)) frame))
+         (scale (view:run-scale run))
+         (cursor-bar-p (cursor-bar-run-p run frame))
          (foreground (rgb (if cursor-bar-p :foreground (view:run-foreground run)) frame)))
     (when (< 0 width)
-      (paint-cells widget column y width 1 background)
-      (when (and string (< 0 (length string)))
-        (paint-text widget string column y foreground (view:run-bold run)
-                    :font (view:run-font run)))
+      (cond ((view:run-image run)
+             (paint-image widget run column y))
+            ((and string (< 0 (length string)))
+             (paint-text widget string column y foreground (view:run-bold run)
+                         :font (view:run-font run)
+                         :italic (view:run-italic run)
+                         :scale scale
+                         :baseline baseline)))
       (when (view:run-underline run)
-        (paint-line-under widget column y width (rgb (view:run-underline run) frame)))
+        (paint-line-under widget column y width (rgb (view:run-underline run) frame)
+                          :baseline baseline))
+      (when (view:run-strike run)
+        (paint-line-through widget column width (rgb (view:run-strike run) frame)
+                            baseline (or scale 1)))
       (when cursor-bar-p
         (paint-cursor-bar widget column y (rgb (view:run-background run) frame)
-                          (frame-cursor-type frame))))))
+                          (frame-cursor-type frame) height)))))
+
+(defun paint-run (widget run x y frame)
+  "Paint RUN of the row Y of a view whose left edge is the cell X."
+  (paint-run-background widget run x y frame)
+  (paint-run-foreground widget run x y frame))
+
+(defun paint-row (widget runs x row height frame)
+  "Paint the RUNS of ROW, HEIGHT rows high, of a view whose left edge is the
+cell X: their backgrounds, then their text, so that a glyph wider than its
+cells (☐, some symbols of a fallback font) is not covered by the background
+of the run after it."
+  (let ((baseline (text-baseline widget row :height height :scale (row-scale runs))))
+    (dolist (run runs)
+      (paint-run-background widget run x row frame :height height))
+    (dolist (run runs)
+      (paint-run-foreground widget run x row frame :height height :baseline baseline))))
 
 (defun paint-border (width height snapshot frame)
   "Draw the frame of a floating window at the edges of its widget, WIDTH x
@@ -1062,12 +1152,19 @@ the rest is the bar.  A header that is not the tabs is drawn as any row."
                         (- (local-x widget (+ x (snapshot-width snapshot))) (local-x widget x))
                         (- (local-y widget (+ y (snapshot-total-height snapshot)))
                            (local-y widget y)))
-    (loop :for runs :across (snapshot-lines snapshot)
+    ;; a row more than one high covers the rows under it, which keep what
+    ;; they had (Lem does not draw them) but are not painted
+    (loop :with free := y
+          :with heights := (snapshot-heights snapshot)
+          :for runs :across (snapshot-lines snapshot)
+          :for i :from 0
           :for row :from y
-          :do (if (eq :header (snapshot-kind snapshot))
-                  (paint-header-row widget runs x row frame)
-                  (dolist (run runs)
-                    (paint-run widget run x row frame))))
+          :for height := (if heights (aref heights i) 1)
+          :when (<= free row)
+            :do (setf free (+ row height))
+                (if (eq :header (snapshot-kind snapshot))
+                    (paint-header-row widget runs x row frame)
+                    (paint-row widget runs x row height frame)))
     (native:native-unclip)
     (when (and (snapshot-use-modeline snapshot) (not (own-modeline-p snapshot)))
       (paint-modeline widget snapshot frame))

@@ -22,7 +22,7 @@ For more details on the language server, see the [Ansible Language Server Docume
 
 ### Automatic Activation
 
-When opening a YAML file (`.yaml` or `.yml`), `ansible-mode` automatically inspects the first 30 lines. If standard Ansible directives (such as `- hosts:`, `- name:`, `tasks:`, `import_playbook:`, or `ansible.builtin.*`) are detected, the buffer is automatically switched to `ansible-mode`.
+When opening a YAML file (`.yaml` or `.yml`) in an Ansible directory, or whose first 30 lines have keys that only Ansible uses, the buffer is automatically switched to `ansible-mode`. See "File Detection Details" below.
 
 The detection also runs before saving a file to ensure newly authored playbooks transition to `ansible-mode`.
 
@@ -75,10 +75,11 @@ You can run custom logic when entering `ansible-mode`:
 
 ## File Detection Details
 
-Ansible mode inspects the first 30 lines of any buffer in `yaml-mode` matching the following regex pattern:
+A buffer in `yaml-mode` is switched to `ansible-mode` when either:
 
-```regex
-^\s*(-\s+(name|hosts|import_playbook|task|tasks)\s*:|ansible\.builtin\.\S*)
-```
+- its file is in a directory of an Ansible project, just above the file: `roles/<role>/tasks`, `handlers`, `defaults`, `vars` or `meta`, or `playbooks/`, `group_vars/` or `host_vars/` (also `group_vars/<group>/` and `host_vars/<host>/`). Where the project itself is does not count: `~/src/playbooks/.github/workflows/ci.yml` is not an Ansible file; or
+- its first 30 lines have
+  - a key that only Ansible uses: `import_playbook:`, `import_tasks:`, `include_tasks:`, `import_role:`, `include_role:`, `gather_facts:`, a module of the `ansible.` namespace (`ansible.builtin.copy:`, `ansible.posix.mount:`), any `ansible.builtin.` name, or a play's `- hosts: <pattern>`; or
+  - a task: a `- name:` item with one of `become:`, `become_user:`, `register:`, `delegate_to:`, `notify:`, `with_items:`, `changed_when:`, `failed_when:` or `hosts:` with a value on its line, as a key of that item (also after a nested list or `block:`). Other tools use these keys too, so they count only there. `when:` and `loop:` do not count: Argo Workflows tasks have them.
 
-Matching files are automatically transitioned from `yaml-mode` to `ansible-mode`.
+`- name:` alone does not make a file an Ansible file: GitHub Actions workflows and many other YAML files have it. A task file that matches none of the above (outside a role, with short module names only) can be switched with `M-x ansible-mode`.

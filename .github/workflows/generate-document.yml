@@ -45,7 +45,9 @@ jobs:
         # One branch and one pull request per ref: each run force-pushes the
         # newest document to it, instead of opening another pull request.
         branch_name="generate-document/${GITHUB_REF_NAME}"
-        open_pr=$(gh pr list --head "${branch_name}" --state open --json number --jq '.[0].number')
+        # --head matches the branch name only: leave out pull requests from
+        # forks that happen to have a branch of that name.
+        open_pr=$(gh pr list --head "${branch_name}" --state open --json number,isCrossRepository --jq 'map(select(.isCrossRepository | not))[0].number')
 
         if [ -z "$(git diff ${document_file})" ]; then
           # The ref already has this document: an open pull request is stale.

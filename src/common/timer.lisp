@@ -8,7 +8,12 @@
    :global-timer-manager
    :without-timer-manager-binding
    :running-timer
+   :running-timer-p
+   :call-outside-timer
    :timer-error
+   :timer-error-backtrace
+   :timer-error-condition
+   :timer-error-outside-timer-p
    :cancels-timer-function-p
    :timer
    :timer-name
@@ -25,13 +30,30 @@
   (:lock t))
 (in-package :lem/common/timer)
 
-(defvar *running-timer*)
-(defun running-timer () *running-timer*)
+(defvar *running-timer* nil
+  "The timer whose function runs, NIL outside of one.")
 
 ;; The timer manager that start-timer gives a timer: the one of the innermost
 ;; with-timer-manager, else the global one (set-global-timer-manager).
 ;; Unbound until either sets it.
 (defvar *timer-manager*)
+
+(defun running-timer () *running-timer*)
+
+(defun running-timer-p ()
+  "Return true while a timer's function (or its handle-function) runs,
+outside of call-outside-timer."
+  (not (null *running-timer*)))
+
+(defun call-outside-timer (function)
+  "Call FUNCTION with no timer running, as running-timer-p sees it: for a
+command loop entered from a timer's function (a prompt it opens), whose
+commands are not the timer's code. The callbacks the timer gave that prompt
+(a completion function, a test function) run there too, so their errors
+are not the timer's either. A timer that fires in FUNCTION is running again
+while its own function runs."
+  (let ((*running-timer* nil))
+    (funcall function)))
 
 (defgeneric send-timer-notification (timer-manager continue)
   (:documentation "Have CONTINUE, which runs a timer's function, called where
@@ -107,10 +129,27 @@ returns."
 
 (define-condition timer-error (error)
   ((timer :initarg :timer)
-   (condition :initarg :condition))
+   (condition :initarg :condition
+              :reader timer-error-condition
+              :documentation "The error the timer's function signalled.")
+   (backtrace :initarg :backtrace
+              :initform nil
+              :reader timer-error-backtrace
+              :documentation "The backtrace of CONDITION, taken before the stack unwound
+(lem/common/backtrace:safe-backtrace).")
+   (outside-timer-p :initarg :outside-timer-p
+                    :initform nil
+                    :reader timer-error-outside-timer-p
+                    :documentation "True if CONDITION was signalled outside of the timer's
+code: in a command loop the timer's function entered (see call-outside-timer),
+by a command run in a prompt it opened."))
   (:report (lambda (c s)
              (with-slots (timer condition) c
-               (format s "Error running timer ~S: ~A" (timer-name timer) condition)))))
+               (format s "Error running timer ~S: ~A"
+                       (ignore-errors (timer-name timer))
+                       ;; The error's own report may signal.
+                       (or (ignore-errors (princ-to-string condition))
+                           "#<error printing the condition>"))))))
 
 (defgeneric cancels-timer-function-p (condition)
   (:documentation "Return true if the error CONDITION, signalled in a timer's
@@ -175,19 +214,30 @@ abort itself.")
                                     handle-function)))
 
 (defun call-timer-function (timer)
-  (let ((*running-timer* timer))
+  (let ((*running-timer* timer)
+        (backtrace nil)
+        (outside-timer-p nil))
     (handler-case
-        (if (timer-handle-function timer)
-            (handler-bind ((error (lambda (condition)
-                                    (unless (cancels-timer-function-p condition)
-                                      (funcall (timer-handle-function timer)
-                                               condition)))))
-              (funcall (timer-function timer)))
-            (funcall (timer-function timer)))
+        ;; The backtrace is taken here: by the time handler-case runs its
+        ;; clause, the frames of the failing timer function are gone.
+        (handler-bind ((error (lambda (condition)
+                                (unless (cancels-timer-function-p condition)
+                                  (setf backtrace
+                                        (ignore-errors
+                                         (lem/common/backtrace:safe-backtrace))
+                                        outside-timer-p (not (running-timer-p)))))))
+          (if (timer-handle-function timer)
+              (handler-bind ((error (lambda (condition)
+                                      (unless (cancels-timer-function-p condition)
+                                        (funcall (timer-handle-function timer)
+                                                 condition)))))
+                (funcall (timer-function timer)))
+              (funcall (timer-function timer))))
       (error (condition)
         ;; A cancelled function just returns.
         (unless (cancels-timer-function-p condition)
-          (error 'timer-error :timer timer :condition condition))))))
+          (error 'timer-error :timer timer :condition condition :backtrace backtrace
+                              :outside-timer-p outside-timer-p))))))
 
 
 ;;; timer

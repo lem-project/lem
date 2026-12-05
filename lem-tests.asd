@@ -11,6 +11,7 @@
                "lem-tree-sitter"
                "lem-yaml-mode"
                "lem-markdown-mode"
+               "lem-incident-recorder"
                "lem-wat-mode"
                "lem-nix-mode"
                "lem-clojure-mode"
@@ -28,7 +29,9 @@
                 :components ((:file "ring")
                              (:file "killring")
                              (:file "history")
-                             (:file "timer")))
+                             (:file "timer")
+                             ;; safe-backtrace has frames on SBCL only
+                             #+sbcl (:file "backtrace")))
                #+sbcl
                (:module "language-server"
                 :components ((:file "utils")
@@ -97,6 +100,7 @@
                (:file "fake-interface")
                (:file "frame-multiplexer")
                (:file "fold-region")
-               (:file "markdown-mode"))
+               (:file "markdown-mode")
+               (:file "incident-recorder"))
   :perform (test-op (o c)
                     (symbol-call :rove :run c)))

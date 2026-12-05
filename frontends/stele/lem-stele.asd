@@ -10,8 +10,10 @@
                (:feature (:not :lem-minimal-build) "lem/extensions")
                "clairn/stele"
                "clairn/native-element"
+               (:feature (:not :lem-minimal-build) "lem-markdown-mode")
                "alexandria"
                "bordeaux-threads"
+               "cl-ppcre"
                "dexador"
                "trivial-main-thread")
   :serial t
@@ -22,7 +24,9 @@
                (:file "icon" :pathname "../sdl3/icon")
                (:file "view")
                (:file "screen")
-               (:file "stele"))
+               (:file "stele")
+               ;; Markdown drawn as it reads (needs lem-markdown-mode)
+               (:file "markdown" :if-feature (:not :lem-minimal-build)))
   :in-order-to ((test-op (test-op "lem-stele/tests"))))
 
 (defsystem "lem-stele/tests"
@@ -31,5 +35,6 @@
   :components ((:module "tests"
                 :components ((:file "keyboard")
                              (:file "view")
-                             (:file "screen"))))
+                             (:file "screen")
+                             (:file "markdown" :if-feature (:not :lem-minimal-build)))))
   :perform (test-op (op c) (symbol-call :rove '#:run c)))

@@ -64,6 +64,7 @@ size and save it.
 | `view.lisp` | Views: Lem's drawing objects as runs of cells, drawn on the editor thread |
 | `keyboard.lisp` | Clairn's key events as Lem's keys |
 | `cursor-blink.lisp` | The cursor's blink while the editor waits for input |
+| `markdown.lisp` | `markdown-live-mode`: Markdown drawn as it reads (see below) |
 
 Lem's icons (the file icons of the filer and of directory mode) are drawn with
 the icon fonts of the SDL3 frontend: the system loads its table of icons
@@ -99,7 +100,36 @@ interactive. Local files are `file:` URLs.
 
 Clicking a color with `color-preview` asks for a color in a dialog of the page.
 
+## Larger text, images among the text
+
+Text whose attribute has `:scale` in its plist (`(lem:make-attribute :plist
+'(:scale 1.6))`) is drawn that much larger, and its row is as many rows high
+as it needs: it covers the rows under it. An image object (`image-object`)
+whose attribute has `:image` (a `lem-stele/view:image`, from
+`lem-stele:load-image`), `:width` and `:height` (in cells) is drawn in those
+cells. Italic and strikethrough attributes are drawn too.
+
+## Markdown live mode
+
+`markdown-live-mode` (a minor mode, on in each Markdown buffer by default:
+`lem-stele/markdown:*markdown-live-by-default*`) draws Markdown as it reads:
+headings larger, emphasis, code and links styled with their marks hidden
+(shown on the line of the cursor), lists with bullets, task boxes, quotes,
+rules, tables with their columns aligned, code blocks on their background,
+and images (files or http(s) URLs) under their line. Only the lines the
+windows show are decorated, again when they change.
+
+| Key | Command |
+|---|---|
+| `Tab` | Fold or unfold the section of the heading (else indent) |
+| `Shift-Tab` | Cycle the folds of the buffer: outline, headings, all |
+| `C-c C-t` | Check or uncheck the task of the line |
+| `C-l` | Recenter |
+
+A click lands on the character drawn there: the mode answers
+`lem-if:point-at-window-position`, as Lem cannot count the cells of hidden
+marks and taller rows.
+
 ## Not supported yet
 
-Images drawn among the text (`image-object`): their images are made by the
-other frontends' own functions. Interacting with the pages of HTML buffers.
+Interacting with the pages of HTML buffers.

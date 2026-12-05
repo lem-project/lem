@@ -6,6 +6,12 @@ on:
   workflow_dispatch:
     branches: [ '*' ]
 
+# A later push replaces the run of an earlier one, so that two runs do not
+# push the documentation branch at once.
+concurrency:
+  group: generate-document-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -36,17 +42,29 @@ jobs:
 
         qlot exec ros -s lem -s lem/extensions -e "(lem-documentation-mode:generate-markdown-file \"${document_file}\" :command)"
 
+        # One branch and one pull request per ref: each run force-pushes the
+        # newest document to it, instead of opening another pull request.
+        branch_name="generate-document/${GITHUB_REF_NAME}"
+        # --head matches the branch name only: leave out pull requests from
+        # forks that happen to have a branch of that name.
+        open_pr=$(gh pr list --head "${branch_name}" --state open --json number,isCrossRepository --jq 'map(select(.isCrossRepository | not))[0].number')
+
         if [ -z "$(git diff ${document_file})" ]; then
+          # The ref already has this document: an open pull request is stale.
+          if [ -n "${open_pr}" ]; then
+            gh pr close "${open_pr}" --delete-branch --comment "${GITHUB_REF_NAME} already has the generated ${document_file}."
+          fi
           exit 0
         fi
 
         git config --global user.email "github-actions[bot]@users.noreply.github.com"
         git config --global user.name "github-actions[bot]"
 
-        branch_name="update-docs-$(date '+%Y%m%d-%H%M%S')"
-        git checkout -b $branch_name
+        git checkout -B "${branch_name}"
         git add ${document_file}
         git commit -m "update ${document_file}"
-        git push origin $branch_name
+        git push --force origin "${branch_name}"
 
-        gh pr create -B main -t "update ${document_file} $(date '+%Y%m%d-%H%M%S')" -b ''
+        if [ -z "${open_pr}" ]; then
+          gh pr create -B main -H "${branch_name}" -t "update ${document_file}" -b "Generated from ${GITHUB_REF_NAME} by the Generate document workflow. Later pushes update this pull request."
+        fi

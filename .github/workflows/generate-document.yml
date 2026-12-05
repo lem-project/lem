@@ -45,9 +45,12 @@ jobs:
 
         # One branch and one pull request per ref: each run force-pushes the
         # newest document to it, instead of opening another pull request.
-        # A slash in the ref's name becomes "-", so that the branches of
-        # "feature" and "feature/x" do not collide as a directory and a file.
-        branch_name="generate-document/${GITHUB_REF_NAME//\//-}"
+        # One level under generate-document/, so that the branches of
+        # "feature" and "feature/x" do not collide as a directory and a
+        # file: "_" becomes "_u" and "/" becomes "_s", which no two ref names
+        # share ("main" stays "main", "feature/x" is "feature_sx").
+        ref_key=${GITHUB_REF_NAME//_/_u}
+        branch_name="generate-document/${ref_key//\//_s}"
         # --head matches the branch name only: leave out pull requests from
         # forks that happen to have a branch of that name.
         find_open_pr() {
@@ -64,7 +67,7 @@ jobs:
           elif [ -n "${open_pr}" ]; then
             gh pr close "${open_pr}" --delete-branch --comment "${GITHUB_REF_NAME} already has the generated ${document_file}." \
               || echo "::warning::could not close pull request #${open_pr}"
-          elif git ls-remote --exit-code --heads origin "${branch_name}" >/dev/null; then
+          elif git ls-remote --exit-code origin "refs/heads/${branch_name}" >/dev/null; then
             git push origin --delete "${branch_name}" \
               || echo "::warning::could not delete ${branch_name}"
           fi
@@ -73,12 +76,15 @@ jobs:
 
         open_pr=$(find_open_pr)
 
-        # The open pull request has this document already (the ref moved for
-        # other reasons): do not force-push the same document again, which
-        # would notify its reviewers for nothing.
+        # The open pull request has this document already, and the ref's
+        # document has not changed since the pull request was made from it
+        # (the ref moved for other reasons): its diff still applies as it
+        # is, so do not force-push the same document again, which would
+        # notify its reviewers for nothing.
         if [ -n "${open_pr}" ] \
-           && git fetch --depth 1 origin "${branch_name}" \
-           && git diff --quiet FETCH_HEAD -- "${document_file}"; then
+           && git fetch --depth 2 origin "${branch_name}" \
+           && git diff --quiet FETCH_HEAD -- "${document_file}" \
+           && git diff --quiet FETCH_HEAD^ HEAD -- "${document_file}"; then
           exit 0
         fi
 

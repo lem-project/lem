@@ -18,43 +18,65 @@
         (variable-value 'calc-indent-function) 'nil
         (variable-value 'line-comment) "#"))
 
-(defun buffer-match-regex-n-p (buffer regex n)
-  "Scan the first N lines of BUFFER to determine if any line matches REGEX."
+(defun first-lines (buffer n)
+  "Return the first N lines of BUFFER."
   (with-point ((point (buffer-point buffer)))
     (buffer-start point)
-    (loop
-      :repeat n
-      :do (when (ppcre:scan regex (line-string point))
-            (return t))
-      :while (line-offset point 1))))
+    (loop :repeat n
+          :collect (line-string point)
+          :while (line-offset point 1))))
+
+(defun indentation (line)
+  "Return the number of spaces at the start of LINE."
+  (or (position #\Space line :test-not #'char=) (length line)))
 
 (defun ansible-directory-p (filename)
   "Return true when FILENAME is in a directory of an Ansible project: the tasks,
-handlers, defaults, vars or meta of a role, playbooks, group_vars or host_vars."
-  (let ((directories (remove-if-not #'stringp (pathname-directory filename))))
-    (or (intersection '("playbooks" "group_vars" "host_vars") directories
-                      :test #'string=)
-        (loop :for (parent role directory) :on directories
-              :thereis (and (string= parent "roles")
-                            role
-                            (member directory '("tasks" "handlers" "defaults" "vars" "meta")
-                                    :test #'equal))))))
+handlers, defaults, vars or meta of a role (roles/ROLE/tasks/), playbooks/,
+group_vars/ or host_vars/ (also group_vars/GROUP/).  Only the directories just
+above the file count, not where the project is."
+  (destructuring-bind (&optional parent grandparent great-grandparent &rest rest)
+      (reverse (remove-if-not #'stringp (pathname-directory filename)))
+    (declare (ignore rest))
+    (flet ((one-of (directory names)
+             (member directory names :test #'equal)))
+      (or (one-of parent '("playbooks" "group_vars" "host_vars"))
+          (one-of grandparent '("group_vars" "host_vars"))
+          (and (equal great-grandparent "roles")
+               (one-of parent '("tasks" "handlers" "defaults" "vars" "meta")))))))
 
-(defun ansible-content-p (buffer)
-  "Return true when the first lines of BUFFER have keys that only Ansible uses.
-`- name:' alone is not one: GitHub Actions workflows and many other YAML
-files have it."
-  (buffer-match-regex-n-p
-   buffer
-   "^\\s*(?:-\\s+)?(?:hosts:\\s*\\S|(?:import_playbook|import_tasks|include_tasks|import_role|include_role|gather_facts|become|become_user|register|notify|delegate_to|with_items|ansible\\.\\w+\\.\\w+)\\s*:(?:\\s|$))|ansible\\.builtin\\."
-   30))
+(defun ansible-content-p (lines)
+  "Return true when LINES look like an Ansible playbook or task file.
+A key that only Ansible uses is enough.  Keys that other YAML files use too
+(`become:', `register:', `when:' ...) count only with a value on their line,
+as keys of a `- name:' item: a task.  `- name:' alone counts for nothing:
+GitHub Actions workflows and many other YAML files have it."
+  (let ((item-column nil))
+    (loop :for line :in lines
+          :for column := (indentation line)
+          :thereis (or (ppcre:scan "^\\s*(?:-\\s+)?(?:import_playbook|import_tasks|include_tasks|import_role|include_role|gather_facts|ansible\\.\\w+\\.\\w+)\\s*:(?:\\s|$)|^\\s*-\\s+hosts\\s*:\\s*[\\w\"']|ansible\\.builtin\\."
+                                   line)
+                       (and item-column
+                            (= column item-column)
+                            (ppcre:scan "^\\s*(?:hosts\\s*:\\s*[\\w\"']|(?:become|become_user|register|delegate_to|notify|when|loop|with_items)\\s*:\\s+\\S)"
+                                        line)))
+          :do (multiple-value-bind (start end reg-starts reg-ends)
+                  (ppcre:scan "^(\\s*-\\s+)(?:(name\\s*:)|\\S)" line)
+                (declare (ignore end))
+                (cond ((and start (aref reg-starts 1))
+                       (setf item-column (aref reg-ends 0)))
+                      ((or start
+                           (and item-column
+                                (< column item-column)
+                                (ppcre:scan "^\\s*[^\\s#]" line)))
+                       (setf item-column nil)))))))
 
 (defun detect-ansible-file (buffer)
   "Detect if BUFFER is an Ansible file and change its major mode to `ansible-mode`."
   (when (and (eq (buffer-major-mode buffer) 'lem-yaml-mode:yaml-mode)
              (or (and (buffer-filename buffer)
                       (ansible-directory-p (buffer-filename buffer)))
-                 (ansible-content-p buffer)))
+                 (ansible-content-p (first-lines buffer 30))))
     (change-buffer-mode buffer 'ansible-mode)))
 
 ;; hooks to detect file automatically

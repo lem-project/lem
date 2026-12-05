@@ -77,7 +77,9 @@ You can run custom logic when entering `ansible-mode`:
 
 A buffer in `yaml-mode` is switched to `ansible-mode` when either:
 
-- its file is in a directory of an Ansible project: `roles/<role>/tasks`, `handlers`, `defaults`, `vars` or `meta`, or a directory named `playbooks`, `group_vars` or `host_vars`; or
-- one of its first 30 lines has a key that only Ansible uses: `hosts:` with a value (`- hosts: all`), `import_playbook:`, `import_tasks:`, `include_tasks:`, `import_role:`, `include_role:`, `gather_facts:`, `become:`, `become_user:`, `register:`, `notify:`, `delegate_to:`, `with_items:`, a fully qualified module (`ansible.builtin.copy:`), or any `ansible.builtin.` name.
+- its file is in a directory of an Ansible project, just above the file: `roles/<role>/tasks`, `handlers`, `defaults`, `vars` or `meta`, or `playbooks/`, `group_vars/` (also `group_vars/<group>/`) or `host_vars/`. Where the project itself is does not count: `~/src/playbooks/.github/workflows/ci.yml` is not an Ansible file; or
+- its first 30 lines have
+  - a key that only Ansible uses: `import_playbook:`, `import_tasks:`, `include_tasks:`, `import_role:`, `include_role:`, `gather_facts:`, a module of the `ansible.` namespace (`ansible.builtin.copy:`, `ansible.posix.mount:`), any `ansible.builtin.` name, or a play's `- hosts: <pattern>`; or
+  - a task: a `- name:` item with one of `become:`, `become_user:`, `register:`, `delegate_to:`, `notify:`, `when:`, `loop:`, `with_items:` or `hosts:` with a value on its line, as a key of that item. Other tools use these keys too, so they count only there.
 
-`- name:` alone does not make a file an Ansible file: GitHub Actions workflows and many other YAML files have it. A task file outside a role that uses none of the keys above can be switched with `M-x ansible-mode`.
+`- name:` alone does not make a file an Ansible file: GitHub Actions workflows and many other YAML files have it. A task file that matches none of the above (outside a role, with short module names only) can be switched with `M-x ansible-mode`.

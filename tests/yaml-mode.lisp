@@ -80,6 +80,21 @@ top: true
       (ok (eq 'syntax-string-attribute (attribute-at buffer 6 "entry")))
       (ok (eq 'syntax-function-name-attribute (attribute-at buffer 7 "name"))))))
 
+(deftest unrecognized-block-scalars-do-not-hide-the-lines-below
+  (let ((buffer (make-scanned-buffer
+                 "- - |
+    text
+  - other: 1
+key:
+  |
+  text: here
+")))
+    (testing "`- - |' is not taken for a block scalar ending at the outer entry"
+      (ok (eq 'syntax-builtin-attribute (attribute-at buffer 3 "-")))
+      (ok (eq 'syntax-function-name-attribute (attribute-at buffer 3 "other"))))
+    (testing "`|' alone on its line is not taken for a block scalar"
+      (ok (eq 'syntax-function-name-attribute (attribute-at buffer 4 "key"))))))
+
 (deftest plain-scalars
   (let ((buffer (make-scanned-buffer
                  "system_prompt: You are a reviewer, of Lem-specific code.

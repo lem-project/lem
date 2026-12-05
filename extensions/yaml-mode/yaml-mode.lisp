@@ -67,15 +67,16 @@ END matches: END refers to the groups of PREFIX."
   "Return the rules of the block scalars.
 A block scalar ends before the first line that is not blank and is not
 indented more than its parent: the key of the indicator's line, or the line
-when it has no key after a `-'."
+when it has no key after a `-'.  Other block scalars (`- - |', an indicator
+alone on its line, whose parent is above it) are not recognized: their lines
+are highlighted as YAML."
   (list
    ;; `- key: |': the parent is the mapping that starts at the key, so the
    ;; key's column is the indentation, the `-' and the spaces after it.
    (make-tm-block-scalar-region (format nil "(\\s*)-(\\s+)~A\\s*:\\s+" (key-regex))
                                 "^(?!\\1\\s\\2\\s)(?!\\s*$)")
-   ;; `key: |', `- |' and `|'.
-   (make-tm-block-scalar-region (format nil "(\\s*)(?:(?:-\\s+)+|(?:~A\\s*:\\s+)?)"
-                                        (key-regex))
+   ;; `key: |' and `- |'.
+   (make-tm-block-scalar-region (format nil "(\\s*)(?:-\\s+|~A\\s*:\\s+)" (key-regex))
                                 "^(?!\\1\\s)(?!\\s*$)")))
 
 (defun make-tmlanguage-yaml ()

@@ -32,11 +32,27 @@ and
 
 |#
 
-;; xxx: define a major mode for the git rebase file format,
-;; where we would highlight special words and commits.
+(defvar *legit-rebase-syntax-table*
+  (let ((table (make-syntax-table)))
+    ;; Each rule matches up to the end of the line, so that no word of a
+    ;; commit's subject is taken for a command.
+    (set-syntax-parser
+     table
+     (make-tmlanguage
+      :patterns (make-tm-patterns
+                 (make-tm-region "^\\s*#" "$" :name 'syntax-comment-attribute)
+                 (make-tm-match
+                  "^\\s*(pick|p|reword|r|edit|e|squash|s|fixup|f|exec|x|break|b|drop|d|label|l|reset|t|merge|m|update-ref|u)\\b(?:\\s+(?:-[cC]\\s+)?([0-9a-f]{4,40})\\b)?.*$"
+                  :captures (vector nil
+                                    'syntax-keyword-attribute
+                                    'syntax-constant-attribute)))))
+    table)
+  "The syntax table of `legit-rebase-mode': commands, commits and comments.")
+
+;; xxx: define a major mode for the git rebase file format.
 (define-major-mode legit-rebase-mode lem-yaml-mode:yaml-mode
     (:name "legit-rebase-mode"
-     :syntax-table lem-yaml-mode::*yaml-syntax-table*
+     :syntax-table *legit-rebase-syntax-table*
      :keymap *legit-rebase-mode-keymap*)
   (setf (variable-value 'enable-syntax-highlight) t))
 

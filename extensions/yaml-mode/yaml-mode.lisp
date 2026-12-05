@@ -51,21 +51,36 @@
                   (make-tm-match (tokens :word-boundary '("true" "false"))
                                  :name 'syntax-keyword-attribute)))))
 
-(defun make-tm-block-scalar-region ()
+(defun make-tm-block-scalar-region (prefix end)
   "Return the rule of a literal (`|') or folded (`>') block scalar.
-It begins at the line of the indicator and ends before the first line that is
-not blank and is not indented more than that line."
-  (make-tm-region (format nil "^(\\s*)(?:-\\s+)*(?:~A\\s*:\\s+)?[|>][-+1-9]*\\s*(?:#.*)?$"
-                          (key-regex))
-                  "^(?!\\1\\s)(?!\\s*$)"
+It begins at a line of PREFIX and the indicator, and ends before the line that
+END matches: END refers to the groups of PREFIX."
+  (make-tm-region (format nil "^~A[|>][-+1-9]*\\s*(?:#.*)?$" prefix)
+                  end
                   :name 'syntax-string-attribute
                   :begin-captures (vector
                                    (make-tm-line-patterns
                                     (make-tm-match "[|>][-+1-9]*(?=\\s*(?:#.*)?$)"
                                                    :name 'syntax-builtin-attribute)))))
 
+(defun make-tm-block-scalar-regions ()
+  "Return the rules of the block scalars.
+A block scalar ends before the first line that is not blank and is not
+indented more than its parent: the key of the indicator's line, or the line
+when it has no key after a `-'."
+  (list
+   ;; `- key: |': the parent is the mapping that starts at the key, so the
+   ;; key's column is the indentation, the `-' and the spaces after it.
+   (make-tm-block-scalar-region (format nil "(\\s*)-(\\s+)~A\\s*:\\s+" (key-regex))
+                                "^(?!\\1\\s\\2\\s)(?!\\s*$)")
+   ;; `key: |', `- |' and `|'.
+   (make-tm-block-scalar-region (format nil "(\\s*)(?:(?:-\\s+)+|(?:~A\\s*:\\s+)?)"
+                                        (key-regex))
+                                "^(?!\\1\\s)(?!\\s*$)")))
+
 (defun make-tmlanguage-yaml ()
-  (make-tmlanguage :patterns (make-tm-line-patterns (make-tm-block-scalar-region))))
+  (make-tmlanguage
+   :patterns (apply #'make-tm-line-patterns (make-tm-block-scalar-regions))))
 
 (defvar *yaml-syntax-table*
   (let ((table (make-syntax-table

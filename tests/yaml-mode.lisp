@@ -29,8 +29,9 @@
       (line-offset point 0 column)
       (text-property-at point :attribute))))
 
-(defparameter +block-scalar+
-  "rules:
+(deftest block-scalar-is-a-string
+  (let ((buffer (make-scanned-buffer
+                 "rules:
   - name: rule_one
     prompt: |
       Exception: In `.asd` files, don't flag (loop for x in list).
@@ -41,10 +42,7 @@
     prompt: >-
       Folded text.
 top: true
-")
-
-(deftest block-scalar-is-a-string
-  (let ((buffer (make-scanned-buffer +block-scalar+)))
+")))
     (testing "the lines of a block scalar are strings"
       (ok (eq 'syntax-string-attribute (attribute-at buffer 4 "Exception")))
       (ok (eq 'syntax-string-attribute (attribute-at buffer 4 "don't")))
@@ -62,6 +60,25 @@ top: true
       (ok (null (attribute-at buffer 8 "rule_two")))
       (ok (eq 'syntax-function-name-attribute (attribute-at buffer 11 "top")))
       (ok (eq 'syntax-keyword-attribute (attribute-at buffer 11 "true"))))))
+
+(deftest block-scalar-of-a-sequence-entry
+  (let ((buffer (make-scanned-buffer
+                 "steps:
+  - run: |
+      echo: hi
+    shell: bash
+  - |
+    entry: text
+  - name: last
+")))
+    (testing "the block scalar of `- key: |' ends at the next key of its entry"
+      (ok (eq 'syntax-function-name-attribute (attribute-at buffer 2 "run")))
+      (ok (eq 'syntax-string-attribute (attribute-at buffer 3 "echo")))
+      (ok (eq 'syntax-function-name-attribute (attribute-at buffer 4 "shell")))
+      (ok (null (attribute-at buffer 4 "bash"))))
+    (testing "the block scalar of `- |' ends at the next entry"
+      (ok (eq 'syntax-string-attribute (attribute-at buffer 6 "entry")))
+      (ok (eq 'syntax-function-name-attribute (attribute-at buffer 7 "name"))))))
 
 (deftest plain-scalars
   (let ((buffer (make-scanned-buffer

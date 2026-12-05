@@ -74,3 +74,11 @@
         (lem:change-buffer-mode buffer 'lem-markdown-mode:markdown-mode)
         (lem:insert-string (lem:buffer-point buffer) "- item")
         (ok (progn (markdown::markdown-fold-or-indent) t))))))
+
+(deftest the-scroll-commands-are-known
+  ;; after them the view is left alone, even when Lem counts the cursor as
+  ;; shown (a taller row counts as one): the wheel must scroll up
+  (ok (markdown::scroll-command-p (lem:get-command 'lem-core/commands/window:scroll-down)))
+  (ok (markdown::scroll-command-p (lem:get-command 'lem-core/commands/window:scroll-up)))
+  (ng (markdown::scroll-command-p (lem:get-command 'lem:next-line)))
+  (ng (markdown::scroll-command-p "The command now being executed.")))

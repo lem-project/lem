@@ -1178,34 +1178,6 @@ if it moved."
       (show-line-at-row window (max 0 (- height (line-rows buffer cursor columns))))
       t)))
 
-(defun pull-cursor-into-view (window)
-  "After WINDOW scrolled, move its cursor up to the last line it shows (Lem
-counts a taller row as one and may leave the cursor under the window);
-true if it moved."
-  (let* ((buffer (lem:window-buffer window))
-         (view (lem:window-view-point window))
-         (cursor (lem:window-point window))
-         (height (shown-rows window))
-         (columns (text-columns window)))
-    (when (and (lem:point<= view cursor)
-               (not (lem:same-line-p view cursor))
-               (> (rows-through buffer view cursor columns height) height))
-      (lem:with-point ((p view)
-                       (last view))
-        (lem:line-start p)
-        (lem:line-start last)
-        (loop :with total := 0
-              :for rows := (line-rows buffer p columns)
-              :do (incf total rows)
-                  (when (> total height)
-                    (return))
-                  (when (plusp rows)
-                    (lem:move-point last p))
-                  (unless (lem:line-offset p 1)
-                    (return)))
-        (lem:move-point cursor last))
-      t)))
-
 (defun cursor-wrap-rows (window)
   "The lines of WINDOW that the line of its cursor takes before the cursor."
   (let ((point (lem:window-point window)))
@@ -1262,34 +1234,21 @@ windows in it (with KEEP-CURSOR)."
         (when (or force (not (equal state old)))
           (setf (lem:buffer-value buffer 'markdown-state) state)
           (update-decoration buffer old state force)
-          (when keep-cursor
-            (let* ((scrolled (lem:buffer-value buffer 'markdown-scrolled))
-                   (moved (remove-if-not (lambda (window)
-                                           ;; after a scroll, the cursor
-                                           ;; moves, not the view
-                                           (if (member window scrolled)
-                                               (pull-cursor-into-view window)
-                                               (keep-cursor-shown window)))
-                                         (buffer-windows buffer))))
-              (setf (lem:buffer-value buffer 'markdown-scrolled) nil)
-              (when moved
-                ;; the lines now shown (and the cursor's) are decorated,
-                ;; and counted again
-                (let ((now (markdown-state buffer)))
-                  (update-decoration buffer state now nil)
-                  (mapc #'keep-cursor-shown moved)
-                  (setf (lem:buffer-value buffer 'markdown-state) (markdown-state buffer)))))))))))
+          (let ((moved (and keep-cursor
+                            (remove-if-not #'keep-cursor-shown (buffer-windows buffer)))))
+            (when moved
+              ;; the lines now shown are decorated, and counted again
+              (decorate-buffer buffer)
+              (mapc #'keep-cursor-shown moved)
+              (setf (lem:buffer-value buffer 'markdown-state) (markdown-state buffer)))))))))
 
 (defun refresh-markdown-after-command ()
   (refresh-markdown-buffers))
 
 (defun refresh-markdown-after-scroll (window)
-  "WINDOW scrolled: the lines it shows now are decorated.  Its view is not
-moved back to the cursor: the command that scrolls moves the cursor after,
-by Lem's count, and the refresh after the command moves it into the view."
-  (let ((buffer (lem:window-buffer window)))
-    (when (lem:mode-active-p buffer 'markdown-live-mode)
-      (pushnew window (lem:buffer-value buffer 'markdown-scrolled))))
+  "WINDOW scrolled: the lines it shows now are decorated.  Its cursor is not
+put back in it: the command that scrolls moves the cursor after."
+  (declare (ignore window))
   (refresh-markdown-buffers :keep-cursor nil))
 
 (defun refresh-markdown-after-show (window)

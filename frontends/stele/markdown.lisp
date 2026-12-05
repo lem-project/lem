@@ -1244,7 +1244,9 @@ windows in it (with KEEP-CURSOR)."
               (setf (lem:buffer-value buffer 'markdown-state) (markdown-state buffer)))))))))
 
 (defun refresh-markdown-after-command ()
-  (refresh-markdown-buffers))
+  ;; after a scroll command the view is left where it scrolled: moving it to
+  ;; the cursor that the command moved, by Lem's count, would undo it
+  (refresh-markdown-buffers :keep-cursor (not (scroll-command-p (lem:this-command)))))
 
 (defun scroll-command-p (command)
   "Whether COMMAND is one of the scroll commands (those of the wheel too)."
@@ -1257,10 +1259,10 @@ so that the cursor is shown only after Lem recentered on the cursor
 (isearch, a jump), which counts a taller row as one: when Lem counts the
 cursor as shown and the command is not a scroll command.  Otherwise the
 command that scrolls moves the cursor after, and moving the view would
-undo the scroll."
+undo the scroll (the refresh after a scroll command leaves it alone too)."
   (refresh-markdown-buffers
-   :keep-cursor (and (zerop (lem:window-offset-view window))
-                     (not (scroll-command-p (lem:this-command))))))
+   :keep-cursor (and (not (scroll-command-p (lem:this-command)))
+                     (zerop (lem:window-offset-view window)))))
 
 (defun refresh-markdown-after-show (window)
   "A window shows a buffer it did not (a file just opened): its lines are

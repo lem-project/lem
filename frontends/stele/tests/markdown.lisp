@@ -81,4 +81,4 @@
   (ok (markdown::scroll-command-p (lem:get-command 'lem-core/commands/window:scroll-down)))
   (ok (markdown::scroll-command-p (lem:get-command 'lem-core/commands/window:scroll-up)))
   (ng (markdown::scroll-command-p (lem:get-command 'lem:next-line)))
-  (ng (markdown::scroll-command-p "The command now being executed.")))
+  (ng (markdown::scroll-command-p nil)))

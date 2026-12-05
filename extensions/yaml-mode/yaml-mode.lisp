@@ -14,24 +14,58 @@
         `(:sequence ,boundary ,alternation ,boundary)
         alternation)))
 
-(defun make-tm-line-comment (sepalator)
-  (make-tm-region sepalator "$" :name 'syntax-comment-attribute))
+;; The scanner of tmlanguage matches `^' at the position where it resumes
+;; scanning, not only at the start of the line.  A line is scanned from its
+;; start, so a rule starting with `^' matches there first; the rules below are
+;; written so that matching again after an earlier match on the line does no
+;; harm in valid YAML.
+
+(defun key-regex ()
+  "Return the regex of a plain mapping key, without its `:'."
+  "(?:[^\\s#'\"\\[\\]{},:?-]|[:?-]\\S)(?:[^:#]|:\\S)*?")
+
+(defun make-tm-key-match ()
+  "Return the rule of a mapping key at the start of a line, after its `-' entries."
+  (make-tm-match (format nil "^\\s*((?:-\\s+)*)(~A)\\s*(:)(?=\\s|$)" (key-regex))
+                 :captures (vector nil
+                                   'syntax-builtin-attribute
+                                   'syntax-function-name-attribute
+                                   'syntax-builtin-attribute)))
+
+(defun make-tm-line-patterns (&rest extra-patterns)
+  "Return the rules of the tokens of a line, with EXTRA-PATTERNS first."
+  (apply #'make-tm-patterns
+         (append extra-patterns
+                 (list
+                  ;; `#' starts a comment only at the start of a line or after a space.
+                  (make-tm-region "(?<!\\S)#" "$" :name 'syntax-comment-attribute)
+                  (make-tm-string-region "\"")
+                  ;; `'' in a plain scalar (don't) is not a quote, and `''' is the
+                  ;; escape of `'' in a single-quoted scalar.
+                  (make-tm-region "(?<![^\\s\\[{,])'" "'"
+                                  :name 'syntax-string-attribute
+                                  :patterns (make-tm-patterns (make-tm-match "''")))
+                  (make-tm-key-match)
+                  (make-tm-match "[-?:](?=\\s|$)|[,\\[\\]{}]"
+                                 :name 'syntax-builtin-attribute)
+                  (make-tm-match (tokens :word-boundary '("true" "false"))
+                                 :name 'syntax-keyword-attribute)))))
+
+(defun make-tm-block-scalar-region ()
+  "Return the rule of a literal (`|') or folded (`>') block scalar.
+It begins at the line of the indicator and ends before the first line that is
+not blank and is not indented more than that line."
+  (make-tm-region (format nil "^(\\s*)(?:-\\s+)*(?:~A\\s*:\\s+)?[|>][-+1-9]*\\s*(?:#.*)?$"
+                          (key-regex))
+                  "^(?!\\1\\s)(?!\\s*$)"
+                  :name 'syntax-string-attribute
+                  :begin-captures (vector
+                                   (make-tm-line-patterns
+                                    (make-tm-match "[|>][-+1-9]*(?=\\s*(?:#.*)?$)"
+                                                   :name 'syntax-builtin-attribute)))))
 
 (defun make-tmlanguage-yaml ()
-  (let* ((patterns (make-tm-patterns
-                    (make-tm-line-comment "#")
-                    (make-tm-string-region "\"")
-                    (make-tm-string-region "'")
-                    (make-tm-match (tokens nil '("-" "?" ":" "," "[" "]" "{" "}"))
-                                   :name 'syntax-builtin-attribute)
-                    (make-tm-match (tokens :word-boundary '("true" "false"))
-                                   :name 'syntax-keyword-attribute)
-                    (make-tm-match `(:sequence
-                                     :start-anchor
-                                     (:greedy-repetition 0 nil :whitespace-char-class)
-                                     ,(ppcre:parse-string "([a-zA-Z0-9_]|-)+"))
-                                   :name 'syntax-function-name-attribute))))
-    (make-tmlanguage :patterns patterns)))
+  (make-tmlanguage :patterns (make-tm-line-patterns (make-tm-block-scalar-region))))
 
 (defvar *yaml-syntax-table*
   (let ((table (make-syntax-table

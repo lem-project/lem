@@ -81,6 +81,7 @@
                (:file "nix-mode")
                (:file "clojure-mode")
                (:file "typst-mode")
+               (:file "yaml-mode")
                (:file "completion")
                (:file "command-line-arguments")
                (:file "window")

@@ -22,7 +22,7 @@ For more details on the language server, see the [Ansible Language Server Docume
 
 ### Automatic Activation
 
-When opening a YAML file (`.yaml` or `.yml`), `ansible-mode` automatically inspects the first 30 lines. If standard Ansible directives (such as `- hosts:`, `- name:`, `tasks:`, `import_playbook:`, or `ansible.builtin.*`) are detected, the buffer is automatically switched to `ansible-mode`.
+When opening a YAML file (`.yaml` or `.yml`) in an Ansible directory, or whose first 30 lines have keys that only Ansible uses, the buffer is automatically switched to `ansible-mode`. See "File Detection Details" below.
 
 The detection also runs before saving a file to ensure newly authored playbooks transition to `ansible-mode`.
 
@@ -75,10 +75,9 @@ You can run custom logic when entering `ansible-mode`:
 
 ## File Detection Details
 
-Ansible mode inspects the first 30 lines of any buffer in `yaml-mode` matching the following regex pattern:
+A buffer in `yaml-mode` is switched to `ansible-mode` when either:
 
-```regex
-^\s*(-\s+(name|hosts|import_playbook|task|tasks)\s*:|ansible\.builtin\.\S*)
-```
+- its file is in a directory of an Ansible project: `roles/<role>/tasks`, `handlers`, `defaults`, `vars` or `meta`, or a directory named `playbooks`, `group_vars` or `host_vars`; or
+- one of its first 30 lines has a key that only Ansible uses: `hosts:` with a value (`- hosts: all`), `import_playbook:`, `import_tasks:`, `include_tasks:`, `import_role:`, `include_role:`, `gather_facts:`, `become:`, `become_user:`, `register:`, `notify:`, `delegate_to:`, `with_items:`, a fully qualified module (`ansible.builtin.copy:`), or any `ansible.builtin.` name.
 
-Matching files are automatically transitioned from `yaml-mode` to `ansible-mode`.
+`- name:` alone does not make a file an Ansible file: GitHub Actions workflows and many other YAML files have it. A task file outside a role that uses none of the keys above can be switched with `M-x ansible-mode`.

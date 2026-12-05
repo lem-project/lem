@@ -55,4 +55,4 @@ COPY . .
 RUN qlot install
 
 # Run tests using qlot exec (fukamachi/qlot image uses qlot as entrypoint)
-CMD ["exec", "bash", "-c", ".qlot/bin/rove lem-tests.asd && .qlot/bin/rove extensions/vi-mode/lem-vi-mode.asd"]
+CMD ["exec", "bash", "-c", ".qlot/bin/rove lem-tests.asd && .qlot/bin/rove extensions/vi-mode/lem-vi-mode.asd && .qlot/bin/rove extensions/conf-mode/lem-conf-mode.asd"]

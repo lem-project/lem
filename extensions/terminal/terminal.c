@@ -930,7 +930,14 @@ int terminal_get_row(struct terminal *terminal, int row,
 /* Extract text from a VTermScreenCell array into the terminal's per-terminal
    buffer.  Trailing ASCII spaces are stripped during extraction so the Lisp
    side does not need to allocate a trimmed copy.  Returns pointer to the
-   buffer; caller must copy before the next call on the same terminal. */
+   buffer; caller must copy before the next call on the same terminal.
+   Cells are read as render-row-direct reads them, so that a line keeps in
+   the scrollback the columns it had on the screen: a wide character occupies
+   two cells, and vterm leaves the second one as a placeholder whose
+   character is (uint32_t)-1, skipped after a character other than a space.
+   A placeholder that is not skipped (a space written over the first half of
+   a wide character leaves it) becomes a space, as does any character that
+   is not a code point, so the line stays valid UTF-8. */
 const char *terminal_sb_line_extract(struct terminal *terminal,
                                      int cols,
                                      const VTermScreenCell *cells,
@@ -943,7 +950,8 @@ const char *terminal_sb_line_extract(struct terminal *terminal,
   for (int col = 0; col < cols; col++) {
     if (cells[col].width == 0) continue;
     uint32_t ch = cells[col].chars[0];
-    if (ch == 0) ch = ' ';
+    if (ch == 0 || ch > 0x10FFFF) ch = ' ';
+    if (ch != ' ' && cells[col].width == 2) col++;
     int start = pos;
     if (ch < 0x80) {
       if (pos + 1 > max) break;

@@ -224,9 +224,9 @@ NIL on timeout."
     (ok (= 1 (cell-slot viscus 0 2 'ffi::default-fg)))
     (ok (= 0 (cell-slot viscus 0 2 'ffi::default-bg)))))
 
-(defun scrollback-count-after (script)
+(defun call-with-scrollback-after (script function)
   "Run SCRIPT in a registered terminal (so the scrollback callbacks reach it)
-and return how many scrollback lines it kept."
+and call FUNCTION with the terminal once the script is done."
   (let* ((id 424242)
          (viscus (ffi:terminal-new "" id 24 80
                                    (lem-terminal/terminal:callback-pointers)
@@ -240,9 +240,21 @@ and return how many scrollback lines it kept."
     (lem-terminal/terminal::add-terminal terminal)
     (unwind-protect
          (progn (drain-until-eof viscus)
-                (lem-terminal/terminal:scrollback-count terminal))
+                (funcall function terminal))
       (lem-terminal/terminal::remove-terminal terminal)
       (ffi:terminal-delete viscus))))
+
+(defun scrollback-count-after (script)
+  "Run SCRIPT in a registered terminal and return how many scrollback lines it
+kept."
+  (call-with-scrollback-after script #'lem-terminal/terminal:scrollback-count))
+
+(defun first-scrollback-line-after (script)
+  "Run SCRIPT in a registered terminal and return the oldest scrollback line."
+  (call-with-scrollback-after
+   script
+   (lambda (terminal)
+     (aref (lem-terminal/terminal::terminal-scrollback-ring terminal) 0))))
 
 (deftest clear-discards-scrollback
   (if (library-available-p)
@@ -250,6 +262,25 @@ and return how many scrollback lines it kept."
         (ok (plusp (scrollback-count-after "seq 1 60")))
         (ok (zerop (scrollback-count-after "seq 1 60; printf '\\033[3J'"))))
       (skip "terminal.so is not built")))
+
+(deftest wide-characters-keep-their-text-in-the-scrollback
+  ;; vterm leaves the cell after a wide character as a placeholder; it must
+  ;; not reach the scrollback line, which would then not be UTF-8.
+  (if (library-available-p)
+      (ok (equal "あい-abc" (first-scrollback-line-after "printf 'あい-abc\\n'; seq 1 60")))
+      (skip "terminal.so is not built")))
+
+(deftest a-space-over-half-a-wide-character-keeps-its-columns-in-the-scrollback
+  ;; A space written over the first half of a wide character leaves the
+  ;; placeholder after it.  The scrollback line keeps the columns the screen
+  ;; showed: two spaces before the b, as render-row-direct renders them.
+  (let ((script "printf 'あb\\r \\n'"))
+    (with-test-terminal (viscus script)
+      (ok (drain-until-eof viscus))
+      (ok (equal "  b" (string-right-trim " " (render-row-text viscus 0)))))
+    (if (library-available-p)
+        (ok (equal "  b" (first-scrollback-line-after (format nil "~A; seq 1 60" script))))
+        (skip "terminal.so is not built"))))
 
 (deftest window-title-is-recorded
   (with-test-terminal (viscus "printf '\\033]0;first\\007'; printf '\\033]2;日本語 title\\007'")

@@ -201,6 +201,15 @@ supports proportional text.")
                                             default-attribute height))
 (defgeneric lem-if:object-width (implementation drawing-object))
 (defgeneric lem-if:object-height (implementation drawing-object))
+(defgeneric lem-if:point-at-window-position (implementation window x y)
+  (:documentation "The point of what WINDOW shows at the cell X of its row Y (relative to its
+text area), when the frontend knows it better than Lem, which counts the text of the buffer
+from the top of the window (text hidden or replaced by overlays, rows taller than one); NIL
+to let Lem count it.  A second value is true when X is on the text of the line, not past
+its end.")
+  (:method (implementation window x y)
+    (declare (ignore implementation window x y))
+    nil))
 (defgeneric lem-if:clear-to-end-of-window (implementation view y))
 
 (defgeneric lem-if:js-eval (implementation view code &key wait)

@@ -88,6 +88,20 @@ User config locations (in order):
 - Extension development: `docs/extension-development.md`
 - Online docs: https://lem-project.github.io/
 
+## Verification
+
+- Verification means running the change: before committing Lisp code, use the
+  `verify` skill (`.claude/skills/verify/`) to recompile the changed files, run
+  the relevant tests, and use the change in a real Lem through tmux.
+- Run the items of `.claude/skills/verify/checklist.md` whose trigger matches
+  the diff. When a bug gets past verification or review, add an item there.
+- A check that still fails after three rounds of fixes goes back to the user.
+- Do not make a flaky test pass with sleeps, retries or skips; find out why it
+  depends on timing or on other tests.
+- Reviews follow `REVIEW.md`.
+- To open a PR and merge it once it passes verify, the review and CI, use the
+  `ship` skill (`.claude/skills/ship/`).
+
 ## Recent Changes
 - 001-multi-language-canvas: Added Common Lisp (SBCL), tree-sitter-cl FFI bindings + lem/core, tree-sitter-cl, lem-call-graph (existing), lem-tree-sitter
 - 001-multi-language-canvas: Added [if applicable, e.g., PostgreSQL, CoreData, files or N/A]

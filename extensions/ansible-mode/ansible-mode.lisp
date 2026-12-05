@@ -33,17 +33,17 @@
 (defun ansible-directory-p (filename)
   "Return true when FILENAME is in a directory of an Ansible project: the tasks,
 handlers, defaults, vars or meta of a role (roles/ROLE/tasks/), playbooks/,
-group_vars/ or host_vars/ (also group_vars/GROUP/).  Only the directories just
-above the file count, not where the project is."
+group_vars/ or host_vars/ (also group_vars/GROUP/, host_vars/HOST/).  Only the
+directories just above the file count, not where the project is."
   (destructuring-bind (&optional parent grandparent great-grandparent &rest rest)
       (reverse (remove-if-not #'stringp (pathname-directory filename)))
     (declare (ignore rest))
-    (flet ((one-of (directory names)
+    (flet ((one-of-p (directory names)
              (member directory names :test #'equal)))
-      (or (one-of parent '("playbooks" "group_vars" "host_vars"))
-          (one-of grandparent '("group_vars" "host_vars"))
+      (or (one-of-p parent '("playbooks" "group_vars" "host_vars"))
+          (one-of-p grandparent '("group_vars" "host_vars"))
           (and (equal great-grandparent "roles")
-               (one-of parent '("tasks" "handlers" "defaults" "vars" "meta")))))))
+               (one-of-p parent '("tasks" "handlers" "defaults" "vars" "meta")))))))
 
 (defun ansible-content-p (lines)
   "Return true when LINES look like an Ansible playbook or task file.

@@ -1246,11 +1246,20 @@ windows in it (with KEEP-CURSOR)."
 (defun refresh-markdown-after-command ()
   (refresh-markdown-buffers))
 
+(defun scroll-command-p (command)
+  "Whether COMMAND scrolls (the commands of the wheel too), as opposed to
+the commands after which Lem recenters a window on its cursor."
+  (typep command '(or lem-core/commands/window:scroll-down
+                      lem-core/commands/window:scroll-up)))
+
 (defun refresh-markdown-after-scroll (window)
-  "WINDOW scrolled: the lines it shows now are decorated.  Its cursor is not
-put back in it: the command that scrolls moves the cursor after."
+  "WINDOW scrolled: the lines it shows now are decorated.  After a scroll
+command the view is not moved back to the cursor (the command moves the
+cursor after, and the scroll would be undone); after Lem recentered the
+window on its cursor (isearch, a jump), counting a taller row as one, the
+view is moved so that the cursor is shown."
   (declare (ignore window))
-  (refresh-markdown-buffers :keep-cursor nil))
+  (refresh-markdown-buffers :keep-cursor (not (scroll-command-p (lem:this-command)))))
 
 (defun refresh-markdown-after-show (window)
   "A window shows a buffer it did not (a file just opened): its lines are

@@ -9,12 +9,26 @@ on:
       - '.claude/**'
       - '**.md'
       - 'docs/**'
+      # Files of GitHub that this workflow does not run or read.
+      - '.github/FUNDING.yml'
+      - '.github/workflows/auto-close-stale.yml'
+      - '.github/workflows/build-terminal-shared-object.yml'
+      - '.github/workflows/generate-document.yml'
+      - '.github/workflows/nightly-builds.yml'
+      - '.github/workflows/sdl3-macos.yml'
   pull_request:
     # Changes only to the Claude Code settings or to documents need no build.
     paths-ignore:
       - '.claude/**'
       - '**.md'
       - 'docs/**'
+      # Files of GitHub that this workflow does not run or read.
+      - '.github/FUNDING.yml'
+      - '.github/workflows/auto-close-stale.yml'
+      - '.github/workflows/build-terminal-shared-object.yml'
+      - '.github/workflows/generate-document.yml'
+      - '.github/workflows/nightly-builds.yml'
+      - '.github/workflows/sdl3-macos.yml'
   # Trigger manually to optionally include heavier/unstable targets
   workflow_dispatch:
     inputs:
@@ -23,10 +37,17 @@ on:
         type: boolean
         default: false
 
+# A new push to a pull request cancels the run of its previous commit.  Runs
+# on main each get their own group, so that every merge commit is tested.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # 1. Job to generate the matrix dynamically based on inputs
   setup:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       os: ${{ steps.set-matrix.outputs.os }}
       backend: ${{ steps.set-matrix.outputs.backend }}
@@ -64,6 +85,8 @@ jobs:
     name: builds ${{ matrix.backend }} on ${{ matrix.os }}
     # The 'runs-on' key also uses the dynamic matrix
     runs-on: ${{ matrix.os }}
+    # Successful builds take up to 14 minutes (macOS); a hung one ran 6 hours.
+    timeout-minutes: 45
     # FlakeHub Cache authenticates via GitHub OIDC, which needs id-token: write.
     permissions:
       id-token: write

@@ -10,6 +10,13 @@ on:
       - '.claude/**'
       - '**.md'
       - 'docs/**'
+      # Files of GitHub that this workflow does not run or read.
+      - '.github/FUNDING.yml'
+      - '.github/workflows/auto-close-stale.yml'
+      - '.github/workflows/build-terminal-shared-object.yml'
+      - '.github/workflows/generate-document.yml'
+      - '.github/workflows/nightly-builds.yml'
+      - '.github/workflows/sdl3-macos.yml'
   pull_request:
     # "**" so pull requests into branches with a slash (stacked PRs such as
     # sdl3/foo) are tested too; "*" does not match "/".
@@ -19,7 +26,20 @@ on:
       - '.claude/**'
       - '**.md'
       - 'docs/**'
+      # Files of GitHub that this workflow does not run or read.
+      - '.github/FUNDING.yml'
+      - '.github/workflows/auto-close-stale.yml'
+      - '.github/workflows/build-terminal-shared-object.yml'
+      - '.github/workflows/generate-document.yml'
+      - '.github/workflows/nightly-builds.yml'
+      - '.github/workflows/sdl3-macos.yml'
   workflow_dispatch:
+
+# A new push to a pull request cancels the run of its previous commit.  Runs
+# on main each get their own group, so that every merge commit is tested.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   IMAGE_NAME: lem
@@ -31,6 +51,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v7
@@ -55,6 +76,7 @@ jobs:
   sdl3-test-linux:
     name: SDL3 frontend tests (Linux)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     container: debian:trixie
 
     steps:
@@ -98,6 +120,7 @@ jobs:
     # No image of a commit whose tests failed.
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     if: github.ref == 'refs/heads/main'
     permissions:
       contents: read

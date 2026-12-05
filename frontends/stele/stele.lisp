@@ -45,6 +45,9 @@ background: they follow the color theme.")
   "How the pages of Lem's HTML buffers name a local file (in src=\"/local/...\"),
 for the server frontend, which serves them; here they are file: URLs.")
 
+(defparameter *image-octets-limit* (* 32 1024 1024)
+  "The largest image load-image reads, in octets.")
+
 (defclass stele (lem:implementation)
   ((screen :initform nil :accessor stele-screen)
    (views :initform '() :accessor stele-views
@@ -73,11 +76,26 @@ for the server frontend, which serves them; here they are file: URLs.")
 
 ;;; Images
 
+(defun read-octets-limited (stream)
+  "The octets of the binary STREAM, an error past *IMAGE-OCTETS-LIMIT*."
+  (let ((octets (make-array 0 :element-type '(unsigned-byte 8) :adjustable t :fill-pointer 0))
+        (chunk (make-array 65536 :element-type '(unsigned-byte 8))))
+    (loop :for end := (read-sequence chunk stream)
+          :while (plusp end)
+          :do (when (> (+ (length octets) end) *image-octets-limit*)
+                (error "larger than ~D MB" (floor *image-octets-limit* (* 1024 1024))))
+              (loop :for i :below end
+                    :do (vector-push-extend (aref chunk i) octets)))
+    (coerce octets '(simple-array (unsigned-byte 8) (*)))))
+
 (defun read-image-octets (source)
-  "The octets of the image SOURCE: an http(s) URL or a file."
-  (if (alexandria:starts-with-subseq "http" (string-downcase source))
-      (dex:get source :force-binary t)
-      (alexandria:read-file-into-byte-vector source)))
+  "The octets of the image SOURCE: an http(s) URL or a file (at most
+*IMAGE-OCTETS-LIMIT*)."
+  (let ((stream (if (alexandria:starts-with-subseq "http" (string-downcase source))
+                    (dex:get source :want-stream t :force-binary t)
+                    (open source :element-type '(unsigned-byte 8)))))
+    (unwind-protect (read-octets-limited stream)
+      (close stream))))
 
 (defun load-image (source continuation)
   "Load the image of SOURCE (an http(s) URL or a file) and call CONTINUATION

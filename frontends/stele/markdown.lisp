@@ -19,7 +19,8 @@
   (:local-nicknames (:stele :lem-stele)
                     (:view :lem-stele/view))
   (:export :markdown-live-mode
-           :*markdown-live-by-default*))
+           :*markdown-live-by-default*
+           :*markdown-remote-images*))
 (in-package :lem-stele/markdown)
 
 ;;; ---- regular expressions, made once (a string given to cl-ppcre is
@@ -47,7 +48,11 @@
   "(colours of the theme . plist of the attributes made for them)")
 
 (defvar *markdown-images* (make-hash-table :test 'equal)
-  "source -> (:loaded image), :loading or (:failed message)")
+  "(source . its file's write date, NIL for a URL) -> (:loaded image),
+:loading or (:failed message time)")
+
+(defparameter *image-retry-seconds* 30
+  "How long an image that could not be loaded is not tried again.")
 
 (defparameter *emphasis*
   (mapcar (lambda (entry)
@@ -71,6 +76,10 @@ gives two cells (•) takes the place of the marker and the space after it.")
 
 (defvar *markdown-live-by-default* t
   "Whether Markdown buffers are shown with markdown-live-mode.")
+
+(defvar *markdown-remote-images* nil
+  "Whether images of http(s) URLs are loaded.  Off by default: opening a
+Markdown file would make requests to any host it names.")
 
 (lem:define-minor-mode markdown-live-mode
     (:name "Live"
@@ -192,31 +201,53 @@ column; CELLS, line -> the widths of its cells."
           (t (namestring (merge-pathnames target (or (lem:buffer-directory buffer)
                                                      (user-homedir-pathname))))))))
 
-(defun markdown-image (source)
-  "The image of SOURCE if it is loaded; otherwise :LOADING (it is being
-loaded: the buffers are drawn again when it is) or (:FAILED message)."
-  (let ((state (gethash source *markdown-images*)))
-    (cond ((and (consp state) (eq (first state) :loaded)) (second state))
-          (state state)
-          (t
-           (setf (gethash source *markdown-images*) :loading)
-           (flet ((done (image &optional error)
-                    (setf (gethash source *markdown-images*)
-                          (if image (list :loaded image) (list :failed error)))
-                    (refresh-markdown-buffers :force t)))
-             (cond ((http-url-p source) (stele:load-image source #'done))
-                   ((url-p source)
-                    (setf (gethash source *markdown-images*) (list :failed "not an http(s) URL")))
-                   ((ignore-errors (probe-file source)) (stele:load-image source #'done))
-                   (t (setf (gethash source *markdown-images*) (list :failed "no such file")))))
-           (let ((state (gethash source *markdown-images*)))
-             (if (and (consp state) (eq (first state) :loaded)) (second state) state))))))
+(defun image-key (source)
+  "The key of the image of SOURCE in *MARKDOWN-IMAGES*, or NIL with why it
+cannot be loaded: a file is known by its write date too, so that it is
+loaded again when it changes."
+  (cond ((http-url-p source)
+         (if *markdown-remote-images*
+             (cons source nil)
+             (values nil "remote images are off")))
+        ((url-p source) (values nil "not an http(s) URL"))
+        (t
+         (let ((date (ignore-errors (and (probe-file source) (file-write-date source)))))
+           (if date
+               (cons source date)
+               (values nil "no such file"))))))
 
-(defun image-display (source alt width rows)
+(defun markdown-image (source &key (load t))
+  "The image of SOURCE if it is loaded; otherwise :LOADING (it is being
+loaded, or not yet with LOAD false: the buffers are drawn again when it is)
+or (:FAILED message).  An image that failed is tried again after
+*IMAGE-RETRY-SECONDS*."
+  (multiple-value-bind (key why) (image-key source)
+    (unless key
+      (return-from markdown-image (list :failed why)))
+    (let ((state (gethash key *markdown-images*)))
+      (when (and (consp state) (eq (first state) :failed)
+                 (> (get-universal-time) (+ (third state) *image-retry-seconds*)))
+        (remhash key *markdown-images*)
+        (setf state nil))
+      (cond ((and (consp state) (eq (first state) :loaded)) (second state))
+            (state state)
+            ((not load) :loading)
+            (t
+             (setf (gethash key *markdown-images*) :loading)
+             (stele:load-image source
+                               (lambda (image &optional error)
+                                 (setf (gethash key *markdown-images*)
+                                       (if image
+                                           (list :loaded image)
+                                           (list :failed error (get-universal-time))))
+                                 (refresh-markdown-buffers :force t)))
+             :loading)))))
+
+(defun image-display (source alt width rows &key (load t))
   "What an image shows as, (string attribute): the image of SOURCE, at most
-WIDTH cells wide and ROWS high, or ALT while it is loaded or if it cannot
-be.  The second value is the rows it takes."
-  (let ((image (markdown-image source))
+WIDTH cells wide and ROWS high, or ALT while it is loaded (not started
+with LOAD false) or if it cannot be.  The second value is the rows it takes."
+  (let ((image (markdown-image source :load load))
         (alt (if (plusp (length alt)) alt "image")))
     (cond ((view:image-p image)
            (multiple-value-bind (cell-width cell-height) (stele:cell-size)
@@ -346,7 +377,9 @@ the cursor."
                                            (lem:point-buffer (decorator-point decorator)))
                              (subseq string (aref rs 0) (aref re 0))
                              (decorator-width decorator)
-                             (decorator-rows decorator))
+                             (decorator-rows decorator)
+                             ;; (not while the target is being typed)
+                             :load (not (decorator-reveal decorator)))
             (show-as decorator start end display)
             (when (and height (not (decorator-reveal decorator)))
               (note-rows decorator height))))))
@@ -816,8 +849,10 @@ once.  The overlays of the lines no longer shown are deleted."
         (done (decorated-lines buffer))
         (shown (make-hash-table)))
     (dolist (window (buffer-windows buffer))
-      (let ((width (max 10 (- (lem:window-width window) 2)))
-            (rows (max 3 (- (shown-rows window) 2)))
+      ;; the overlays are the buffer's: rules and images are made for the
+      ;; narrowest and lowest window that shows it
+      (let ((width (max 10 (- (reduce #'min (buffer-windows buffer) :key #'text-columns) 2)))
+            (rows (max 3 (- (reduce #'min (buffer-windows buffer) :key #'shown-rows) 2)))
             (lines (+ (lem:window-height window) 4))
             (count 0))
         (lem:with-point ((point (lem:window-view-point window)))
@@ -943,7 +978,7 @@ higher), or a code block from its opening fence."
           ((markdown-fold-region point)
            (fold-at point)
            (lem:line-start point))
-          (t (lem:call-command "indent-line-and-complete-symbol" nil)))))
+          (t (lem:call-command (lem:find-command "indent-line-and-complete-symbol") nil)))))
 
 (defun fold-headings (buffer function)
   "Fold at each heading of BUFFER (not in code blocks) for which FUNCTION of
@@ -1014,7 +1049,8 @@ the lines and the width its windows show, the theme."
         (cursor-line buffer)
         (shown-lines buffer)
         (folded-lines buffer)
-        (mapcar #'lem:window-width (buffer-windows buffer))
+        (mapcar #'text-columns (buffer-windows buffer))
+        (mapcar #'shown-rows (buffer-windows buffer))
         (multiple-value-list (stele:cell-size))
         (theme-key)))
 
@@ -1078,6 +1114,11 @@ not decorated: as many as it wraps to)."
       (* (wrapped-rows (line-display-width buffer point) columns)
          (noted-rows buffer point))))
 
+(defun text-columns (window)
+  "The cells of a row of WINDOW that its text takes (without the left
+margin, such as line numbers): Lem wraps a line one cell before."
+  (max 2 (- (lem:window-width window) (lem:window-left-width window))))
+
 (defun shown-rows (window)
   "The lines of WINDOW that show its buffer."
   (max 1 (- (lem:window-height window)
@@ -1097,7 +1138,7 @@ a little more than LIMIT)."
   "Scroll WINDOW so that the line of its cursor begins ROW lines under its
 top (or as low as it can, near the start of the buffer)."
   (let ((buffer (lem:window-buffer window))
-        (columns (lem:window-width window)))
+        (columns (text-columns window)))
     (lem:with-point ((p (lem:window-point window))
                      (top (lem:window-point window)))
       (lem:line-start p)
@@ -1120,7 +1161,7 @@ if it moved."
          (view (lem:window-view-point window))
          (cursor (lem:window-point window))
          (height (shown-rows window))
-         (columns (lem:window-width window)))
+         (columns (text-columns window)))
     (when (and (lem:point<= view cursor)
                (not (lem:same-line-p view cursor))
                (> (rows-through buffer view cursor columns height) height))
@@ -1131,7 +1172,7 @@ if it moved."
   "The lines of WINDOW that the line of its cursor takes before the cursor."
   (let ((point (lem:window-point window)))
     (floor (lem:string-width (subseq (lem:line-string point) 0 (lem:point-charpos point)))
-           (max 1 (1- (lem:window-width window))))))
+           (max 1 (1- (text-columns window))))))
 
 (defun recenter-markdown (window)
   "Scroll WINDOW so that its cursor is in the middle of what it shows: the
@@ -1172,10 +1213,10 @@ changed (the folds, the widths of the windows, the theme)."
                  (forget-line buffer line))))
            (decorate-buffer buffer)))))
 
-(defun refresh-markdown-buffers (&key force)
+(defun refresh-markdown-buffers (&key force (keep-cursor t))
   "Decorate again the shown buffers in markdown-live-mode whose state changed
 (all of their lines with FORCE), and keep the cursor of each of their
-windows in it."
+windows in it (with KEEP-CURSOR)."
   (dolist (buffer (remove-duplicates (mapcar #'lem:window-buffer (lem:window-list))))
     (when (lem:mode-active-p buffer 'markdown-live-mode)
       (let ((state (markdown-state buffer))
@@ -1183,7 +1224,8 @@ windows in it."
         (when (or force (not (equal state old)))
           (setf (lem:buffer-value buffer 'markdown-state) state)
           (update-decoration buffer old state force)
-          (let ((moved (remove-if-not #'keep-cursor-shown (buffer-windows buffer))))
+          (let ((moved (and keep-cursor
+                            (remove-if-not #'keep-cursor-shown (buffer-windows buffer)))))
             (when moved
               ;; the lines now shown are decorated, and counted again
               (decorate-buffer buffer)
@@ -1194,8 +1236,10 @@ windows in it."
   (refresh-markdown-buffers))
 
 (defun refresh-markdown-after-scroll (window)
+  "WINDOW scrolled: the lines it shows now are decorated.  Its cursor is not
+put back in it: the command that scrolls moves the cursor after."
   (declare (ignore window))
-  (refresh-markdown-buffers))
+  (refresh-markdown-buffers :keep-cursor nil))
 
 (defun refresh-markdown-after-show (window)
   "A window shows a buffer it did not (a file just opened): its lines are
@@ -1256,7 +1300,7 @@ and whether it is (NIL when TARGET is past the end of the line)."
   "The point of the character that WINDOW, in markdown-live-mode, draws at
 the cell X of its row Y, and whether X is on the text of the line."
   (let* ((buffer (lem:window-buffer window))
-         (columns (lem:window-width window))
+         (columns (text-columns window))
          (wrap (max 1 (1- columns)))
          (top 0))
     (lem:with-point ((point (lem:window-view-point window)))

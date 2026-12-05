@@ -31,6 +31,7 @@
 
 (defsystem "lem-stele/tests"
   :depends-on ("lem-stele"
+               "lem-fake-interface"
                "rove")
   :components ((:module "tests"
                 :components ((:file "keyboard")

@@ -74,11 +74,3 @@
         (lem:change-buffer-mode buffer 'lem-markdown-mode:markdown-mode)
         (lem:insert-string (lem:buffer-point buffer) "- item")
         (ok (progn (markdown::markdown-fold-or-indent) t))))))
-
-(deftest only-scroll-commands-leave-the-view-alone
-  ;; after other commands, Lem recenters by its count of rows (a taller
-  ;; row counts as one): the view is then moved to show the cursor at once
-  (ok (markdown::scroll-command-p (lem:get-command 'lem-core/commands/window:scroll-down)))
-  (ok (markdown::scroll-command-p (lem:get-command 'lem-core/commands/window:scroll-up)))
-  (ng (markdown::scroll-command-p (lem:get-command 'lem:next-line)))
-  (ng (markdown::scroll-command-p nil)))

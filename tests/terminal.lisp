@@ -224,9 +224,9 @@ NIL on timeout."
     (ok (= 1 (cell-slot viscus 0 2 'ffi::default-fg)))
     (ok (= 0 (cell-slot viscus 0 2 'ffi::default-bg)))))
 
-(defun scrollback-count-after (script)
+(defun call-with-scrollback-after (script function)
   "Run SCRIPT in a registered terminal (so the scrollback callbacks reach it)
-and return how many scrollback lines it kept."
+and call FUNCTION with the terminal once the script is done."
   (let* ((id 424242)
          (viscus (ffi:terminal-new "" id 24 80
                                    (lem-terminal/terminal:callback-pointers)
@@ -240,15 +240,34 @@ and return how many scrollback lines it kept."
     (lem-terminal/terminal::add-terminal terminal)
     (unwind-protect
          (progn (drain-until-eof viscus)
-                (lem-terminal/terminal:scrollback-count terminal))
+                (funcall function terminal))
       (lem-terminal/terminal::remove-terminal terminal)
       (ffi:terminal-delete viscus))))
+
+(defun scrollback-count-after (script)
+  "Run SCRIPT in a registered terminal and return how many scrollback lines it
+kept."
+  (call-with-scrollback-after script #'lem-terminal/terminal:scrollback-count))
+
+(defun first-scrollback-line-after (script)
+  "Run SCRIPT in a registered terminal and return the oldest scrollback line."
+  (call-with-scrollback-after
+   script
+   (lambda (terminal)
+     (aref (lem-terminal/terminal::terminal-scrollback-ring terminal) 0))))
 
 (deftest clear-discards-scrollback
   (if (library-available-p)
       (progn
         (ok (plusp (scrollback-count-after "seq 1 60")))
         (ok (zerop (scrollback-count-after "seq 1 60; printf '\\033[3J'"))))
+      (skip "terminal.so is not built")))
+
+(deftest wide-characters-keep-their-text-in-the-scrollback
+  ;; vterm leaves the cell after a wide character as a placeholder; it must
+  ;; not reach the scrollback line, which would then not be UTF-8.
+  (if (library-available-p)
+      (ok (equal "あい-abc" (first-scrollback-line-after "printf 'あい-abc\\n'; seq 1 60")))
       (skip "terminal.so is not built")))
 
 (deftest window-title-is-recorded

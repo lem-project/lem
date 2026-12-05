@@ -36,8 +36,8 @@
   ;; as wide as it reads: the marks of code and emphasis hidden
   (ok (= 4 (markdown::rendered-width "`ab` **c**"))))
 
-(deftest remote-images-are-off-by-default
-  ;; opening a Markdown file must not make requests to the hosts it names
+(deftest remote-images-can-be-turned-off
+  ;; so that opening a file makes no requests to the hosts it names
   (let ((markdown:*markdown-remote-images* nil))
     (multiple-value-bind (version why) (markdown::image-version "https://example.com/a.png")
       (ok (null version))

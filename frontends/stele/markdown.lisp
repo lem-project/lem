@@ -78,9 +78,10 @@ gives two cells (•) takes the place of the marker and the space after it.")
 (defvar *markdown-live-by-default* t
   "Whether Markdown buffers are shown with markdown-live-mode.")
 
-(defvar *markdown-remote-images* nil
-  "Whether images of http(s) URLs are loaded.  Off by default: opening a
-Markdown file would make requests to any host it names.")
+(defvar *markdown-remote-images* t
+  "Whether images of http(s) URLs are loaded.  When true, opening a
+Markdown file makes requests to the hosts its images name: set it to NIL
+for files you do not trust.")
 
 (lem:define-minor-mode markdown-live-mode
     (:name "Live"

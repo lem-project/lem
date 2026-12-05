@@ -116,10 +116,11 @@ cells. Italic and strikethrough attributes are drawn too.
 headings larger, emphasis, code and links styled with their marks hidden
 (shown on the line of the cursor), lists with bullets, task boxes, quotes,
 rules, tables with their columns aligned, code blocks on their background,
-and images under their line: files, and http(s) URLs when
-`lem-stele/markdown:*markdown-remote-images*` is true (off by default, as
-opening a file would make requests to the hosts it names). Only the lines
-the windows show are decorated, again when they change.
+and images under their line: files and http(s) URLs. Opening a file then
+makes requests to the hosts its images name: set
+`lem-stele/markdown:*markdown-remote-images*` to NIL to load only local
+files. Only the lines the windows show are decorated, again when they
+change.
 
 | Key | Command |
 |---|---|

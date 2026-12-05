@@ -70,10 +70,12 @@ jobs:
       # three minutes to build: keep them in the GitHub Actions cache.  They
       # install the newest npm packages, gopls and grammars, which a cached
       # layer would keep forever, so the cache key changes every week.  This
-      # workflow runs on push only for main, so every pull request (stacked
-      # ones too) reads main's cache, and writes its own that no other pull
-      # request can read: in a new week, until a push to main fills main's
-      # cache, the first run of each pull request builds the layers again.
+      # workflow runs on push only for main, so a pull request reads main's
+      # cache (or its base branch's, if a manual run made one there), and
+      # writes its own that no other pull request can read: in a new week,
+      # until a run on main fills main's cache (a push not covered by
+      # paths-ignore, or a manual run), the first run of each pull request
+      # builds the layers again.
       - name: Cache key of the test image
         id: image-cache
         run: echo "scope=lem-tests-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"

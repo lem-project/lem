@@ -14,7 +14,7 @@ jobs:
     runs-on: macos-15
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install SBCL, qlot, SDL3 and the text shaping libraries
         run: |

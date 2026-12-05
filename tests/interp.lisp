@@ -2,6 +2,13 @@
   (:use :cl :rove))
 (in-package :lem-tests/interp)
 
+;;; The tests of error reporting use internals of lem-core: the handlers
+;;; (with-error-handler, bailout, report-error, call-background-job), their
+;;; state (*last-reported-condition*, *toplevel-command-loop-p*) and the
+;;; editor's event queue (*editor-event-queue*, receive-event), which they
+;;; replace to run an error the way the editor does without a frontend.  No
+;;; exported function reaches them.
+
 (defvar *result*)
 
 (lem:define-command $test-command-flag () ()
@@ -14,6 +21,7 @@
              (error "This condition cannot be printed"))))
 
 (lem:define-command $fail-in-a-prompt () ()
+  "Signal an error, as a command run in a prompt a timer opened."
   (error "A command in a prompt failed"))
 
 (defmacro with-reported-contexts ((contexts) &body body)

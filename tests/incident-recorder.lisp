@@ -11,6 +11,9 @@
 ;;; bailout, exit-editor), which is what feeds the recorder and has no
 ;;; exported entry point to drive it from a test.
 
+(define-condition test-error (error) ()
+  (:documentation "An error whose fingerprint the tests compute."))
+
 (defun call-with-recorder (function)
   ;; Each test gets its own incident directory and recorder state, and only
   ;; the recorder on *error-report-hook*, so that running the tests inside a
@@ -236,8 +239,6 @@ backtrace taken where it was signalled, as the editor's handlers do."
   (ok (equal "C-a" (ir::recorded-keys (list (lem:make-key :ctrl t :sym "a")))))
   (ok (equal "M-x" (ir::recorded-keys (list (lem:make-key :meta t :sym "x")))))
   (ok (null (ir::recorded-keys '()))))
-
-(define-condition test-error (error) ())
 
 (deftest the-fingerprint-does-not-depend-on-the-current-package
   (multiple-value-bind (condition backtrace)

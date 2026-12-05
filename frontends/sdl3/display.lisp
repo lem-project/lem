@@ -467,11 +467,16 @@ Idempotent."
       ;; Reopening the font clears every text cache and lays the editor out
       ;; once more, and the hooks remake every view's texture, so do it only
       ;; when the scale changed.
-      (when (scale-changed-p display)
-        (adapt-high-dpi-display-scale display)
-        (adapt-high-dpi-font-size display)
-        (run-post-display-change-hooks display))
-      (lem:update-on-display-resized))))
+      ;; The frame is read once: after exit, teardown unmaps it (from the
+      ;; editor thread, while this runs on SDL's).
+      (let ((ready (lem:current-frame-ready-p)))
+        (when (scale-changed-p display)
+          (adapt-high-dpi-display-scale display)
+          (adapt-high-dpi-font-size display)
+          (when ready
+            (run-post-display-change-hooks display)))
+        (when ready
+          (lem:update-on-display-resized))))))
 
 (defun handle-display-changed (display)
   "Handle a backing-size or display change for DISPLAY.
@@ -494,8 +499,7 @@ event handler pattern in `on-windowevent')."
   (update-texture display)
   ;; SDL3 also fires these events at startup, after the frame exists but
   ;; before setup-first-frame has built its window tree.
-  (when (and (lem:current-frame)
-             (lem:frame-window-tree (lem:current-frame)))
+  (when (lem:current-frame-ready-p)
     (with-renderer (display)
       #+darwin
       (adapt-high-dpi-display-scale display)

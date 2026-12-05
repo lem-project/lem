@@ -378,3 +378,357 @@ accessors for its size, so its slots are set)."
         (ok (= (lem-core::max-window-height (lem:current-frame)) (lem:window-height side))
             "and after it shrank")
         (lem-core::delete-leftside-window)))))
+
+;;; The tests of teardown and kill-buffer below use internals of lem-core
+;;; (lem-core::, lem/buffer/internal::): what they check has no exported
+;;; accessor.  buffer-attached-buffer and window-attached-window give the
+;;; attached buffer and window, %window-point and buffer-points the points a
+;;; window leaves in a buffer, %free-window is redefined to make freeing a
+;;; window fail, window-deleted-p tells a freed window, map-protected and
+;;; map-frame are the functions under test, and the side window and layout
+;;; functions build and measure the frame.
+
+(defun side-windows ()
+  (list (lem:frame-leftside-window (lem:current-frame))
+        (lem:frame-rightside-window (lem:current-frame))
+        (lem:frame-bottomside-window (lem:current-frame))))
+
+(defun call-with-side-windows-showing (buffer function)
+  (lem:make-leftside-window buffer)
+  (lem:make-rightside-window buffer)
+  (lem:make-bottomside-window buffer)
+  (unwind-protect (funcall function)
+    (lem:delete-bottomside-window)
+    (lem:delete-rightside-window)
+    (lem:delete-leftside-window)))
+
+(deftest get-buffer-windows/side-windows-once-each
+  (lem:with-current-buffers ()
+    (with-fake-interface ()
+      (let ((buffer (lem:make-buffer "side")))
+        (call-with-side-windows-showing
+         buffer
+         (lambda ()
+           (let ((windows (lem:get-buffer-windows buffer :include-floating-windows t)))
+             (ok (= 3 (length windows)))
+             (ok (= 3 (length (remove-duplicates windows))))
+             (ok (every (lambda (side) (member side windows)) (side-windows))))
+           (testing "without floating windows, no side window"
+             (ok (null (lem:get-buffer-windows buffer))))))))))
+
+(deftest kill-buffer/side-windows-show-another-buffer
+  (lem:with-current-buffers ()
+    (with-fake-interface ()
+      (let ((other (lem:make-buffer "other"))
+            (killed (lem:make-buffer "killed")))
+        (lem:switch-to-buffer other)
+        (call-with-side-windows-showing
+         killed
+         (lambda ()
+           (lem:kill-buffer killed)
+           (ok (lem:deleted-buffer-p killed))
+           (ok (notany (lambda (side)
+                         (lem:deleted-buffer-p (lem:window-buffer side)))
+                       (side-windows)))))))))
+
+(deftest kill-buffer/attached-buffer-deleted-once
+  (lem:with-current-buffers ()
+    (with-fake-interface ()
+      (let* ((buffer (make-attached-buffer))
+             (attached (lem-core::buffer-attached-buffer buffer))
+             (count 0))
+        (lem:make-buffer "other")
+        (lem:switch-to-buffer buffer)
+        (lem:split-window-vertically (lem:current-window))
+        (assert (= 2 (length (lem:get-buffer-windows buffer))))
+        (lem:add-hook (lem:variable-value 'lem:kill-buffer-hook :buffer attached)
+                      (lambda (buffer)
+                        (declare (ignore buffer))
+                        (incf count)))
+        (lem:kill-buffer buffer)
+        (ok (lem:deleted-buffer-p attached))
+        (ok (= 1 count))))))
+
+(deftest kill-buffer/attached-buffer-of-a-hidden-buffer
+  (lem:with-current-buffers ()
+    (with-fake-interface ()
+      (let* ((buffer (make-attached-buffer))
+             (attached (lem-core::buffer-attached-buffer buffer))
+             (count 0))
+        (lem:switch-to-buffer (lem:make-buffer "other"))
+        (assert (null (lem:get-buffer-windows buffer :include-floating-windows t)))
+        (lem:add-hook (lem:variable-value 'lem:kill-buffer-hook :buffer attached)
+                      (lambda (buffer)
+                        (declare (ignore buffer))
+                        (incf count)))
+        (lem:kill-buffer buffer)
+        (ok (lem:deleted-buffer-p buffer))
+        (testing "the attached buffer is deleted although BUFFER was in no window"
+          (ok (lem:deleted-buffer-p attached))
+          (ok (= 1 count)))))))
+
+(deftest delete-buffer/refused-while-a-header-window-shows-it
+  (lem:with-current-buffers ()
+    (with-fake-interface ()
+      (let* ((buffer (lem:make-buffer "header" :temporary t))
+             (header (make-instance 'lem:header-window :buffer buffer)))
+        (unwind-protect
+             (progn
+               (ok (signals (lem:delete-buffer buffer)))
+               (testing "nothing is changed"
+                 (ng (lem:deleted-buffer-p buffer))
+                 (ok (eq buffer (lem:window-buffer header)))))
+          (lem:delete-window header))
+        (testing "once the header window is deleted, the buffer can be"
+          (lem:delete-buffer buffer)
+          (ok (lem:deleted-buffer-p buffer)))))))
+
+(deftest delete-buffer/refused-while-a-header-window-shows-the-attached-buffer
+  (lem:with-current-buffers ()
+    (with-fake-interface ()
+      (let* ((buffer (make-attached-buffer))
+             (attached (lem-core::buffer-attached-buffer buffer))
+             (header (make-instance 'lem:header-window :buffer attached)))
+        (lem:switch-to-buffer buffer)
+        (unwind-protect
+             (let ((windows (lem:get-buffer-windows buffer)))
+               (assert windows)
+               (ok (signals (lem:delete-buffer buffer)))
+               (testing "nothing is changed, the windows still show BUFFER"
+                 (ng (lem:deleted-buffer-p buffer))
+                 (ng (lem:deleted-buffer-p attached))
+                 (ok (equal windows (lem:get-buffer-windows buffer)))))
+          (lem:delete-window header))))))
+
+(deftest delete-window/a-header-window-leaves-every-frame
+  (lem:with-current-buffers ()
+    (with-fake-interface ()
+      (let* ((buffer (lem:make-buffer "header" :temporary t))
+             (header (make-instance 'lem:header-window :buffer buffer))
+             ;; As frame-multiplexer's new tabs: the new frame gets the header windows.
+             (other (lem:make-frame (lem:current-frame))))
+        (lem:setup-frame other (lem:make-buffer "other"))
+        (unwind-protect
+             (progn
+               (assert (member header (lem:frame-header-windows other)))
+               (lem:delete-window header)
+               (ok (null (lem:frame-header-windows other)))
+               (testing "so its buffer can be deleted afterwards"
+                 (lem:delete-buffer buffer)
+                 (ok (lem:deleted-buffer-p buffer))))
+          (lem:teardown-frame other))))))
+
+(defun buffer-has-point-p (buffer point)
+  ;; lem exports no way to list the points registered in a buffer.
+  (and (member point (lem/buffer/internal::buffer-points buffer)) t))
+
+(defun window-points (window)
+  (list (lem:window-view-point window) (lem-core::%window-point window)))
+
+(defun call-recording-freed-windows (function)
+  "Call FUNCTION with the windows freed during it recorded, and return them."
+  (let ((freed '())
+        (original (fdefinition 'lem-core::%free-window)))
+    ;; lem-core is a locked package on SBCL.
+    (#+sbcl sb-ext:without-package-locks #-sbcl progn
+      (unwind-protect
+           (progn
+             (setf (fdefinition 'lem-core::%free-window)
+                   (lambda (window)
+                     (push window freed)
+                     (funcall original window)))
+             (funcall function))
+        (setf (fdefinition 'lem-core::%free-window) original)))
+    freed))
+
+(deftest teardown-frame/frees-side-and-header-windows-once
+  (lem:with-current-buffers ()
+    (let* ((shown (lem:make-buffer "shown"))
+           (windows '())
+           (header-points '())
+           (freed
+             (call-recording-freed-windows
+              (lambda ()
+                (with-fake-interface ()
+                  (lem:make-leftside-window shown)
+                  (lem:make-bottomside-window shown)
+                  (let* ((header (make-instance 'lem:header-window :buffer shown))
+                         ;; As frame-multiplexer's new tabs: the new frames get
+                         ;; the header windows; one is never set up.
+                         (other (lem:make-frame (lem:current-frame))))
+                    (lem:make-frame (lem:current-frame))
+                    (lem:setup-frame other (lem:make-buffer "other"))
+                    (setf windows (list header
+                                        (lem:frame-leftside-window (lem:current-frame))
+                                        (lem:frame-bottomside-window (lem:current-frame)))
+                          header-points (window-points header))
+                    (testing "a header window another frame still has is kept"
+                      (lem:teardown-frame other)
+                      (ng (lem-core::window-deleted-p header))
+                      (ok (every (lambda (point) (buffer-has-point-p shown point))
+                                 header-points)))))))))
+      (testing "the side and header windows are freed, each once"
+        (ok (every (lambda (window) (= 1 (count window freed))) windows))
+        (ok (= (length freed) (length (remove-duplicates freed)))))
+      (testing "the points of the header window are deleted"
+        (ok (notany (lambda (point) (buffer-has-point-p shown point))
+                    header-points))))))
+
+(deftest adjust-all-window-size/header-windows-move-up
+  ;; adjust-all-window-size and topleft-window-y are internal: redisplay runs
+  ;; them, which the fake interface does not draw.
+  (lem:with-current-buffers ()
+    (with-fake-interface ()
+      (let* ((upper (make-instance 'lem:header-window
+                                   :buffer (lem:make-buffer "upper" :temporary t)))
+             (lower (make-instance 'lem:header-window
+                                   :buffer (lem:make-buffer "lower" :temporary t))))
+        (unwind-protect
+             (progn
+               (assert (= 1 (lem:window-y lower)))
+               (lem:delete-window upper)
+               (lem-core::adjust-all-window-size)
+               (testing "the header window under the deleted one moves up"
+                 (ok (= 0 (lem:window-y lower))))
+               (testing "and the editor windows begin under it"
+                 (ok (= 1 (lem-core::topleft-window-y (lem:current-frame))))
+                 (ok (= 1 (lem:window-y (lem:current-window))))))
+          (lem:delete-window lower))))))
+
+(deftest teardown-frame/frees-attached-windows
+  ;; window-attached-window and window-deleted-p are internal: lem exports no
+  ;; way to reach an attached window or to tell that a window was freed.
+  (lem:with-current-buffers ()
+    (let* ((buffer (make-attached-buffer))
+           (attached (lem-core::buffer-attached-buffer buffer))
+           (window nil)
+           (points '()))
+      (with-fake-interface ()
+        (lem:switch-to-buffer buffer)
+        (setf window (lem-core::window-attached-window
+                      (first (lem:get-buffer-windows buffer))))
+        (assert window)
+        (setf points (window-points window))
+        (ok (every (lambda (point) (buffer-has-point-p attached point)) points)))
+      (testing "the attached window is freed with its frame"
+        (ok (lem-core::window-deleted-p window))
+        (ok (notany (lambda (point) (buffer-has-point-p attached point)) points))))))
+
+(deftest teardown-frames/every-frame
+  ;; window-deleted-p is internal: lem exports no way to tell that a window
+  ;; was freed.
+  (lem:with-current-buffers ()
+    (with-fake-interface ()
+      (let* ((hidden-buffer (lem:make-buffer "hidden"))
+             ;; As a hidden frame-multiplexer tab: made and set up, not mapped.
+             (hidden (lem:make-frame (lem:current-frame)))
+             (shown-window (lem:current-window)))
+        (lem:setup-frame hidden hidden-buffer)
+        (let* ((hidden-window (first (lem:window-list hidden)))
+               (points (window-points hidden-window)))
+          (lem:teardown-frames)
+          (ok (null (lem:all-frames)))
+          (ok (lem-core::window-deleted-p shown-window))
+          (testing "the frame not mapped to the display is torn down too"
+            (ok (lem-core::window-deleted-p hidden-window))
+            (ok (notany (lambda (point) (buffer-has-point-p hidden-buffer point))
+                        points))))))))
+
+(deftest map-protected/the-first-error-is-signalled
+  ;; map-protected is internal: a helper of teardown-frames and teardown-windows.
+  (let ((called '())
+        (conditions '()))
+    (ok (equal "1"
+               (handler-case
+                   (handler-bind ((condition (lambda (c) (push c conditions))))
+                     (lem-core::map-protected
+                      (lambda (n)
+                        (push n called)
+                        (when (oddp n)
+                          (error "~D" n)))
+                      '(0 1 2 3 4)))
+                 (error (e) (princ-to-string e)))))
+    (testing "every element is called, also after the errors"
+      (ok (equal '(0 1 2 3 4) (reverse called))))
+    (testing "the later error is not signalled out of map-protected (it is logged)"
+      (ok (= 1 (count-if (lambda (c) (typep c 'error)) conditions)))
+      (ok (notany (lambda (c) (typep c 'warning)) conditions)))))
+
+(deftest map-protected/nested-failures-signal-nothing-that-skips-the-rest
+  ;; map-protected is internal: a helper of teardown-frames and teardown-windows.
+  (let ((called '()))
+    (block exit
+      (handler-bind ((warning (lambda (w)
+                                (declare (ignore w))
+                                (return-from exit))))
+        (handler-case
+            (lem-core::map-protected
+             (lambda (n)
+               (push n called)
+               (case n
+                 (0 (error "0"))
+                 ;; As teardown-windows inside teardown-frames: a nested
+                 ;; map-protected whose two calls fail.  Nothing is signalled
+                 ;; for the second, so the handler of warnings above, which
+                 ;; exits, does not run.
+                 (1 (lem-core::map-protected (lambda (x) (error "~A" x)) '(a b)))))
+             '(0 1 2))
+          (error () nil))))
+    (ok (equal '(0 1 2) (reverse called)))))
+
+(deftest teardown-frame/unmaps-the-frame
+  (lem:with-current-buffers ()
+    (with-fake-interface ()
+      (let ((hidden (lem:make-frame (lem:current-frame)))
+            (shown (lem:current-frame)))
+        (lem:setup-frame hidden (lem:make-buffer "hidden"))
+        (testing "a frame not mapped leaves the mapped one alone"
+          (lem:teardown-frame hidden)
+          (ok (eq shown (lem:current-frame))))
+        (testing "the mapped frame leaves its display"
+          (lem:teardown-frame (lem:current-frame))
+          (ok (null (lem:current-frame)))
+          (ok (null (lem:get-frame (lem:implementation)))))))))
+
+(deftest teardown-frames/no-display-keeps-a-torn-down-frame
+  (lem:with-current-buffers ()
+    (with-fake-interface ()
+      (lem:teardown-frames)
+      (ok (null (lem:all-frames)))
+      (ok (null (lem:current-frame))))))
+
+(deftest teardown-frame/unmaps-every-display-also-when-freeing-fails
+  ;; map-frame, frame-floating-windows' contents and *display-frame-map* are
+  ;; used directly: no command maps a frame to a second display.
+  (lem:with-current-buffers ()
+    (with-fake-interface ()
+      (let ((frame (lem:current-frame)))
+        (lem-core::map-frame :another-display frame)
+        (push :not-a-window (lem:frame-floating-windows frame))
+        (ok (lem:current-frame-ready-p))
+        (ok (signals (lem:teardown-frame frame)))
+        (ok (null (lem:current-frame)))
+        (ok (null (lem:get-frame :another-display)))
+        (ng (lem:current-frame-ready-p))))))
+
+(deftest teardown-frame/unmaps-before-freeing-the-windows
+  ;; %free-window is internal: replaced to see the state while windows are
+  ;; freed.  Only on SBCL, which calls it through its global definition (ECL
+  ;; may call a function of the same file directly).
+  #-sbcl (skip "needs %free-window called through its global definition")
+  #+sbcl
+  (lem:with-current-buffers ()
+    (with-fake-interface ()
+      (let ((ready-while-freeing '())
+            (original (fdefinition 'lem-core::%free-window)))
+        (sb-ext:without-package-locks
+          (unwind-protect
+               (progn
+                 (setf (fdefinition 'lem-core::%free-window)
+                       (lambda (window)
+                         (push (lem:current-frame-ready-p) ready-while-freeing)
+                         (funcall original window)))
+                 (lem:teardown-frame (lem:current-frame)))
+            (setf (fdefinition 'lem-core::%free-window) original)))
+        (ok ready-while-freeing)
+        (ok (notany #'identity ready-while-freeing))))))

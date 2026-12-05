@@ -94,6 +94,7 @@
                (:file "wrapped-lines")
                (:file "terminal")
                (:file "terminal-start")
+               (:file "fake-interface")
                (:file "frame-multiplexer")
                (:file "fold-region")
                (:file "markdown-mode"))

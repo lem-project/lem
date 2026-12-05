@@ -65,10 +65,23 @@ rules:
     when:
       - input: x
 "))))
+  (testing "Argo Workflows: `when:' of a `- name:' task"
+    (ok (eq 'yaml-mode
+            (detected-mode "apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+spec:
+  templates:
+  - name: main
+    dag:
+      tasks:
+      - name: B
+        template: echo
+        when: \"{{tasks.A.outputs.result}} == heads\"
+"))))
   (testing "a key at the column of a `- name:' item that was left"
     (ok (eq 'yaml-mode
             (detected-mode "items:
-  - name: a
+- name: a
 other:
   become: yes
 ")))))
@@ -89,12 +102,29 @@ other:
     name: nginx
   become: true
 "))))
-  (testing "a task file: a `- name:' item with `when:'"
+  (testing "a task file: a `- name:' item with `register:'"
+    (ok (eq 'ansible-mode
+            (detected-mode "- name: Check
+  command: uptime
+  register: result
+"))))
+  (testing "a task file: a key of the task after a nested list"
     (ok (eq 'ansible-mode
             (detected-mode "- name: Install
   apt:
-    name: nginx
-  when: ansible_os_family == 'Debian'
+    name:
+      - nginx
+      - git
+  become: true
+"))))
+  (testing "a task file: a key of the outer task after a `block:'"
+    (ok (eq 'ansible-mode
+            (detected-mode "- name: Outer
+  block:
+    - name: Inner
+      apt:
+        name: nginx
+  become: true
 "))))
   (testing "fully qualified modules"
     (ok (eq 'ansible-mode

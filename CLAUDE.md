@@ -76,11 +76,12 @@ This project uses code-contractor for automated PR review. code-contractor is a 
 
 ## Configuration
 
-User config locations (in order):
-1. `$LEM_HOME/init.lisp`
-2. `~/.config/lem/init.lisp`
-3. `~/.lem/init.lisp`
-4. `~/.lemrc`
+User config directory (first match wins):
+1. `$LEM_HOME`
+2. `~/.lem/` (if it exists)
+3. `$XDG_CONFIG_HOME/lem/` (usually `~/.config/lem/`)
+
+The init file is `init.lisp` in that directory, or `~/.lemrc` if it has none.
 
 ## Documentation
 

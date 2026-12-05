@@ -103,7 +103,7 @@ sequenceDiagram
 6. `run-editor-thread` spawns editor thread (`src/lem.lisp:75-89`)
 7. `setup` initializes first frame and syntax scanner (`src/lem.lisp:22-31`)
 8. `toplevel-command-loop` begins processing commands (`src/interp.lisp:139-147`)
-9. `init` loads user configuration from `~/.lem/init.lisp` or `~/.lemrc` (`src/lem.lisp:68-73`)
+9. `init` loads user configuration from `init.lisp` in the config directory or `~/.lemrc` (`src/lem.lisp:67-72`)
 
 ## 4. Modules & Dependencies
 
@@ -210,15 +210,20 @@ Hash-table based key binding storage with hierarchical lookup through mode keyma
 |----------|---------|
 | `LEM_HOME` | Override default config directory |
 
-### Config Locations (src/config.lisp:3-8)
-- Primary: `$LEM_HOME` or `~/.config/lem/` (XDG) or `~/.lem/`
-- User init: `init.lisp` in config directory
-- Alternative: `~/.lemrc`
-- Build-time init: `build-init.lisp`
+### Config Locations (src/config.lisp:6-11, src/lem.lisp:43-65)
+- Config directory (`lem-home`), first match wins:
+  1. `$LEM_HOME`
+  2. `~/.lem/`, if it exists
+  3. `$XDG_CONFIG_HOME/lem/` (usually `~/.config/lem/`)
+- User init: `init.lisp` in the config directory
+- Alternative: `~/.lemrc`, loaded when the config directory has no `init.lisp`
+- Per-directory: `.lemrc` in the current directory, unless it is the home directory
+- Build-time init: `build-init.lisp` in the config directory, loaded when the executable is built
 
 ### Config File Format
-- Plist-based configuration stored in `config.lisp`
-- Reference: `src/config.lisp:19-27`
+- Plist of editor settings stored in `settings.sexp` in the config directory; it is read, not evaluated
+- A legacy `config.lisp` in the config directory is used instead when it exists
+- Reference: `src/config.lisp:57-65`
 
 ## 8. Build & Release
 
@@ -227,16 +232,18 @@ Hash-table based key binding storage with hierarchical lookup through mode keyma
 - Qlot for dependency management
 
 ### CI/CD Pipeline (.github/workflows/test.yml)
-1. Install system dependencies (gtk, webkit)
-2. Install Roswell (Common Lisp installer)
-3. Install dependencies via Qlot
-4. Run linting (check for internal symbol usage)
-5. Run tests via Rove
-6. Build and push Docker image (on main branch)
+1. Run linting (check for `lem::` internal symbol usage)
+2. Build the test image from `docker/Dockerfile.test` (Qlot dependencies, tree-sitter, LSP servers)
+3. Run tests via Rove inside that image
+4. Run the SDL3 frontend tests (`lem-sdl3/tests`) on Debian 13
+5. Build and push Docker image to GHCR (on main branch)
+
+`.github/workflows/ci.yml` builds the Nix packages (`lem-ncurses`, `lem-webview`) on Linux and macOS.
 
 ### Test Framework
 - Rove test runner
 - Test files: `lem-tests.asd`, `extensions/vi-mode/lem-vi-mode.asd`
+- `make test` also runs the `lem-transient` and `lem-sdl2/tests` suites
 
 ### Build Targets
 - Terminal (ncurses)

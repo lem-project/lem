@@ -1,65 +1,99 @@
 #!/bin/sh
-# The fixed steps of shipping a branch: open its PR, wait for CI, merge the
+# The fixed steps of landing a branch: open its PR, wait for CI, merge the
 # commit that was verified.  The judgement (verify, review, fixes) is in
 # SKILL.md next to this script.
 #
-#   ship preflight              check the branch can be shipped; fetch the base
-#   ship pr BODY-FILE [TITLE]   push the branch and open its PR, or find its open one
+#   land preflight              check the branch can be landed; fetch the base
+#   land pr BODY-FILE [TITLE]   push the branch and open its PR, or find its open one
 #                               (from this repository's owner) and set its body (and
 #                               TITLE if given); prints the PR number (TITLE: the first
 #                               commit's subject).  The push fast-forwards the PR's
 #                               branch, or replaces it after a rebase when the commit
 #                               on the remote is one this branch had (its reflog), so
 #                               that nobody else's push is overwritten
-#   ship head PR                the commit SHA at the head of the PR
-#   ship comment PR FILE        add FILE as a comment on the PR
-#   ship wait PR SHA            wait for the CI of commit SHA, once it is the PR's head:
+#   land head PR                the commit SHA at the head of the PR
+#   land comment PR FILE        add FILE as a comment on the PR
+#   land wait PR SHA            wait for the CI of commit SHA, once it is the PR's head:
 #                               0 passed, 1 a check failed or was cancelled (printed with
 #                               its URL: the run ID follows /runs/), 3 timed out (also
 #                               with no workflow run at all) or the PR conflicts with
 #                               its base, 4 GitHub could not be read (3 polls in a row;
 #                               the PR's merge: 3 polls without a read, only without
-#                               SHIP_CI_IGNORED; or once, the fetch of the PR's head for
+#                               LAND_CI_IGNORED; or once, the fetch of the PR's head for
 #                               a SHA not in this clone), 5 the head moved past SHA, or
 #                               was replaced by a later commit (a rebase pushed over it)
-#   ship rerun RUN              re-run the failed jobs of workflow run RUN (an ID or a
+#   land rerun RUN              re-run the failed jobs of workflow run RUN (an ID or a
 #                               URL from wait) once it completed, and wait until the new
 #                               attempt started, so that a wait right after it does not
 #                               read the old one: 0 started, 1 gh refused the re-run or
 #                               no new attempt in 2 minutes, 2 not a workflow run, 3 the
-#                               run did not complete within SHIP_CI_TIMEOUT, 4 the run
+#                               run did not complete within LAND_CI_TIMEOUT, 4 the run
 #                               could not be read (a wrong ID or GitHub at the first
 #                               read; later 3 reads in a row)
-#   ship merge PR SHA           merge the PR if its head is still SHA, then fetch the base
+#   land reviews PR             what keeps the PR from being merged on the reviewers'
+#                               side, one per line: changes requested, a review still
+#                               requested from someone, an unresolved review thread
+#                               (with its ID): 0 nothing, 6 something, 4 GitHub could
+#                               not be read
+#   land merge PR SHA           merge the PR if its head is still SHA and land reviews
+#                               finds nothing (else its 6 or 4), then fetch the base
+#   land time [DAYS]            the time now, or DAYS days from now, as land watch
+#                               takes it (UTC, 2026-12-06T09:30:00Z)
+#   land watch PR SHA SINCE UNTIL [ready]
+#                               poll the PR (every LAND_WATCH_INTERVAL seconds) until
+#                               something needs the agent, then print it and the
+#                               SINCE of the next watch ("since TIME").  Feedback is
+#                               what people with write access (OWNER, MEMBER,
+#                               COLLABORATOR) and the bots of LAND_WATCH_BOTS posted
+#                               after SINCE: comments, reviews, review thread comments
+#                               (with the thread's ID); not what land posted, not
+#                               commands to bots ("/rerun").  0 the PR was merged
+#                               ("MERGED SHA") or closed, 1 feedback, 3 UNTIL came,
+#                               4 GitHub could not be read (3 polls in a row), 5 the
+#                               head is no longer SHA, 6 the PR conflicts with its
+#                               base, 7 (only with ready) land reviews finds nothing
+#   land reply THREAD FILE [resolve]
+#                               answer review thread THREAD (an ID from watch or
+#                               reviews) with FILE, and resolve it if asked
 #
 # Exit status: 0 done, 1 failed, 2 usage error (wait: also a SHA not in this
-# clone nor at the PR's head, or no jq); wait also 3, 4 and 5, rerun 3 and 4
-# (above).
+# clone nor at the PR's head, or no jq); wait also 3, 4 and 5, rerun 3 and 4,
+# reviews and merge 4 and 6, watch 1 and 3 to 7 (above).
+#
+# What land posts (comment, reply) ends with the line "<!-- land -->", so
+# that watch does not take it for feedback: the agent posts as the user.
 #
 # Environment:
-#   SHIP_REPO        repository of the PR (default: lem-project/lem)
-#   SHIP_REMOTE      git remote of that repository (default: origin)
-#   SHIP_BASE        base branch (default: main)
-#   SHIP_CI_TIMEOUT  seconds to wait for CI (default: 2400)
-#   SHIP_CI_SLOW     checks allowed to be still pending at the timeout, as an
+#   LAND_REPO        repository of the PR (default: lem-project/lem)
+#   LAND_REMOTE      git remote of that repository (default: origin)
+#   LAND_BASE        base branch (default: main)
+#   LAND_CI_TIMEOUT  seconds to wait for CI (default: 2400)
+#   LAND_CI_SLOW     checks allowed to be still pending at the timeout, as an
 #                    extended regexp on their names (default: macos; those runners
 #                    are often queued for a long time; empty: none).  Pull requests
 #                    build on Linux only, but a workflow with a macOS job can still
 #                    run on them (build-terminal-shared-object.yml)
-#   SHIP_CI_START    seconds with no workflow run before wait decides that no CI
+#   LAND_CI_START    seconds with no workflow run before wait decides that no CI
 #                    applies, or that the PR conflicts with its base (default: 180)
-#   SHIP_CI_IGNORED  unset (the default): no CI applies when no workflow run
-#                    appeared for SHIP_CI_START seconds, the checks of other apps
+#   LAND_CI_IGNORED  unset (the default): no CI applies when no workflow run
+#                    appeared for LAND_CI_START seconds, the checks of other apps
 #                    completed, and every pull_request workflow in
 #                    .github/workflows of the PR's merge with its base (GitHub's)
 #                    skips all the changed files by its paths or paths-ignore; set: an extended regexp of the files no
 #                    workflow runs for, used instead; empty: never decide that no
 #                    CI applies
+#   LAND_SECRET_FILES  files preflight refuses to land, as an extended regexp
+#                    on their paths (default: .env, keys, credentials,
+#                    settings.local.json and the like; empty: none)
+#   LAND_WATCH_INTERVAL  seconds between two polls of watch (default: 120)
+#   LAND_WATCH_BOTS  logins of bots whose comments watch reports, as an
+#                    extended regexp (default: ^code-contractor-app$; empty:
+#                    none).  Other people without write access are not reported
 set -eu
 
-repo=${SHIP_REPO:-lem-project/lem}
-remote=${SHIP_REMOTE:-origin}
-base=${SHIP_BASE:-main}
+repo=${LAND_REPO:-lem-project/lem}
+remote=${LAND_REMOTE:-origin}
+base=${LAND_BASE:-main}
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 caller=$(pwd)
 top=$(git -C "$(dirname "$self")" rev-parse --show-toplevel)
@@ -76,6 +110,52 @@ from_caller() {
         /*) echo "$1" ;;
         *) echo "$caller/$1" ;;
     esac
+}
+
+marker='<!-- land -->'
+
+# FILE followed by the marker, on stdout.
+with_marker() {
+    cat "$1"
+    printf '\n\n%s\n' "$marker"
+}
+
+# The time now plus $1 days (default 0), as watch takes it.
+utc() {
+    jq -nr --argjson days "${1:-0}" 'now + $days * 86400 | strftime("%Y-%m-%dT%H:%M:%SZ")'
+}
+
+# The review side of PR $1 as GraphQL's JSON in file $2; fails with gh's
+# message in file $3.  The last 100 comments, reviews and threads.
+pr_state() {
+    gh api graphql -f owner="${repo%%/*}" -f name="${repo#*/}" -F number="$1" -f query='
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      state headRefOid mergeable reviewDecision
+      mergeCommit { oid }
+      reviewRequests(first: 50) { nodes { requestedReviewer {
+        ... on User { login } ... on Team { slug } ... on Bot { login } ... on Mannequin { login } } } }
+      comments(last: 100) { nodes { author { login } authorAssociation createdAt body url } }
+      reviews(last: 100) { nodes { author { login } authorAssociation submittedAt state body url } }
+      reviewThreads(last: 100) { nodes { id isResolved path line
+        comments(last: 50) { nodes { author { login } authorAssociation createdAt body url } } } }
+    }
+  }
+}' >"$2" 2>"$3" || return 1
+    jq -e '.data.repository.pullRequest' "$2" >/dev/null 2>&1 ||
+        { jq -r '.errors[]?.message // empty' "$2" >"$3" 2>/dev/null; return 1; }
+}
+
+# What keeps the PR of the JSON file $1 from being merged on the reviewers'
+# side, one per line.
+blockers() {
+    jq -r '.data.repository.pullRequest as $p
+        | (if $p.reviewDecision == "CHANGES_REQUESTED" then "changes requested" else empty end),
+          ($p.reviewRequests.nodes[]
+           | "review requested from \(.requestedReviewer.login // .requestedReviewer.slug // "someone")"),
+          ($p.reviewThreads.nodes[] | select(.isResolved | not)
+           | "unresolved thread \(.id) \(.path):\(.line // "-") by \(.comments.nodes[0].author.login // "ghost") \(.comments.nodes[0].url)")' "$1"
 }
 
 current_branch() {
@@ -209,7 +289,18 @@ case "${1:-}" in
         git fetch -q "$remote" "$base"
         ahead=$(git rev-list --count "$remote/$base..HEAD")
         behind=$(git rev-list --count "HEAD..$remote/$base")
-        if [ "$ahead" -eq 0 ]; then echo "nothing to ship: no commits over $remote/$base" >&2; exit 1; fi
+        if [ "$ahead" -eq 0 ]; then echo "nothing to land: no commits over $remote/$base" >&2; exit 1; fi
+        # Files the commits add or change that look like secrets: the push
+        # would publish them, and a deny rule does not keep them out.
+        secrets=${LAND_SECRET_FILES-'(^|/)(\.env(\..*)?|\.netrc|\.npmrc|\.pypirc|credentials(\.[^/]*)?|id_(rsa|dsa|ecdsa|ed25519)|[^/]*\.(pem|key|p12|pfx|keystore|jks)|settings\.local\.json)$'}
+        if [ -n "$secrets" ]; then
+            found=$(git diff --name-only --diff-filter=d "$remote/$base...HEAD" | grep -E "$secrets" || true)
+            if [ -n "$found" ]; then
+                echo "the commits add files that look like secrets (LAND_SECRET_FILES):" >&2
+                echo "$found" | sed 's/^/  /' >&2
+                exit 1
+            fi
+        fi
         echo "branch $branch: $ahead commit(s) over $remote/$base, $behind behind it"
         git log --oneline "$remote/$base..HEAD"
         if [ "$behind" -gt 0 ]; then
@@ -229,7 +320,7 @@ case "${1:-}" in
         fi
         ;;
     pr)
-        body=$(from_caller "${2:?usage: ship pr BODY-FILE [TITLE]}")
+        body=$(from_caller "${2:?usage: land pr BODY-FILE [TITLE]}")
         [ -r "$body" ] || { echo "cannot read $body" >&2; exit 1; }
         branch=$(current_branch)
         # The remote branch as it is now, not as this clone last fetched it:
@@ -274,21 +365,145 @@ case "${1:-}" in
         ;;
     head)
         # gh prints hints on stderr; an error still fails the command.
-        gh pr view "${2:?usage: ship head PR}" --repo "$repo" --json headRefOid --jq .headRefOid 2>/dev/null
+        gh pr view "${2:?usage: land head PR}" --repo "$repo" --json headRefOid --jq .headRefOid 2>/dev/null
         ;;
     comment)
-        file=$(from_caller "${3:?usage: ship comment PR FILE}")
+        file=$(from_caller "${3:?usage: land comment PR FILE}")
         [ -r "$file" ] || { echo "cannot read $file" >&2; exit 1; }
-        gh pr comment "${2:?usage: ship comment PR FILE}" --repo "$repo" \
-            --body-file "$file" >/dev/null
+        with_marker "$file" |
+            gh pr comment "${2:?usage: land comment PR FILE}" --repo "$repo" --body-file - >/dev/null
+        ;;
+    reply)
+        thread=${2:?usage: land reply THREAD FILE [resolve]}
+        file=$(from_caller "${3:?usage: land reply THREAD FILE [resolve]}")
+        [ -r "$file" ] || { echo "cannot read $file" >&2; exit 1; }
+        case ${4:-} in ''|resolve) ;; *) usage ;; esac
+        gh api graphql -f thread="$thread" -f body="$(with_marker "$file")" -f query='
+mutation($thread: ID!, $body: String!) {
+  addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $thread, body: $body}) { comment { url } }
+}' --jq .data.addPullRequestReviewThreadReply.comment.url
+        if [ "${4:-}" = resolve ]; then
+            gh api graphql -f thread="$thread" -f query='
+mutation($thread: ID!) { resolveReviewThread(input: {threadId: $thread}) { thread { isResolved } } }' >/dev/null
+        fi
+        ;;
+    reviews)
+        number=${2:?usage: land reviews PR}
+        command -v jq >/dev/null || { echo "land reviews needs jq" >&2; exit 2; }
+        tmp=$(mktemp -d)
+        trap 'rm -rf "$tmp"' EXIT
+        if ! pr_state "$number" "$tmp/pr" "$tmp/err"; then
+            echo "cannot read the reviews of PR $number:" >&2
+            sed 's/^/  /' "$tmp/err" >&2
+            exit 4
+        fi
+        found=$(blockers "$tmp/pr")
+        if [ -n "$found" ]; then echo "$found"; exit 6; fi
+        echo "no review blocks the merge of PR $number"
+        ;;
+    time)
+        case ${2:-0} in *[!0-9]*) usage ;; esac
+        utc "${2:-0}"
+        ;;
+    watch)
+        number=${2:?usage: land watch PR SHA SINCE UNTIL [ready]}
+        given=${3:?usage: land watch PR SHA SINCE UNTIL [ready]}
+        since=${4:?usage: land watch PR SHA SINCE UNTIL [ready]}
+        until=${5:?usage: land watch PR SHA SINCE UNTIL [ready]}
+        case ${6:-} in ''|ready) ready=${6:-} ;; *) usage ;; esac
+        for t in "$since" "$until"; do
+            case $t in
+                [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ;;
+                *) echo "not a time as land time prints it: $t" >&2; exit 2 ;;
+            esac
+        done
+        interval=${LAND_WATCH_INTERVAL:-120}
+        bots=${LAND_WATCH_BOTS-^code-contractor-app\$}
+        command -v jq >/dev/null || { echo "land watch needs jq" >&2; exit 2; }
+        sha=$(git rev-parse -q --verify "$given^{commit}" 2>/dev/null) ||
+            { echo "no commit $given here" >&2; exit 2; }
+        tmp=$(mktemp -d)
+        trap 'rm -rf "$tmp"' EXIT
+        errors=0
+        while :; do
+            # Taken before the read: what is posted during it is in the next
+            # watch's SINCE.
+            now=$(utc)
+            if ! pr_state "$number" "$tmp/pr" "$tmp/err"; then
+                errors=$((errors + 1))
+                if [ "$errors" -ge 3 ]; then
+                    echo "cannot read PR $number of $repo ($errors polls in a row):" >&2
+                    sed 's/^/  /' "$tmp/err" >&2
+                    exit 4
+                fi
+                sleep "$interval"
+                continue
+            fi
+            errors=0
+            set -- $(jq -r '.data.repository.pullRequest
+                            | "\(.state) \(.headRefOid) \(.mergeable) \(.mergeCommit.oid // "-")"' "$tmp/pr")
+            case $1 in
+                MERGED) echo "MERGED $4"; exit 0 ;;
+                CLOSED) echo "CLOSED"; exit 0 ;;
+            esac
+            if [ "$2" != "$sha" ]; then
+                echo "the head of PR $number is $2, not $sha" >&2
+                exit 5
+            fi
+            # Comments of bots match by login (GraphQL drops REST's "[bot]").
+            feedback=$(jq -r --arg since "$since" --arg bots "$bots" --arg marker "$marker" '
+                def trusted: (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
+                             or ($bots != "" and ((.author.login // "") | sub("\\[bot\\]$"; "") | test($bots)));
+                def wanted: (.body // "") as $b
+                            | ($b | contains($marker) | not)
+                              and ($b | test("^\\s*/[A-Za-z]") | not)
+                              and ($b | contains("<!-- code-contractor:thread-fixed -->") | not);
+                def text: "  " + ((.body // "") | gsub("\n"; "\n  "));
+                def who: .author.login // "ghost";
+                .data.repository.pullRequest as $p
+                | ($p.comments.nodes[]
+                   | select((.createdAt // "") > $since and trusted and wanted)
+                   | "comment by \(who) \(.url)\n\(text)"),
+                  ($p.reviews.nodes[]
+                   | select((.submittedAt // "") > $since and trusted and wanted)
+                   | select(.state != "COMMENTED" or (.body // "") != "")
+                   | "review \(.state) by \(who) \(.url)\n\(text)"),
+                  ($p.reviewThreads.nodes[] as $t | $t.comments.nodes[]
+                   | select((.createdAt // "") > $since and trusted and wanted)
+                   | "thread \($t.id) \($t.path):\($t.line // "-")"
+                     + " \(if $t.isResolved then "resolved" else "unresolved" end) by \(who) \(.url)\n\(text)")
+                ' "$tmp/pr")
+            if [ -n "$feedback" ]; then
+                echo "$feedback"
+                echo "since $now"
+                exit 1
+            fi
+            if [ "$3" = CONFLICTING ]; then
+                echo "PR $number conflicts with its base"
+                echo "since $now"
+                exit 6
+            fi
+            if [ -n "$ready" ] && [ -z "$(blockers "$tmp/pr")" ]; then
+                echo "no review blocks the merge of PR $number"
+                echo "since $now"
+                exit 7
+            fi
+            # The two times as numbers: 2026-12-06T09:30:00Z is 20261206093000.
+            if [ "$(echo "$now" | tr -dc 0-9)" -ge "$(echo "$until" | tr -dc 0-9)" ]; then
+                echo "watched PR $number until $until"
+                echo "since $now"
+                exit 3
+            fi
+            sleep "$interval"
+        done
         ;;
     wait)
-        number=${2:?usage: ship wait PR SHA}
-        given=${3:?usage: ship wait PR SHA}
-        timeout=${SHIP_CI_TIMEOUT:-2400}
-        slow=${SHIP_CI_SLOW-macos}
-        start=${SHIP_CI_START:-180}
-        command -v jq >/dev/null || { echo "ship wait needs jq" >&2; exit 2; }
+        number=${2:?usage: land wait PR SHA}
+        given=${3:?usage: land wait PR SHA}
+        timeout=${LAND_CI_TIMEOUT:-2400}
+        slow=${LAND_CI_SLOW-macos}
+        start=${LAND_CI_START:-180}
+        command -v jq >/dev/null || { echo "land wait needs jq" >&2; exit 2; }
         tmp=$(mktemp -d)
         trap 'rm -rf "$tmp"' EXIT
         err=$tmp/err
@@ -379,10 +594,10 @@ case "${1:-}" in
         # in a row: exit 4.
         merge=
         merge_errors=0
-        # The merge decides only without SHIP_CI_IGNORED: else its read
+        # The merge decides only without LAND_CI_IGNORED: else its read
         # errors (it is still read for a conflict) do not end the wait.
         merge_needed=1
-        [ -z "${SHIP_CI_IGNORED+set}" ] || merge_needed=
+        [ -z "${LAND_CI_IGNORED+set}" ] || merge_needed=
         merge_error() {
             merge_errors=$((merge_errors + 1))
             if [ -n "$merge_needed" ] && [ "$merge_errors" -ge 3 ]; then
@@ -480,21 +695,21 @@ case "${1:-}" in
             # No workflow run for a while (checks of other apps aside): the PR
             # conflicts with its base (exit 3 in merge_commit), or no CI
             # applies: every pull_request workflow skips the changed files (or
-            # SHIP_CI_IGNORED matches them all), and the checks of other apps
+            # LAND_CI_IGNORED matches them all), and the checks of other apps
             # completed (a failed one exited above).  Only after
-            # SHIP_CI_START, so a workflow that failed to start is not taken
+            # LAND_CI_START, so a workflow that failed to start is not taken
             # for this.
             if [ "$head" = "$sha" ] && [ -z "$runs" ] && [ "$waited" -ge "$start" ] &&
-                   { merge_commit || [ -n "${SHIP_CI_IGNORED+set}" ]; } &&
-                   [ "${SHIP_CI_IGNORED-unset}" != "" ] &&
+                   { merge_commit || [ -n "${LAND_CI_IGNORED+set}" ]; } &&
+                   [ "${LAND_CI_IGNORED-unset}" != "" ] &&
                    { [ -z "$checks" ] || ! printf '%s\n' "$checks" | grep -qv '^completed/'; }; then
                 # Every changed file (gh pr view lists only the first 100), and
                 # not over 300: GitHub's paths filters look at the first 300.
                 if gh api --paginate "repos/$repo/pulls/$number/files?per_page=100" \
                        --jq '.[].filename' >"$tmp/files" 2>"$err" &&
                        [ -s "$tmp/files" ] && [ "$(wc -l <"$tmp/files")" -le 300 ]; then
-                    if [ -n "${SHIP_CI_IGNORED+set}" ]; then
-                        ! grep -qvE "$SHIP_CI_IGNORED" "$tmp/files"
+                    if [ -n "${LAND_CI_IGNORED+set}" ]; then
+                        ! grep -qvE "$LAND_CI_IGNORED" "$tmp/files"
                     else
                         # GitHub runs the workflows of the PR's merge with
                         # its base (also those added to the base since the
@@ -575,7 +790,7 @@ case "${1:-}" in
         done
         ;;
     rerun)
-        run=${2:?usage: ship rerun RUN}
+        run=${2:?usage: land rerun RUN}
         case $run in
             *[!0-9]*)
                 # Only a URL of a workflow run or job has a run ID; a commit
@@ -609,7 +824,7 @@ case "${1:-}" in
             fi
             errors=0
             [ "${state%% *}" != completed ] || break
-            if [ "$waited" -ge "${SHIP_CI_TIMEOUT:-2400}" ]; then
+            if [ "$waited" -ge "${LAND_CI_TIMEOUT:-2400}" ]; then
                 echo "run $run still not completed after ${waited}s" >&2
                 exit 3
             fi
@@ -619,7 +834,7 @@ case "${1:-}" in
         done
         before=${state#* }
         gh run rerun "$run" --failed --repo "$repo"
-        # Until the new attempt shows, with its own start time (ship wait drops
+        # Until the new attempt shows, with its own start time (land wait drops
         # the check runs that completed before it), the run and its check runs
         # are still the failed ones.  The attempt may have completed already
         # (a job that fails at once): wait reads it.
@@ -650,8 +865,11 @@ case "${1:-}" in
         exit 1
         ;;
     merge)
-        number=${2:?usage: ship merge PR SHA}
-        sha=${3:?usage: ship merge PR SHA}
+        number=${2:?usage: land merge PR SHA}
+        sha=${3:?usage: land merge PR SHA}
+        # The reviewers' side too, at the merge: a review can come after the
+        # last look at it.
+        "$self" reviews "$number" || exit $?
         gh pr merge "$number" --repo "$repo" --merge --match-head-commit "$sha"
         git fetch -q "$remote" "$base"
         gh pr view "$number" --repo "$repo" --json state,mergeCommit \

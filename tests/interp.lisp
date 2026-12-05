@@ -11,14 +11,14 @@
 
 (defvar *result*)
 
-(lem:define-command $test-command-flag () ()
-  (let ((value (lem:continue-flag :test-command-flag)))
-    (alexandria:nconcf *result* (list value))))
-
 (define-condition unprintable-error (error) ()
   (:report (lambda (condition stream)
              (declare (ignore condition stream))
              (error "This condition cannot be printed"))))
+
+(lem:define-command $test-command-flag () ()
+  (let ((value (lem:continue-flag :test-command-flag)))
+    (alexandria:nconcf *result* (list value))))
 
 (lem:define-command $fail-in-a-prompt () ()
   "Signal an error, as a command run in a prompt a timer opened."

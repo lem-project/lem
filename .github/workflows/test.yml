@@ -1,12 +1,24 @@
 name: CI
 
 on:
+  # A PR's commits are tested by pull_request; a push to a PR's branch would
+  # test the same code again.  On push, only main.
   push:
-    branches: ["*"]
+    branches: [main]
+    # The same list as for pull_request below.
+    paths-ignore:
+      - '.claude/**'
+      - '**.md'
+      - 'docs/**'
   pull_request:
     # "**" so pull requests into branches with a slash (stacked PRs such as
     # sdl3/foo) are tested too; "*" does not match "/".
     branches: ["**"]
+    # Changes only to the Claude Code settings or to documents need no test run.
+    paths-ignore:
+      - '.claude/**'
+      - '**.md'
+      - 'docs/**'
   workflow_dispatch:
 
 env:
@@ -83,6 +95,8 @@ jobs:
 
   push_image:
     name: Push Image to GHCR
+    # No image of a commit whose tests failed.
+    needs: test
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
     permissions:

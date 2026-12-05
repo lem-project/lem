@@ -41,4 +41,10 @@ make test
 
 ## CI
 
-Tests run via GitHub Actions on every PR. See `.github/workflows/test.yml`.
+Tests run via GitHub Actions (`.github/workflows/test.yml`; the Nix builds in
+`ci.yml`):
+
+- On a pull request, on Linux. A PR that changes only `.claude/`, `docs/` or
+  `*.md` files runs no tests (`paths-ignore`).
+- On a push to `main`: the tests and the Nix builds on every OS, macOS
+  included (the same `paths-ignore`).

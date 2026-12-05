@@ -4,7 +4,17 @@ on:
   push:
     branches:
       - main
+    # The same list as for pull_request below.
+    paths-ignore:
+      - '.claude/**'
+      - '**.md'
+      - 'docs/**'
   pull_request:
+    # Changes only to the Claude Code settings or to documents need no build.
+    paths-ignore:
+      - '.claude/**'
+      - '**.md'
+      - 'docs/**'
   # Trigger manually to optionally include heavier/unstable targets
   workflow_dispatch:
     inputs:
@@ -23,11 +33,18 @@ jobs:
     steps:
       - name: Generate Matrix JSON
         id: set-matrix
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             // Default configuration (Stable & Lightweight targets)
             let osList = ["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15"];
+
+            // macOS runners are often queued for a long time: pull requests
+            // build on Linux only; macOS is built on a push to main and when
+            // triggered by hand.
+            if (context.eventName === 'pull_request') {
+              osList = osList.filter((os) => !os.startsWith("macos"));
+            }
             let backendList = ["lem-ncurses", "lem-webview"];
 
             // Check if optional targets should be included
@@ -60,10 +77,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@v16
+        uses: DeterminateSystems/nix-installer-action@v23
 
       # magic-nix-cache-action was sunset 2025-02-01 and now rate-limits /
       # 418s, causing intermittent "no substituter" failures. FlakeHub Cache

@@ -1,6 +1,6 @@
 ---
 name: triage
-description: Triage the errors Lem recorded while the user used it (extensions/incident-recorder writes them to <lem-home>/incidents/new/) - group them, drop the ones already fixed or caused by the user's own config, reproduce one in a test, fix it, and hand it to verify and ship. Use when the user runs /triage, asks to look at Lem's incidents or crashes, or when the SessionStart notice reports new incidents and the user wants them handled.
+description: Triage the errors Lem recorded while the user used it (extensions/incident-recorder writes them to <lem-home>/incidents/new/) - group them, drop the ones already fixed or caused by the user's own config, reproduce one in a test, fix it, and hand it to verify and land. Use when the user runs /triage, asks to look at Lem's incidents or crashes, or when the SessionStart notice reports new incidents and the user wants them handled.
 ---
 
 # Triage Lem's incidents
@@ -107,11 +107,11 @@ check that still fails after three rounds goes back to the user.
 If the bug is one verification should have caught, add an item to
 `.claude/skills/verify/checklist.md`.
 
-## 5. Ship it and file the incident
+## 5. Land it and file the incident
 
 Commit (the message names the fingerprint, e.g. `fix: ... (incident
-571e0694)`), then use the `ship` skill, which opens the PR and merges it once
-every gate passed. Ask the user before shipping unless they asked for it.
+571e0694)`), then use the `land` skill, which opens the PR and merges it once
+every gate passed. Ask the user before landing unless they asked for it.
 
 ```sh
 $I resolve <fp> processed "<PR url>"

@@ -100,7 +100,7 @@ User config locations (in order):
   depends on timing or on other tests.
 - Reviews follow `REVIEW.md`.
 - To open a PR and merge it once it passes verify, the review and CI, use the
-  `ship` skill (`.claude/skills/ship/`).
+  `land` skill (`.claude/skills/land/`).
 
 ## Recent Changes
 - 001-multi-language-canvas: Added Common Lisp (SBCL), tree-sitter-cl FFI bindings + lem/core, tree-sitter-cl, lem-call-graph (existing), lem-tree-sitter

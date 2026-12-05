@@ -69,9 +69,11 @@ jobs:
       # The layers before `COPY . .` (apt, npm, Go, tree-sitter) take about
       # three minutes to build: keep them in the GitHub Actions cache.  They
       # install the newest npm packages, gopls and grammars, which a cached
-      # layer would keep forever, so the cache key changes every week and
-      # the first run of a week builds them again.  A pull request reads the
-      # cache of its base branch and writes its own.
+      # layer would keep forever, so the cache key changes every week.  This
+      # workflow runs on push only for main, so every pull request (stacked
+      # ones too) reads main's cache, and writes its own that no other pull
+      # request can read: in a new week, until a push to main fills main's
+      # cache, the first run of each pull request builds the layers again.
       - name: Cache key of the test image
         id: image-cache
         run: echo "scope=lem-tests-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"

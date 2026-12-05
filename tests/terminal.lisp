@@ -270,6 +270,18 @@ kept."
       (ok (equal "あい-abc" (first-scrollback-line-after "printf 'あい-abc\\n'; seq 1 60")))
       (skip "terminal.so is not built")))
 
+(deftest a-space-over-half-a-wide-character-keeps-its-columns-in-the-scrollback
+  ;; A space written over the first half of a wide character leaves the
+  ;; placeholder after it.  The scrollback line keeps the columns the screen
+  ;; showed: two spaces before the b, as render-row-direct renders them.
+  (let ((script "printf 'あb\\r \\n'"))
+    (with-test-terminal (viscus script)
+      (ok (drain-until-eof viscus))
+      (ok (equal "  b" (string-right-trim " " (render-row-text viscus 0)))))
+    (if (library-available-p)
+        (ok (equal "  b" (first-scrollback-line-after (format nil "~A; seq 1 60" script))))
+        (skip "terminal.so is not built"))))
+
 (deftest window-title-is-recorded
   (with-test-terminal (viscus "printf '\\033]0;first\\007'; printf '\\033]2;日本語 title\\007'")
     (ok (drain-until-eof viscus))

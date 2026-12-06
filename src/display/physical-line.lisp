@@ -441,14 +441,21 @@ Assumes inputs are already reduced (no adjacent mergeable objects)."
                    (drawing-objects-equal objects cache-objects))
         :return t))
 
+(defun remove-overlapped-cache-entries (entries y height)
+  "Return ENTRIES without those of the rows that a line drawn at Y, HEIGHT
+rows high, overlaps.  A taller line (larger text, an image) covers the rows
+under it, which no longer show what their entries say: a later line equal
+to one of them would not be drawn.  Pure, to be unit tested without a window."
+  (remove-if (lambda (elt)
+               (destructuring-bind (cache-y cache-height drawing-objects) elt
+                 (declare (ignore drawing-objects))
+                 (and (< cache-y (+ y height))
+                      (< y (+ cache-y cache-height)))))
+             entries))
+
 (defun invalidate-cache (window y height)
   (setf (drawing-cache window)
-        (remove-if (lambda (elt)
-                     (destructuring-bind (cache-y cache-height drawing-objects) elt
-                       (declare (ignore drawing-objects))
-                       (and (<= cache-y y)
-                            (<= (+ y height) (+ cache-y cache-height)))))
-                   (drawing-cache window))))
+        (remove-overlapped-cache-entries (drawing-cache window) y height)))
 
 (defun remove-drawing-cache-entries-from (entries y)
   "Return ENTRIES with drawing-cache rows at or below Y removed.

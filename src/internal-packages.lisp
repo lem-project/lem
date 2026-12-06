@@ -15,6 +15,7 @@
    :folder-object
    :icon-object
    :image-object
+   :image-object-attribute
    :image-object-height
    :image-object-image
    :image-object-width
@@ -869,4 +870,5 @@
    :render-line-on-modeline
    :object-width
    :object-height
+   :point-at-window-position
    :set-frame-color))

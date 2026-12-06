@@ -4,7 +4,9 @@
                     (:view :lem-stele/view)
                     (:cursor-blink :lem-stele/cursor-blink)
                     (:platform :clairn/platform))
-  (:export :stele))
+  (:export :stele
+           :cell-size
+           :load-image))
 (in-package :lem-stele)
 
 ;;; Lem drawn by Clairn through Stele (Clairn's GUI framework): the window
@@ -43,6 +45,9 @@ background: they follow the color theme.")
   "How the pages of Lem's HTML buffers name a local file (in src=\"/local/...\"),
 for the server frontend, which serves them; here they are file: URLs.")
 
+(defparameter *image-octets-limit* (* 32 1024 1024)
+  "The largest image load-image reads, in octets.")
+
 (defclass stele (lem:implementation)
   ((screen :initform nil :accessor stele-screen)
    (views :initform '() :accessor stele-views
@@ -64,6 +69,63 @@ for the server frontend, which serves them; here they are file: URLs.")
 
 (defun current-screen ()
   (stele-screen (lem:implementation)))
+
+(defun cell-size ()
+  "The px of a cell of the display: its width and its height (two values)."
+  (screen:cell-size (current-screen)))
+
+;;; Images
+
+(defun read-octets-limited (stream)
+  "The octets of the binary STREAM, or NIL and why when it has more than
+*IMAGE-OCTETS-LIMIT*."
+  (let ((octets (make-array 0 :element-type '(unsigned-byte 8) :adjustable t :fill-pointer 0))
+        (chunk (make-array 65536 :element-type '(unsigned-byte 8))))
+    (loop :for end := (read-sequence chunk stream)
+          :while (plusp end)
+          :do (when (> (+ (length octets) end) *image-octets-limit*)
+                (return-from read-octets-limited
+                  (values nil (format nil "larger than ~D MB"
+                                      (floor *image-octets-limit* (* 1024 1024))))))
+              (loop :for i :below end
+                    :do (vector-push-extend (aref chunk i) octets)))
+    (coerce octets '(simple-array (unsigned-byte 8) (*)))))
+
+(defun read-image-octets (source)
+  "The octets of the image SOURCE, an http(s) URL or a file, or NIL and why
+when it is larger than *IMAGE-OCTETS-LIMIT*."
+  (let ((stream (if (alexandria:starts-with-subseq "http" (string-downcase source))
+                    (dex:get source :want-stream t :force-binary t)
+                    (open source :element-type '(unsigned-byte 8)))))
+    (unwind-protect (read-octets-limited stream)
+      (close stream))))
+
+(defun load-image (source continuation)
+  "Load the image of SOURCE (an http(s) URL or a file) and call CONTINUATION
+on the editor thread with the image (a view:image), or with NIL and why it
+could not be loaded.  The octets are read in a thread of their own, and
+decoded on the window's thread, whose fonts and images Clairn's are."
+  (let ((screen (current-screen)))
+    (flet ((answer (image &optional message)
+             (lem:send-event (lambda () (funcall continuation image message)))))
+      (bt2:make-thread
+       (lambda ()
+         (handler-case
+             (multiple-value-bind (octets why) (read-image-octets source)
+               (if octets
+                   (screen:post-to-screen
+                    screen
+                    (lambda ()
+                      (let ((native (ignore-errors (platform:decode-image octets))))
+                        (if native
+                            (answer (view:make-image native
+                                                     (platform:image-width native)
+                                                     (platform:image-height native)))
+                            (answer nil "cannot be decoded")))))
+                   (answer nil why)))
+           (error (condition)
+             (answer nil (princ-to-string condition)))))
+       :name "lem-stele image"))))
 
 ;;; The window
 
@@ -217,8 +279,7 @@ when it first knows its size, which the editor asks for at once."
 ;;; Drawing
 
 (defmethod lem-if:render-line ((implementation stele) view x y objects height)
-  (declare (ignore height))
-  (view:render-line view x y objects))
+  (view:render-line view x y objects height))
 
 (defmethod lem-if:render-line-on-modeline ((implementation stele) view left-objects right-objects
                                            default-attribute height)
@@ -232,8 +293,7 @@ when it first knows its size, which the editor asks for at once."
   (view:object-width drawing-object))
 
 (defmethod lem-if:object-height ((implementation stele) drawing-object)
-  (declare (ignore drawing-object))
-  1)
+  (view:object-height drawing-object))
 
 (defmethod lem-if:get-char-width ((implementation stele))
   1)
@@ -270,6 +330,7 @@ when it first knows its size, which the editor asks for at once."
                         :border (view:view-border view)
                         :border-shape (view:view-border-shape view)
                         :lines (copy-seq (view:view-lines view))
+                        :heights (copy-seq (view:view-heights view))
                         :modeline (view:view-modeline view)))
 
 (defun cursor-position ()

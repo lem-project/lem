@@ -569,7 +569,8 @@ many were folded."
 
 (define-command find-definitions (&optional (point (current-point))) ()
   (alexandria:when-let (fn (variable-value 'find-definitions-function :buffer point))
-    (funcall fn point)))
+    (funcall fn point)
+    (lem:recenter)))
 
 (defun xref-references-length=1 (xref-references-list)
   (and (alexandria:length= 1 xref-references-list)

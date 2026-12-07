@@ -961,9 +961,9 @@ cannot flood the editor's event queue."
       (mark-all-rows-dirty terminal))))
 
 (defun cb-sb-pushline (cols cells id)
-  "Store scrollback line in the ring buffer.  Uses zero-allocation C extraction
-into the terminal's per-terminal buffer; trailing spaces are stripped C-side
-so only the final Lisp string is allocated here."
+  "Store scrollback line in the ring buffer.  Extracts into a reusable
+per-terminal C buffer, growing it when necessary.  Trailing spaces are stripped
+C-side before allocating the final Lisp string."
   (let ((terminal (find-terminal-by-id id)))
     (when terminal
       (let* ((ring (terminal-scrollback-ring terminal))

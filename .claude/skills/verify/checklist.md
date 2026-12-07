@@ -171,7 +171,10 @@ anything. Keep the list short enough to read before each commit.
 - **Check:** print text with wide characters (e.g. `日本語の行 あいうえお`, and
   `printf 'あb\r \n'` for a space over half a wide character), scroll it into
   the history, and confirm the history shows each line as the screen showed it,
-  columns included.
+  columns included. Also use a wide terminal to scroll a row containing more
+  than 4096 UTF-8 bytes into history (long ASCII, CJK and emoji lines), and
+  confirm its final characters are retained. Resize wider and repeat, so the
+  extraction buffer must grow after the terminal was created.
 - **Origin:** #2522 (wide-character lines were garbled once scrolled into the
   history; the ASCII-only check in "Scrolling a terminal buffer" could not
-  catch it).
+  catch it); #2524 (fixed-size extraction truncated long lines).

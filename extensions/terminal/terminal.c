@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <limits.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/types.h>
@@ -372,10 +373,11 @@ struct terminal {
   int (*cb_sb_clear)(int id);
 
   /* Per-terminal scrollback line extraction buffer.
-     Max line: 1024 cols * 4 bytes UTF-8 + NUL = 4097 bytes.
+     Grows with the row width and is reused for subsequent lines.
      Per-terminal (not file-scope static) so concurrent terminals
      don't race when their I/O threads invoke vterm callbacks. */
-  char sb_line_buf[4097];
+  char *sb_line_buf;
+  size_t sb_line_capacity;
   int  sb_line_len;
 
   /* Window title (OSC 0/2), assembled from vterm's string fragments. */
@@ -580,7 +582,6 @@ struct terminal *terminal_new(int id,
   terminal->cb_sb_pushline = cb_sb_pushline;
   terminal->cb_sb_popline = cb_sb_popline;
   terminal->cb_sb_clear = cb_sb_clear;
-  terminal->sb_line_buf[0] = '\0';
   terminal->sb_line_len = 0;
   terminal->title[0] = '\0';
   terminal->title_len = 0;
@@ -745,6 +746,7 @@ void terminal_delete(struct terminal *terminal)
   if (terminal->wake_pipe[1] >= 0)
     close(terminal->wake_pipe[1]);
   vterm_free(terminal->vterm);
+  free(terminal->sb_line_buf);
   free(terminal);
 }
 
@@ -943,10 +945,28 @@ const char *terminal_sb_line_extract(struct terminal *terminal,
                                      const VTermScreenCell *cells,
                                      int *out_len)
 {
+  /* Each column contributes at most one code point, encoded in at most four
+     bytes. Keep the length representable by the FFI's int, including the
+     terminating NUL. Allocation failure must still return a valid string:
+     this runs inside a libvterm callback on the I/O thread. */
+  terminal->sb_line_len = 0;
+  if (out_len) *out_len = 0;
+  if (cols <= 0) return "";
+  if (cols > (INT_MAX - 1) / 4) {
+    errno = EOVERFLOW;
+    return "";
+  }
+  size_t needed = (size_t)cols * 4 + 1;
+  if (needed > terminal->sb_line_capacity) {
+    char *buf = realloc(terminal->sb_line_buf, needed);
+    if (buf == NULL) return "";
+    terminal->sb_line_buf = buf;
+    terminal->sb_line_capacity = needed;
+  }
   char *buf = terminal->sb_line_buf;
   int pos = 0;
   int last_nonspace = 0;
-  int max = (int)sizeof(terminal->sb_line_buf) - 1;
+  int max = (int)terminal->sb_line_capacity - 1;
   for (int col = 0; col < cols; col++) {
     if (cells[col].width == 0) continue;
     uint32_t ch = cells[col].chars[0];
@@ -989,9 +1009,9 @@ int terminal_sb_line_to_string(struct terminal *terminal,
                                char *out, int out_size)
 {
   int len;
-  terminal_sb_line_extract(terminal, cols, cells, &len);
+  const char *line = terminal_sb_line_extract(terminal, cols, cells, &len);
   int copy = len < out_size ? len : out_size - 1;
-  memcpy(out, terminal->sb_line_buf, copy);
+  memcpy(out, line, copy);
   out[copy] = '\0';
   return copy;
 }

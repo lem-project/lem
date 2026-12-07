@@ -187,7 +187,7 @@ up."
       ;; wattr_set applies pair + attrs in one call (see print-string)
       ;; and the closing call resets both.
       (lem-ncurses/attribute:%wattr-set win attrs pair (cffi:null-pointer))
-      (flet ((border-char-at (y x char)
+      (labels ((border-char-at (y x char)
                (charms/ll:mvwaddstr win y x char))
              (border-row (y)
                (loop :for x :from 1 :below w

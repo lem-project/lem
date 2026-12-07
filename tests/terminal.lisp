@@ -224,17 +224,17 @@ NIL on timeout."
     (ok (= 1 (cell-slot viscus 0 2 'ffi::default-fg)))
     (ok (= 0 (cell-slot viscus 0 2 'ffi::default-bg)))))
 
-(defun call-with-scrollback-after (script function)
+(defun call-with-scrollback-after (script function &key (cols 80))
   "Run SCRIPT in a registered terminal (so the scrollback callbacks reach it)
 and call FUNCTION with the terminal once the script is done."
   (let* ((id 424242)
-         (viscus (ffi:terminal-new "" id 24 80
+         (viscus (ffi:terminal-new "" id 24 cols
                                    (lem-terminal/terminal:callback-pointers)
                                    :program "/bin/sh"
                                    :argv (list "/bin/sh" "-c" script)))
          (terminal (make-instance 'lem-terminal/terminal::terminal
                                   :id id :viscus viscus
-                                  :rows 24 :cols 80 :buffer nil)))
+                                  :rows 24 :cols cols :buffer nil)))
     (setf (lem-terminal/terminal::terminal-scrollback-ring terminal)
           (make-array 100 :initial-element nil))
     (lem-terminal/terminal::add-terminal terminal)
@@ -249,12 +249,29 @@ and call FUNCTION with the terminal once the script is done."
 kept."
   (call-with-scrollback-after script #'lem-terminal/terminal:scrollback-count))
 
-(defun first-scrollback-line-after (script)
+(defun first-scrollback-line-after (script &key (cols 80))
   "Run SCRIPT in a registered terminal and return the oldest scrollback line."
   (call-with-scrollback-after
    script
    (lambda (terminal)
-     (aref (lem-terminal/terminal::terminal-scrollback-ring terminal) 0))))
+     (aref (lem-terminal/terminal::terminal-scrollback-ring terminal) 0))
+   :cols cols))
+
+(deftest long-lines-keep-their-text-in-the-scrollback
+  (if (library-available-p)
+      (dolist (case (list (cons #\a 5000)
+                         (cons #\あ 2000)
+                         (cons (code-char #x1f600) 1500)))
+        (let* ((text (concatenate 'string
+                                  (make-string (cdr case) :initial-element (car case))
+                                  "-end"))
+               (script (format nil "printf '~A   \\n'; seq 1 60" text)))
+          ;; Leave room for wide characters and the suffix without wrapping.
+          (ok (equal text (first-scrollback-line-after
+                           script :cols (+ 16 (* 2 (cdr case)))))
+              (format nil "A long line of ~A survives scrollback and trims padding"
+                      (car case)))))
+      (skip "terminal.so is not built")))
 
 (deftest clear-discards-scrollback
   (if (library-available-p)

@@ -26,18 +26,6 @@
 ;;   =1: use mouse
 (defvar *mouse-mode* #+win32 1 #-win32 0)
 
-;; for mouse
-(defun get-mouse-mode ()
-  *mouse-mode*)
-(defun enable-mouse ()
-  (setf *mouse-mode* 1)
-  (charms/ll:mousemask (logior charms/ll:all_mouse_events
-                               charms/ll:report_mouse_position)))
-(defun disable-mouse ()
-  (setf *mouse-mode* 0)
-  (charms/ll:mousemask 0))
-
-
 ;; Palette state for OSC-4 exact-color redefinition: the color table plus
 ;; the next free grid slot (16+) to hand out. The initial next-redefine-slot
 ;; of 256 intentionally disables allocation: it is only ever valid before
@@ -61,7 +49,11 @@
   ;; the color of every cell that resolved to it.
   (used-slots nil))
 
-(defvar *palette*)
+;; NIL before the first term-init (early attribute resolution can reach
+;; the guards below): an unbound variable would signal UNBOUND-VARIABLE
+;; instead of reading as false on a terminal without colors, where
+;; term-init returns before init-colors builds the palette.
+(defvar *palette* nil)
 
 ;; --- direct color (truecolor) support ---
 ;; When the terminfo entry has the boolean "RGB" capability (xterm-direct,
@@ -93,18 +85,38 @@
 (defvar *color-index-cache* (make-hash-table :test 'equal))
 (defvar *pair-counter* 0)
 (defvar *color-pair-table* (make-hash-table :test 'equal))
+;; Cleared-region fill pair (direct-color mode) and its generation
+;; counter: see %recompute-window-background, which maintains them, and
+;; window-background, which hands them to views. The pair is also what
+;; plain text with no attribute resolves to (attribute.lisp), so the
+;; declarations live with the other color state.
+(defvar *window-background-generation* 0)
+(defvar *window-background-pair* 0)
+;; The tty the terminal is driven through: set under -tty (term-set-tty),
+;; NIL when initscr owns stdin/stdout. Also the fd the OSC 4 probe writes
+;; the query to and reads the reply from.
+(defvar *tty-name* nil)
+(defvar *term-io* nil)
 
 (defparameter *enable-palette-redefinition* t
-  "Allow OSC-4 exact-color redefinition of palette slots 16+. Set to nil
-on terminals that advertise \"ccc\" but silently ignore OSC 4: there the
-exact-slot path records a match that the terminal still renders as the
-256-color grid color, which can be much further off than the Lab nearest
-match; nil disables redefinition and quantization is used instead.")
+  "Allow OSC-4 exact-color redefinition of palette slots 16+. term-init
+additionally probes whether the terminal actually answers OSC 4 (see
+*osc4-supported*), so terminals that advertise \"ccc\" but silently
+ignore OSC 4 are excluded automatically; nil forces the quantization
+fallback on every terminal.")
 
 ;; Cached can-change-color result. A constant property of the terminal;
 ;; queried once at init instead of on every color allocation (each cache
 ;; miss in %allocate-exact-color already pays two FFI calls).
 (defvar *can-change-color* nil)
+;; Whether the terminal answers OSC 4 queries, probed once per term-init
+;; (see %osc4-query-supported-p). Terminals that advertise "ccc" but
+;; ignore OSC 4 are common: there the allocator would record slot values
+;; the terminal still renders as the untouched 256-color grid, which can
+;; be much further off than the Lab nearest match, so
+;; %allocate-exact-color-preconditions-p requires this. win32 keeps the
+;; PDCurses init_color path, which needs no OSC 4.
+(defvar *osc4-supported* nil)
 
 (defun term-set-color (index r g b &optional (call-init-color t))
   "Record RGB for palette slot INDEX (emitting init_color unless
@@ -135,7 +147,7 @@ whose entries are only valid for the palette built here."
   (if (> n 256) (setf n 256))
   ;; A constant property of the terminal; queried once instead of on
   ;; every color allocation.
-  (setf *can-change-color* (charms/ll:can-change-color))
+  (setf *can-change-color* (not (zerop (charms/ll:can-change-color))))
   ;; Cached color slots refer to the palette built here; a previous
   ;; term-init's entries (or a direct<->non-direct switch) would be stale.
   (clrhash *color-index-cache*)
@@ -682,11 +694,119 @@ buffer them into the screen state."
 (cffi:defcfun ("fputs" %fputs) :int (s :string) (fp :pointer))
 (cffi:defcfun ("fflush" %fflush) :int (fp :pointer))
 
+;; OSC 4 support probe. Terminals that advertise "ccc" (the condition
+;; can-change-color reflects) but silently ignore OSC 4 are common —
+;; TERM pass-throughs and several xterm-256color look-alikes among them.
+;; There the allocator would record slot values the terminal still
+;; renders as the untouched 256-color grid, worse than the quantization
+;; fallback, so term-init asks the terminal once before enabling
+;; redefinition: a query for slot 16 (the first slot lem redefines;
+;; querying changes nothing) and a bounded wait for the reply.
+(defconstant +pollin+ #x0001)
+
+(cffi:defcstruct %pollfd
+  (fd :int)
+  (events :short)
+  (revents :short))
+
+(cffi:defcfun ("poll" %poll) :int
+  "poll(2): -1 on error, 0 on timeout, else the number of ready fds."
+  (fds :pointer)
+  (nfds :unsigned-long)
+  (timeout :int))
+
+(cffi:defcfun ("read" %read-fd) :long
+  (fd :int)
+  (buf :pointer)
+  (count :unsigned-long))
+
+(cffi:defcfun ("write" %write-fd) :long
+  (fd :int)
+  (buf :string)
+  (count :unsigned-long))
+
+(defun %tty-fd ()
+  "The file descriptor the terminal is read from: the *term-io* handle
+under -tty, stdin otherwise (initscr's input)."
+  (if *term-io* (fileno *term-io*) 0))
+
+(defun %osc4-query-supported-p (&key (timeout-ms 500))
+  "Send an OSC 4 query for palette slot 16 and wait up to TIMEOUT-MS
+milliseconds for the reply. T when the terminal answered: a terminal
+implementing OSC 4 query also honors OSC 4 set, so palette redefinition
+renders exactly. NIL when it stays silent — there quantization is the
+better approximation. The reply is consumed here and must not reach
+lem's key reader: at probe time (inside term-init) ncurses has not run
+wgetch yet, so nothing is buffered. Keys typed ahead inside the wait
+window are consumed with the reply. The timeout trades startup latency
+against SSH round trips: a very slow reply past TIMEOUT-MS reaches the
+key reader as garbage bytes, so the bound must stay well above a typical
+round trip."
+  #+win32 nil ; PDCurses: no OSC 4 on the Windows console
+  #-win32
+  (let ((fd (%tty-fd))
+        (query (format nil "~C]4;16;?~C\\" #\Esc #\Esc))
+        ;; "\e]4;16;" — the reply header, echoing the queried slot.
+        (header #(27 93 52 59 49 54 59))
+        ;; "\e\\" — the string terminator (terminals reply with ST or BEL).
+        (st #(27 92))
+        (bytes (make-array 0 :element-type '(unsigned-byte 8)
+                             :adjustable t :fill-pointer 0)))
+    (labels ((index-of (pattern start)
+               (loop :for i :from start
+                     :upto (- (fill-pointer bytes) (length pattern))
+                     :when (loop :for j :below (length pattern)
+                                 :always (= (aref bytes (+ i j))
+                                            (aref pattern j)))
+                       :return i))
+             (reply-seen-p ()
+               ;; Header present, then a terminator after it.
+               (let ((h (index-of header 0)))
+                 (and h
+                      (or (position 7 bytes
+                                    :start (+ h (length header)))
+                          (index-of st (+ h (length header))))))))
+      (cffi:with-foreign-objects ((fds '(:struct %pollfd) 1)
+                                  (buf :char 256))
+        (setf (cffi:foreign-slot-value fds '(:struct %pollfd) 'fd) fd
+              (cffi:foreign-slot-value fds '(:struct %pollfd) 'events) +pollin+)
+        (when (minusp (%write-fd fd query (length query)))
+          (return-from %osc4-query-supported-p nil))
+        (let ((deadline (+ (get-internal-real-time)
+                           (round (* timeout-ms
+                                     internal-time-units-per-second)
+                                    1000))))
+          (loop
+            (when (reply-seen-p)
+              (return t))
+            (let* ((now (get-internal-real-time))
+                   (remaining (max 0 (round (* 1000 (- deadline now))
+                                             internal-time-units-per-second))))
+              (let ((r (%poll fds 1 remaining)))
+                (cond ((zerop remaining) (return nil))
+                      ((plusp r)
+                       (let ((n (%read-fd fd buf 256)))
+                         (cond ((<= n 0) (return nil)) ; EOF or read error
+                               (t (loop :for i :below n
+                                        :do (vector-push-extend
+                                             (cffi:mem-aref buf :char i)
+                                             bytes))
+                                  ;; A reply this large without a
+                                  ;; terminator is not an OSC 4 reply;
+                                  ;; stop before the buffer grows wild.
+                                  (when (> (fill-pointer bytes) 1024)
+                                    (return nil))))))
+                      ((minusp r) (return nil))
+                      (t (return nil)))))))))))
+
 ;; Guards of %allocate-exact-color: palettes that can never allocate
-;; (8/16-color terminals, redefinition disabled) must not even scan.
+;; (8/16-color terminals, redefinition disabled, terminals that ignore
+;; OSC 4 — see *osc4-supported*) must not even scan.
 (defun %allocate-exact-color-preconditions-p (palette)
   (and *enable-palette-redefinition*
        *can-change-color*
+       #+win32 t
+       #-win32 *osc4-supported*
        (>= (length (palette-colors palette)) 256)))
 
 ;; When the allocator runs dry (after many theme loads, ~20 slots per
@@ -884,8 +1004,6 @@ with distinct (name, RGB) pairs actually seen."
 ;; mode needs none of this — pair 0 already IS the theme pair there.
 ;; Views pick changes up through the generation counter because the
 ;; frontend keeps no registry of live windows.
-(defvar *window-background-generation* 0)
-(defvar *window-background-pair* 0)
 
 ;; Background fills: wclrtoeol/wclrtobot paint cleared cells with the
 ;; WINDOW's background (wbkgdset's value), whose chtype color field is
@@ -938,15 +1056,17 @@ cell only shows its color."
 (defun %recompute-window-background ()
   (setf *window-background-pair*
         (cond ((and *direct-color* *direct-background*)
-               ;; A bg-only pair (-1 = terminal default fg): the fill
-               ;; cell is a blank, so its foreground is never visible,
-               ;; and keying on the background alone means fg-only
-               ;; theme changes reuse the pair instead of burning a
-               ;; new one per foreground variation. init-pair caches
-               ;; it under (-1 . bg) — a key text pairs can only
-               ;; produce when the theme names no foreground, in which
-               ;; case fill and text share the allocation.
-               (init-pair (cons -1 (get-color-rgb *direct-background*))))
+               ;; The theme's own (fg . bg) pair, allocated through
+               ;; get-color-pair's table — not a bare init-pair, which
+               ;; would bypass the cache and burn a fresh pair on every
+               ;; theme update. This is the same pair plain text with no
+               ;; attribute renders in (attribute.lisp's nil-attribute
+               ;; path returns this pair): pair 0 is the terminal
+               ;; default in direct-color mode, so ordinary text would
+               ;; otherwise keep the terminal's foreground and clash
+               ;; with the theme background fill. The fill cell is a
+               ;; blank, so carrying the theme foreground costs nothing.
+               (get-color-pair nil nil))
               (t
                ;; 0 = the terminal default: keeps untouched regions
                ;; transparent on direct-color terminals with background
@@ -999,11 +1119,18 @@ when a cell names no explicit foreground."
            ;; which get-color-pair feeds back into get-color-rgb.
            (setf *direct-foreground* (lem:parse-color name))
            (%recompute-window-background)
+           ;; Theme defaults changed: anonymous attribute instances
+           ;; (overlays, make-attribute results kept in defvars) cache
+           ;; (attrs . pair) values computed under the previous defaults,
+           ;; and clear-all-attribute-cache (load-theme) only reaches
+           ;; named attributes. Bump the generation so they recompute.
+           (lem:invalidate-all-attribute-caches)
            t)
           (found
            (let ((bg (nth-value 1 (get-default-colors))))
              (charms/ll:assume-default-colors fg bg)
              (%recompute-window-background)
+             (lem:invalidate-all-attribute-caches)
              t))
           (t
            (error "Undefined color: ~A" name)))))
@@ -1022,11 +1149,15 @@ instead; the terminal-side palette is restored on exit via
     (cond ((and found *direct-color*)
            (setf *direct-background* (lem:parse-color name))
            (%recompute-window-background)
+           ;; See update-foreground-color: anonymous attribute caches
+           ;; hold values computed under the previous defaults.
+           (lem:invalidate-all-attribute-caches)
            t)
           (found
            (let ((fg (nth-value 0 (get-default-colors))))
              (charms/ll:assume-default-colors fg bg)
              (%recompute-window-background)
+             (lem:invalidate-all-attribute-caches)
              t))
           (t
            (error "Undefined color: ~A" name)))))
@@ -1063,9 +1194,6 @@ resolution), it returns black: the terminal default background."
   (cmd :int)
   &rest)
 
-(defvar *tty-name* nil)
-(defvar *term-io* nil)
-
 (defun resize-term ()
   (when *term-io*
     (cffi:with-foreign-object (ws '(:struct winsize))
@@ -1093,9 +1221,21 @@ resolution), it returns black: the terminal default background."
   #+win32(charms/ll:use-default-colors)
   ;; Direct-color mode: terminfo "RGB" boolean present (tigetflag returns
   ;; 1 for present, 0 for cancelled, -1 for absent). tigetflag is an
-  ;; ncurses/terminfo API, absent in PDCurses (win32).
+  ;; ncurses/terminfo API, absent in PDCurses (win32). RGB alone is not
+  ;; enough: ncurses packs direct colors to fit COLORS and rejects any
+  ;; color at or above it, so packed 24-bit values only work when
+  ;; COLORS >= 2^24 — an entry with RGB but colors#256 (e.g. kitty's
+  ;; xterm-kitty) would fail every pair allocation and render the whole
+  ;; theme in the terminal's default colors. init_extended_pair only
+  ;; exists in ncurses >= 6.1: an older libncurses under a newer terminfo
+  ;; would die on an undefined alien function at the first pair
+  ;; allocation, so its presence is checked before enabling the mode.
   #+win32(setf *direct-color* nil)
-  #-win32(setf *direct-color* (= 1 (%tigetflag "RGB")))
+  #-win32(setf *direct-color*
+               (and (= 1 (%tigetflag "RGB"))
+                    (>= charms/ll:*colors* #x1000000)
+                    (not (null (cffi:foreign-symbol-pointer
+                                "init_extended_pair")))))
   ;; A direct<->non-direct switch invalidates every color pair number:
   ;; pairs allocated in the other mode hold packed RGB or palette slots
   ;; that mean something else here, and long-lived attribute instances
@@ -1117,6 +1257,14 @@ resolution), it returns black: the terminal default background."
     (lem:invalidate-all-attribute-caches))
   (setf *last-direct-color* *direct-color*)
   (init-colors charms/ll:*colors*)
+  ;; Probe OSC 4 before any color allocation: the theme load that
+  ;; follows term-init hands slots out through the allocator, which must
+  ;; already know whether redefinition actually renders.
+  (setf *osc4-supported*
+        (and *enable-palette-redefinition*
+             (not *direct-color*)
+             (>= charms/ll:*colors* 256)
+             (%osc4-query-supported-p)))
   (set-default-color nil nil)
   (charms/ll:noecho)
   (charms/ll:cbreak)
@@ -1134,6 +1282,17 @@ resolution), it returns black: the terminal default background."
 
 (defun term-set-tty (tty-name)
   (setf *tty-name* tty-name))
+
+;; for mouse
+(defun get-mouse-mode ()
+  *mouse-mode*)
+(defun enable-mouse ()
+  (setf *mouse-mode* 1)
+  (charms/ll:mousemask (logior charms/ll:all_mouse_events
+                               charms/ll:report_mouse_position)))
+(defun disable-mouse ()
+  (setf *mouse-mode* 0)
+  (charms/ll:mousemask 0))
 
 (defun write-escape-sequence (sequence)
   "Write SEQUENCE to the terminal as is, the way UPDATE-CURSOR-SHAPE does."

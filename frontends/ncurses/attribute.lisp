@@ -77,7 +77,14 @@ Apply the results with %wattr-set, never wattron (pair numbers above
     (when (and lem-if:*background-color-of-drawing-window* (null attribute))
       (setf attribute (make-attribute :background lem-if:*background-color-of-drawing-window*)))
     (if (null attribute)
-        (values 0 0)
+        ;; Pair 0 would be the terminal default in direct-color mode
+        ;; (the default pair stays -1/-1 there), so plain text would
+        ;; ignore the theme foreground entirely. The window background
+        ;; pair is the theme's own (fg . bg) pair in direct-color mode
+        ;; and pair 0 in non-direct mode — exactly the colors plain text
+        ;; must get (see %recompute-window-background, which maintains
+        ;; it), and reading it is a defvar access, not an FFI call.
+        (values 0 (nth-value 1 (lem-ncurses/term:window-background)))
         (let ((cached (get-attribute-cache
                        attribute
                        :background lem-if:*background-color-of-drawing-window*)))

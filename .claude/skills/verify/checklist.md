@@ -164,3 +164,14 @@ anything. Keep the list short enough to read before each commit.
   send the ncurses Lem a wheel; bind a key in `*terminal-mode-keymap*` (and
   `*bypass-commands*`) in `init.lisp` that calls `lem:receive-mouse-wheel`.
 - **Origin:** the wheel could not scroll Claude Code's output in `M-x terminal`.
+
+### Scrolling wide characters into the terminal history
+- **Trigger:** changes to `extensions/terminal/terminal.c` or to how scrollback
+  lines are made.
+- **Check:** print text with wide characters (e.g. `日本語の行 あいうえお`, and
+  `printf 'あb\r \n'` for a space over half a wide character), scroll it into
+  the history, and confirm the history shows each line as the screen showed it,
+  columns included.
+- **Origin:** #2522 (wide-character lines were garbled once scrolled into the
+  history; the ASCII-only check in "Scrolling a terminal buffer" could not
+  catch it).

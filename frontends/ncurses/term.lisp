@@ -788,9 +788,9 @@ round trip."
                        (let ((n (%read-fd fd buf 256)))
                          (cond ((<= n 0) (return nil)) ; EOF or read error
                                (t (loop :for i :below n
-                                        :do (vector-push-extend
-                                             (cffi:mem-aref buf :char i)
-                                             bytes))
+                                     :do (vector-push-extend
+                                          (cffi:mem-aref buf :unsigned-char i)
+                                          bytes))
                                   ;; A reply this large without a
                                   ;; terminator is not an OSC 4 reply;
                                   ;; stop before the buffer grows wild.

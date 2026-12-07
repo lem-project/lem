@@ -570,7 +570,7 @@ many were folded."
 (define-command find-definitions (&optional (point (current-point))) ()
   (alexandria:when-let (fn (variable-value 'find-definitions-function :buffer point))
     (funcall fn point)
-    (lem:recenter)))
+    (lem:recenter nil)))
 
 (defun xref-references-length=1 (xref-references-list)
   (and (alexandria:length= 1 xref-references-list)
@@ -607,7 +607,8 @@ many were folded."
 
 (define-command find-references () ()
   (alexandria:when-let (fn (variable-value 'find-references-function :buffer))
-    (funcall fn (current-point))))
+    (funcall fn (current-point))
+    (lem:recenter nil)))
 
 (defvar *xref-stack-table* (make-hash-table :test 'equal))
 (defvar *xref-history-table* (make-hash-table :test 'equal))

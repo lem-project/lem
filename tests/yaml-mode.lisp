@@ -118,3 +118,42 @@ next: value
     (testing "single-quoted scalars and comments"
       (ok (eq 'syntax-string-attribute (attribute-at buffer 4 "it''s")))
       (ok (eq 'syntax-comment-attribute (attribute-at buffer 4 "# comment"))))))
+
+(deftest plain-keys-with-internal-and-trailing-whitespace
+  (let ((buffer (make-scanned-buffer
+                 "two words    : value
+foo:bar: value
+- nested key   : >-
+    body: text
+tail: true
+space :part: value
+")))
+    (unwind-protect
+         (progn
+           (ok (eq 'syntax-function-name-attribute (attribute-at buffer 1 "words")))
+           (ok (null (attribute-at buffer 1 "    :")))
+           (ok (null (attribute-at buffer 1 "value")))
+           (ok (eq 'syntax-function-name-attribute (attribute-at buffer 2 "foo:bar")))
+           (ok (eq 'syntax-function-name-attribute (attribute-at buffer 3 "nested key")))
+           (ok (eq 'syntax-string-attribute (attribute-at buffer 4 "body")))
+           (ok (eq 'syntax-function-name-attribute (attribute-at buffer 5 "tail")))
+           (ok (eq 'syntax-function-name-attribute (attribute-at buffer 6 "space :part")))
+           (ok (eq 'syntax-function-name-attribute (attribute-at buffer 6 ":part"))))
+      (delete-buffer buffer))))
+
+#+sbcl
+(deftest a-long-whitespace-run-without-a-separator-finishes
+  ;; The old key and block-scalar rules take quadratic time on this line.
+  ;; Use a generous hang guard, not a close timing comparison: the fixed
+  ;; scanner takes well below a second even for 100,000 spaces.
+  (ok (handler-case
+          (sb-ext:with-timeout 5
+            (let ((buffer (make-scanned-buffer
+                           (concatenate 'string "a"
+                                        (make-string 100000 :initial-element #\Space)
+                                        "x"))))
+              (unwind-protect
+                   (null (attribute-at buffer 1 "x"))
+                (delete-buffer buffer))))
+        (sb-ext:timeout () nil))
+      "a long plain scalar is scanned without a quadratic pause"))

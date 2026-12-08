@@ -97,6 +97,14 @@ anything. Keep the list short enough to read before each commit.
 
 ## Display
 
+### YAML highlighting without tree-sitter
+- **Trigger:** changes to the YAML tmlanguage, especially mapping-key rules.
+- **Check:** disable tree-sitter for the buffer and scan a line containing a
+  long whitespace run with no following separator. Compare scan times as the
+  run grows, and check keys with internal spaces, padding before `:', and
+  block scalars still receive the right attributes.
+- **Origin:** #2558 (mapping-key regex backtracked quadratically).
+
 ### Window sizes
 - **Trigger:** changes to window layout, `adjust-all-window-size`,
   `balance-windows`, side windows, or code run on a display resize.

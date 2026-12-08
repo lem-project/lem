@@ -10,7 +10,7 @@
     ("xclip" "-in" "-selection" "clipboard")))
 
 (defparameter *unix-paste-commands*
-  '(("wl-paste")
+  '(("wl-paste" "--no-newline")
     ("xsel" "--output" "--clipboard")
     ("xclip" "-out" "-selection" "clipboard")))
 
@@ -79,9 +79,7 @@
 (defmethod paste-aux ((os wsl))
   (let ((text (execute-paste '("powershell.exe" "Get-Clipboard"))))
     (setf text (ppcre:regex-replace-all "\\r" text ""))
-    (when (and (plusp (length text))
-               (char= #\newline (char text (1- (length text)))))
-      (setf text (subseq text 0 (1- (length text)))))
+    
     text))
 
 ;;;

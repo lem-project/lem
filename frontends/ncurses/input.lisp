@@ -87,6 +87,25 @@ bracketed paste, other buffers insert it as one yank."
       (paste-event (read-pasted-text))
       (get-key-from-name "escape")))
 
+(defun read-sgr-mouse-event (read-code unread-code)
+  "Read an SGR mouse event with the optional mouse parser, or discard it.
+READ-CODE must have a timeout. Without the parser, keep an unexpected key
+queued through UNREAD-CODE rather than losing it with an incomplete report."
+  (let* ((package (find-package :lem-mouse-sgr1006))
+         (symbol (and package (find-symbol "PARSE-MOUSE-EVENT" package))))
+    (if (and symbol (fboundp symbol))
+        (funcall symbol read-code)
+        (loop :for code := (funcall read-code)
+              :do (cond ((or (= code -1)
+                             (= code #.(char-code #\M))
+                             (= code #.(char-code #\m)))
+                         (return nil))
+                        ((or (<= #.(char-code #\0) code #.(char-code #\9))
+                             (= code #.(char-code #\;))))
+                        (t
+                         (funcall unread-code code)
+                         (return nil)))))))
+
 (defun get-key (code)
   (let ((nbytes (utf8-bytes code)))
     (if (= nbytes 1)
@@ -179,10 +198,8 @@ bracketed paste, other buffers insert it as one yank."
                           (with-getch-input-timeout (100)
                             (case (getch)
                               (#.(char-code #\<)
-                                 ;;sgr(1006)
-                                 (uiop:symbol-call :lem-mouse-sgr1006
-                                                   :parse-mouse-event
-                                                   #'getch))
+                                 (or (read-sgr-mouse-event #'getch #'charms/ll:ungetch)
+                                     (go :start)))
                               (#.(char-code #\1)
                                  (csi\[1))
                               (#.(char-code #\2)

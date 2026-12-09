@@ -47,7 +47,8 @@
 (deftest a-press-on-chrome-is-chrome-s-until-released
   (let* ((display (make-instance 'stub-display))
          (chrome::*surfaces* (list (surface :top 30)))
-         (chrome::*captured-surface* nil))
+         (chrome::*captured-surface* nil)
+         (chrome::*hovered-surface* nil))
     (ok (not (chrome:chrome-mouse-event display :motion 100 300 nil))
         "the mouse over the editor is the editor's")
     (ok (chrome:chrome-mouse-event display :motion 100 10 nil)
@@ -63,7 +64,8 @@
 (deftest a-press-on-the-editor-stays-the-editor-s
   (let* ((display (make-instance 'stub-display))
          (chrome::*surfaces* (list (surface :top 30)))
-         (chrome::*captured-surface* nil))
+         (chrome::*captured-surface* nil)
+         (chrome::*hovered-surface* nil))
     (ok (not (chrome:chrome-mouse-event display :down 100 300 :button-1)))
     (ok (not (chrome:chrome-mouse-event display :motion 100 10 :button-1))
         "dragging over chrome")

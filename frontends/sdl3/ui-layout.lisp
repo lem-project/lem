@@ -24,7 +24,9 @@
            :command-width
            :command-height
            :command-element
-           :element-box)
+           :element-box
+           :element-on-click
+           :element-at)
   (:documentation "A layout engine for UI chrome, after Clay
 (https://github.com/nicbarker/clay): a tree of elements, each sized to fit
 its contents, to a fixed size, to a percentage of its parent or to grow into
@@ -50,6 +52,7 @@ a number of pixels, or (:PERCENT FRACTION) of its parent's inside."
   (radius 0 :type real)
   (clip nil)
   (floating nil :type list)
+  (on-click nil)
   (text nil)
   (font :ui)
   (text-color nil)
@@ -79,7 +82,7 @@ radius."
 
 (defun element (&key id (direction :row) (width :fit) (height :fit) (padding 0) (gap 0)
                      (align-x :start) (align-y :start) background border-color
-                     (border-width 0) (radius 0) clip floating children)
+                     (border-width 0) (radius 0) clip floating on-click children)
   "Make a box laying CHILDREN out in a row or a column (DIRECTION), GAP
 pixels apart, inside PADDING (see normalize-padding).  WIDTH and HEIGHT size
 it (see the element structure); ALIGN-X and ALIGN-Y place its children
@@ -88,12 +91,14 @@ and pixels; RADIUS rounds its corners; CLIP cuts its children off at its
 edges.  FLOATING, a plist (:ATTACH POINT :OFFSET-X X :OFFSET-Y Y), takes it
 out of its parent's flow and puts it over the rest, with its POINT (such as
 :CENTER or :TOP-RIGHT) on its parent's same point.  ID names it for the
-caller, as in element-box."
+caller, as in element-at; ON-CLICK is a function of no arguments a click
+on it calls (see lem-sdl3/ui-surface)."
   (%make-element :id id :direction direction :width-sizing width :height-sizing height
                  :padding (normalize-padding padding) :gap gap
                  :align-x align-x :align-y align-y :background background
                  :border-color border-color :border-width border-width :radius radius
-                 :clip clip :floating floating :children (remove nil children)))
+                 :clip clip :floating floating :on-click on-click
+                 :children (remove nil children)))
 
 (defun text-element (string &key id (font :ui) color background (padding 0))
   "Make a line of text STRING in FONT (a name the measure and render
@@ -306,3 +311,29 @@ height the text takes."
           :do (let ((element (pop (car floating))))
                 (setf commands (append commands (element-commands element floating)))))
     commands))
+
+(defun elements-in-draw-order (root)
+  "ROOT and every element in it, in the order layout draws them: each
+before what is in it, and floating elements after all the rest."
+  (let ((floating (list root))
+        (elements '()))
+    (labels ((walk (element)
+               (push element elements)
+               (dolist (child (element-children element))
+                 (if (element-floating child)
+                     (setf floating (append floating (list child)))
+                     (walk child)))))
+      (loop :while floating
+            :do (walk (pop floating))))
+    (nreverse elements)))
+
+(defun element-at (root x y)
+  "Return the element with an id drawn last under X, Y in ROOT, as laid out:
+the innermost, or a floating one over the rest.  Elements without an id let
+the point through to the element under them."
+  (find-if (lambda (element)
+             (and (element-id element)
+                  (multiple-value-bind (left top width height) (element-box element)
+                    (and (<= left x) (< x (+ left width))
+                         (<= top y) (< y (+ top height))))))
+           (reverse (elements-in-draw-order root))))

@@ -70,7 +70,8 @@
                (:file "image-buffer")
                (:file "tree")
                (:file "color-picker")
-               (:file "ui-render"))
+               (:file "ui-render")
+               (:file "ui-surface"))
   :in-order-to ((test-op (test-op "lem-sdl3/tests"))))
 
 (defsystem "lem-sdl3/tests"
@@ -91,6 +92,7 @@
                              (:file "chrome")
                              (:file "ui-layout")
                              (:file "ui-render")
+                             (:file "ui-surface")
                              (:file "cursor-blink")
                              (:file "rendering"))))
   :perform (test-op (op c) (symbol-call :rove '#:run c)))

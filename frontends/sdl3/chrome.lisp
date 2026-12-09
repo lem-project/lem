@@ -11,6 +11,8 @@
            :compute-insets
            :update-insets
            :render-chrome
+           :render-surface
+           :surface-mouse-event
            :chrome-mouse-event)
   (:documentation "UI chrome for the SDL3 frontend: surfaces drawn in pixels
 along the edges of the window, outside the editor's cells.  Each surface takes
@@ -27,6 +29,21 @@ with register-surface and unregister-surface.")
   "The surface a mouse button was pressed on, which gets the mouse's events
 until the button is released, or NIL.")
 
+(defvar *hovered-surface* nil
+  "The surface the pointer was last over, or NIL, told with a :leave event
+when the pointer leaves it.")
+
+(defgeneric render-surface (surface display width height)
+  (:documentation "Draw SURFACE on DISPLAY, WIDTH by HEIGHT pixels.  Called
+on the main thread with the renderer held and its viewport set to the
+surface's rectangle, so it draws from 0, 0."))
+
+(defgeneric surface-mouse-event (surface kind x y button)
+  (:documentation "Handle the mouse event KIND (:down, :up, :motion or
+:wheel) at X, Y pixels from SURFACE's top-left corner, with BUTTON (or the
+wheel's notches for :wheel), or :leave (with X, Y and BUTTON NIL) when the
+pointer has left SURFACE.  Called on the editor thread."))
+
 (defclass surface ()
   ((side :initarg :side
          :reader surface-side
@@ -37,18 +54,24 @@ until the button is released, or NIL.")
          :documentation "The surface's thickness across its edge, in window
 coordinates (points on macOS): the display's scale turns it into pixels.")
    (render-function :initarg :render-function
+                    :initform nil
                     :reader surface-render-function
                     :documentation "Called with the display, the surface's
-width and its height in pixels to draw it.  The renderer's viewport is the
-surface's rectangle, so it draws from 0, 0.")
+width and its height in pixels to draw it, by the default render-surface.")
    (mouse-function :initarg :mouse-function
                    :initform nil
                    :reader surface-mouse-function
-                   :documentation "Called on the editor thread with KIND
-(:down, :up, :motion or :wheel), X and Y in pixels from the surface's top-left
-corner, and BUTTON (or the wheel's notches for :wheel), or NIL to ignore the
-mouse."))
+                   :documentation "Called with surface-mouse-event's KIND,
+X, Y and BUTTON by its default method, or NIL to ignore the mouse."))
   (:documentation "A band of UI chrome along one edge of the window."))
+
+(defmethod render-surface ((surface surface) display width height)
+  (alexandria:when-let ((function (surface-render-function surface)))
+    (funcall function display width height)))
+
+(defmethod surface-mouse-event ((surface surface) kind x y button)
+  (alexandria:when-let ((function (surface-mouse-function surface)))
+    (funcall function kind x y button)))
 
 (defun surface-pixel-size (surface display)
   "SURFACE's thickness in DISPLAY's pixels."
@@ -109,6 +132,8 @@ editor."
   (setf *surfaces* (remove surface *surfaces*))
   (when (eq surface *captured-surface*)
     (setf *captured-surface* nil))
+  (when (eq surface *hovered-surface*)
+    (setf *hovered-surface* nil))
   (alexandria:when-let ((display (display:current-display)))
     (update-insets display)))
 
@@ -122,7 +147,7 @@ over anything that reaches into it."
           :when (and (plusp width) (plusp height))
             :do (ffi:set-render-viewport renderer x y width height)
                 (unwind-protect
-                     (funcall (surface-render-function surface) display width height)
+                     (render-surface surface display width height)
                   (ffi:set-render-viewport renderer)))))
 
 (defun surface-at (display pixel-x pixel-y)
@@ -154,13 +179,16 @@ drags over chrome."
     (when (and (null *captured-surface*)
                (or (eq kind :up) (and (eq kind :motion) button)))
       ;; The end of a press, or a drag, that began on the editor.
-      (return-from chrome-mouse-event nil))
+      (setf surface nil))
+    (when (and *hovered-surface* (not (eq surface *hovered-surface*)))
+      (let ((left *hovered-surface*))
+        (lem:send-event (lambda () (surface-mouse-event left :leave nil nil nil)))))
+    (setf *hovered-surface* surface)
     (case kind
       (:down (setf *captured-surface* surface))
       (:up (setf *captured-surface* nil)))
     (when surface
-      (alexandria:when-let ((function (surface-mouse-function surface)))
-        (lem:send-event (lambda () (funcall function kind x y button))))
+      (lem:send-event (lambda () (surface-mouse-event surface kind x y button)))
       t)))
 
 (defun scale-insets (display)

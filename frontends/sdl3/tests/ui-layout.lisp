@@ -102,3 +102,16 @@
     (lay-out row)
     (ok (equal (mapcar (lambda (child) (first (box child))) thirds) '(0 33 67)))
     (ok (= 100 (reduce #'+ thirds :key (lambda (child) (third (box child))))))))
+
+(deftest element-at-finds-the-innermost-with-an-id
+  (let* ((button (ui:element :id :button :padding 5
+                             :children (list (ui:text-element "ok"))))
+         (badge (ui:element :id :badge :width 10 :height 10
+                            :floating '(:attach :top-left)))
+         (bar (ui:element :id :bar :width :grow :height 40 :padding 10
+                          :children (list button badge))))
+    (lay-out bar)
+    (ok (eq bar (ui:element-at bar 300 20)) "the bar around the button")
+    (ok (eq button (ui:element-at bar 20 20)) "the button, through its text with no id")
+    (ok (eq badge (ui:element-at bar 5 5)) "a floating element over the rest")
+    (ok (null (ui:element-at bar 450 20)) "nothing outside")))

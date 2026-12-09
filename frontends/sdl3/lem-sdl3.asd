@@ -61,6 +61,7 @@
                (:file "display")
                (:file "view")
                (:file "chrome")
+               (:file "ui-layout")
                (:file "main")
                (:file "drawing")
                ;; Provides the default method on lem-sdl3:render, which
@@ -87,6 +88,7 @@
                              (:file "text-shaping")
                              (:file "view")
                              (:file "chrome")
+                             (:file "ui-layout")
                              (:file "cursor-blink")
                              (:file "rendering"))))
   :perform (test-op (op c) (symbol-call :rove '#:run c)))

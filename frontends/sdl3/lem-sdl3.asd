@@ -60,6 +60,7 @@
                (:file "cursor-blink")
                (:file "display")
                (:file "view")
+               (:file "chrome")
                (:file "main")
                (:file "drawing")
                ;; Provides the default method on lem-sdl3:render, which
@@ -85,6 +86,7 @@
                              (:file "glyph-atlas")
                              (:file "text-shaping")
                              (:file "view")
+                             (:file "chrome")
                              (:file "cursor-blink")
                              (:file "rendering"))))
   :perform (test-op (op c) (symbol-call :rove '#:run c)))

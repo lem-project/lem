@@ -8,9 +8,10 @@
   ((char-width :initarg :char-width :reader display:display-char-width)
    (char-height :initarg :char-height :reader display:display-char-height)
    (width :initarg :width :initform 900 :reader display:display-width)
-   (height :initarg :height :initform 680 :reader display:display-height))
-  (:documentation "A stub display with a cell size and a pixel size, by
-default a whole number of cells."))
+   (height :initarg :height :initform 680 :reader display:display-height)
+   (insets :initarg :insets :initform (list 0 0 0 0) :reader display:display-insets))
+  (:documentation "A stub display with a cell size, a pixel size, by
+default a whole number of cells, and the chrome's insets, by default none."))
 
 (defun make-view (&rest initargs)
   "Make a view with no window or texture, at cell 2, 3 and 10 by 4 cells,
@@ -19,9 +20,9 @@ with INITARGS overriding those."
          (append initargs (list :window nil :x 2 :y 3 :width 10 :height 4
                                 :use-modeline nil))))
 
-(defun stub-display (&key (width 900) (height 680))
+(defun stub-display (&key (width 900) (height 680) (insets (list 0 0 0 0)))
   (make-instance 'stub-cell-display :char-width 9 :char-height 17
-                                    :width width :height height))
+                                    :width width :height height :insets insets))
 
 (defun pixel-rect (view &rest display-args)
   (multiple-value-list (view:view-pixel-rect view (apply #'stub-display display-args))))
@@ -69,6 +70,22 @@ with INITARGS overriding those."
   (ok (equal (pixel-rect (make-view :x 90 :y 36 :pixel-width 50) :width 905 :height 690)
              '(810 612 50 68))
       "a view placed by pixels keeps its size"))
+
+(deftest views-move-past-the-chrome
+  ;; Chrome takes 30 pixels at the top and 20 at the left.
+  (let ((insets (list 30 0 0 20)))
+    (ok (equal (pixel-rect (make-view) :insets insets) '(38 81 90 68))
+        "a view placed by cells")
+    (ok (equal (pixel-rect (make-view :pixel-x 5 :pixel-y 7) :insets insets) '(25 37 90 68))
+        "a view placed by pixels: lem-core's pixels start past the chrome")))
+
+(deftest views-at-the-edge-stop-at-the-chrome
+  ;; 925 by 720 pixels less 20 at the left and 30 at the bottom is 905 by
+  ;; 690: 100 columns and 40 rows, 5 and 10 pixels over.
+  (let ((insets (list 0 0 30 20)))
+    (ok (equal (pixel-rect (make-view :x 90 :y 36) :width 925 :height 720 :insets insets)
+               '(830 612 95 78))
+        "the last column and row take the remainder up to the chrome")))
 
 (deftest scroll-delta-keeps-less-than-a-line
   (let ((view (make-view)))

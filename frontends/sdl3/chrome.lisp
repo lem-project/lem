@@ -1,0 +1,171 @@
+(defpackage :lem-sdl3/chrome
+  (:use :cl)
+  (:local-nicknames (:display :lem-sdl3/display)
+                    (:ffi :lem-sdl3/ffi))
+  (:export :surface
+           :surface-side
+           :surface-size
+           :register-surface
+           :unregister-surface
+           :surface-rects
+           :compute-insets
+           :update-insets
+           :render-chrome
+           :chrome-mouse-event)
+  (:documentation "UI chrome for the SDL3 frontend: surfaces drawn in pixels
+along the edges of the window, outside the editor's cells.  Each surface takes
+a band of one edge; the editor's cells fill what the surfaces leave (see
+lem-sdl3/display:display-insets)."))
+(in-package :lem-sdl3/chrome)
+
+(defvar *surfaces* '()
+  "The registered chrome surfaces, in the order they were registered: on each
+edge the first is outermost.  A registry, like Lem's hook variables; change it
+with register-surface and unregister-surface.")
+
+(defvar *captured-surface* nil
+  "The surface a mouse button was pressed on, which gets the mouse's events
+until the button is released, or NIL.")
+
+(defclass surface ()
+  ((side :initarg :side
+         :reader surface-side
+         :type (member :top :bottom :left :right)
+         :documentation "The edge of the window the surface lies along.")
+   (size :initarg :size
+         :reader surface-size
+         :documentation "The surface's thickness across its edge, in window
+coordinates (points on macOS): the display's scale turns it into pixels.")
+   (render-function :initarg :render-function
+                    :reader surface-render-function
+                    :documentation "Called with the display, the surface's
+width and its height in pixels to draw it.  The renderer's viewport is the
+surface's rectangle, so it draws from 0, 0.")
+   (mouse-function :initarg :mouse-function
+                   :initform nil
+                   :reader surface-mouse-function
+                   :documentation "Called on the editor thread with KIND
+(:down, :up, :motion or :wheel), X and Y in pixels from the surface's top-left
+corner, and BUTTON (or the wheel's notches for :wheel), or NIL to ignore the
+mouse."))
+  (:documentation "A band of UI chrome along one edge of the window."))
+
+(defun surface-pixel-size (surface display)
+  "SURFACE's thickness in DISPLAY's pixels."
+  (destructuring-bind (scale-x scale-y) (display:display-scale display)
+    (* (surface-size surface)
+       (round (if (member (surface-side surface) '(:top :bottom)) scale-y scale-x)))))
+
+(defun compute-insets (surfaces display)
+  "Return what SURFACES take from each edge of DISPLAY, in pixels, as
+(TOP RIGHT BOTTOM LEFT)."
+  (flet ((side-total (side)
+           (loop :for surface :in surfaces
+                 :when (eq side (surface-side surface))
+                   :sum (surface-pixel-size surface display))))
+    (list (side-total :top) (side-total :right) (side-total :bottom) (side-total :left))))
+
+(defun surface-rects (surfaces display)
+  "Return where SURFACES lie on DISPLAY, as a list of (SURFACE X Y WIDTH
+HEIGHT) in pixels.  The top and bottom bands span the whole width; the left
+and right bands fill the height between them."
+  (let* ((width (display:display-width display))
+         (height (display:display-height display))
+         (offsets (list :top 0 :bottom 0 :left 0 :right 0))
+         (insets (compute-insets surfaces display))
+         (middle-top (first insets))
+         (middle-height (max 0 (- height (first insets) (third insets)))))
+    (loop :for surface :in surfaces
+          :for side := (surface-side surface)
+          :for size := (surface-pixel-size surface display)
+          :for offset := (getf offsets side)
+          :collect (list* surface
+                          (ecase side
+                            (:top (list 0 offset width size))
+                            (:bottom (list 0 (- height offset size) width size))
+                            (:left (list offset middle-top size middle-height))
+                            (:right (list (- width offset size) middle-top size middle-height))))
+          :do (incf (getf offsets side) size))))
+
+(defun update-insets (display)
+  "Set DISPLAY's insets to what the registered surfaces take, and if that
+changed them, have the editor lay its windows out again at the new size."
+  (let ((insets (compute-insets *surfaces* display)))
+    (unless (equal insets (display:display-insets display))
+      (setf (display:display-insets display) insets)
+      (lem:send-event (lambda () (lem:update-on-display-resized))))))
+
+(defun register-surface (surface)
+  "Add SURFACE to the window's chrome, after the surfaces already on its
+edge, and make room for it."
+  (setf *surfaces* (append (remove surface *surfaces*) (list surface)))
+  (alexandria:when-let ((display (display:current-display)))
+    (update-insets display))
+  surface)
+
+(defun unregister-surface (surface)
+  "Remove SURFACE from the window's chrome and give its room back to the
+editor."
+  (setf *surfaces* (remove surface *surfaces*))
+  (when (eq surface *captured-surface*)
+    (setf *captured-surface* nil))
+  (alexandria:when-let ((display (display:current-display)))
+    (update-insets display)))
+
+(defun render-chrome (display)
+  "Draw every surface onto DISPLAY's texture.  Called on the main thread
+with the renderer held, after the views are composited, so chrome is drawn
+over anything that reaches into it."
+  (let ((renderer (display:display-renderer display)))
+    (ffi:set-render-target renderer (display:display-texture display))
+    (loop :for (surface x y width height) :in (surface-rects *surfaces* display)
+          :when (and (plusp width) (plusp height))
+            :do (ffi:set-render-viewport renderer x y width height)
+                (unwind-protect
+                     (funcall (surface-render-function surface) display width height)
+                  (ffi:set-render-viewport renderer)))))
+
+(defun surface-at (display pixel-x pixel-y)
+  "Return the surface under PIXEL-X, PIXEL-Y on DISPLAY and the point's
+position from the surface's top-left corner, or NIL."
+  (loop :for (surface x y width height) :in (surface-rects *surfaces* display)
+        :when (and (<= x pixel-x) (< pixel-x (+ x width))
+                   (<= y pixel-y) (< pixel-y (+ y height)))
+          :return (values surface (- pixel-x x) (- pixel-y y))))
+
+(defun surface-origin (surface display)
+  "Return SURFACE's top-left corner on DISPLAY, as values X and Y."
+  (let ((rect (rest (assoc surface (surface-rects *surfaces* display)))))
+    (values (first rect) (second rect))))
+
+(defun chrome-mouse-event (display kind pixel-x pixel-y button)
+  "Give the mouse event KIND at PIXEL-X, PIXEL-Y (DISPLAY's pixels) to the
+chrome it belongs to, and return true if chrome took it.  A press on a
+surface is that surface's until the button is released, as is everything the
+mouse does meanwhile; a press on the editor stays the editor's, even while it
+drags over chrome."
+  (multiple-value-bind (surface x y)
+      (if *captured-surface*
+          (multiple-value-bind (origin-x origin-y) (surface-origin *captured-surface* display)
+            (if origin-x
+                (values *captured-surface* (- pixel-x origin-x) (- pixel-y origin-y))
+                nil))
+          (surface-at display pixel-x pixel-y))
+    (when (and (null *captured-surface*)
+               (or (eq kind :up) (and (eq kind :motion) button)))
+      ;; The end of a press, or a drag, that began on the editor.
+      (return-from chrome-mouse-event nil))
+    (case kind
+      (:down (setf *captured-surface* surface))
+      (:up (setf *captured-surface* nil)))
+    (when surface
+      (alexandria:when-let ((function (surface-mouse-function surface)))
+        (lem:send-event (lambda () (funcall function kind x y button))))
+      t)))
+
+(defun scale-insets (display)
+  "Size DISPLAY's insets for its new scale, before the editor lays its
+windows out for it."
+  (setf (display:display-insets display) (compute-insets *surfaces* display)))
+
+(display:add-post-display-change-hook 'scale-insets)

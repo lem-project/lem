@@ -143,16 +143,17 @@ otherwise its cell size times DISPLAY's cell size."
       (view-pixel-width view) (view-pixel-height view)))
 
 (defun edge-extra (view display)
-  "Return the pixels VIEW extends past its cells to reach DISPLAY's right
-and bottom edges, as values X and Y.  The window's pixel size is rarely a
-whole number of cells; a view placed by cells whose cells reach the last
-column or row takes the remainder, so nothing is left unpainted."
+  "Return the pixels VIEW extends past its cells to reach the right and
+bottom edges of DISPLAY's editor area (see display:display-editor-width), as
+values X and Y.  That area's pixel size is rarely a whole number of cells; a
+view placed by cells whose cells reach the last column or row takes the
+remainder, so nothing is left unpainted."
   (if (pixel-overrides-p view)
       (values 0 0)
       (let ((char-width (display:display-char-width display))
             (char-height (display:display-char-height display))
-            (display-width (display:display-width display))
-            (display-height (display:display-height display)))
+            (display-width (display:display-editor-width display))
+            (display-height (display:display-editor-height display)))
         (values (if (<= (floor display-width char-width) (+ (view-x view) (view-width view)))
                     (mod display-width char-width)
                     0)
@@ -163,15 +164,18 @@ column or row takes the remainder, so nothing is left unpainted."
 (defun view-pixel-rect (view display)
   "Return VIEW's rectangle on DISPLAY as values X, Y, WIDTH and HEIGHT in
 pixels, modeline included.  The position is VIEW's pixel override if it has
-one, and otherwise its cell position times DISPLAY's cell size.  The size is
-view-layout-size, plus the remainder past the last cell when VIEW reaches
-the right or bottom edge (see edge-extra)."
+one, and otherwise its cell position times DISPLAY's cell size, either one
+moved past the chrome at the left and top (see display:display-insets).  The
+size is view-layout-size, plus the remainder past the last cell when VIEW
+reaches the right or bottom edge (see edge-extra)."
   (multiple-value-bind (width height) (view-layout-size view display)
     (multiple-value-bind (extra-x extra-y) (edge-extra view display)
-      (values (or (view-pixel-x view)
-                  (* (view-x view) (display:display-char-width display)))
-              (or (view-pixel-y view)
-                  (* (view-y view) (display:display-char-height display)))
+      (values (+ (display:display-inset-left display)
+                 (or (view-pixel-x view)
+                     (* (view-x view) (display:display-char-width display))))
+              (+ (display:display-inset-top display)
+                 (or (view-pixel-y view)
+                     (* (view-y view) (display:display-char-height display))))
               (+ width extra-x)
               (+ height extra-y)))))
 

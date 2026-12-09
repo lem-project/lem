@@ -1,0 +1,71 @@
+(defpackage :lem-sdl3/tests/chrome
+  (:use :cl :rove)
+  (:local-nicknames (:chrome :lem-sdl3/chrome)
+                    (:display :lem-sdl3/display)))
+(in-package :lem-sdl3/tests/chrome)
+
+(defclass stub-display ()
+  ((width :initarg :width :initform 1000 :reader display:display-width)
+   (height :initarg :height :initform 800 :reader display:display-height)
+   (scale :initarg :scale :initform '(1 1) :reader display:display-scale)
+   (insets :initform (list 0 0 0 0) :accessor display:display-insets))
+  (:documentation "A stub display with a pixel size and a scale."))
+
+(defun surface (side size)
+  (make-instance 'chrome:surface :side side :size size
+                                 :render-function (constantly nil)))
+
+(defun rects (surfaces display)
+  "SURFACES' rectangles on DISPLAY, without the surfaces."
+  (mapcar #'rest (chrome:surface-rects surfaces display)))
+
+(deftest insets-add-up-each-edge
+  (let ((display (make-instance 'stub-display)))
+    (ok (equal (chrome:compute-insets '() display) '(0 0 0 0)) "no chrome")
+    (ok (equal (chrome:compute-insets (list (surface :top 30) (surface :top 10)
+                                            (surface :left 40))
+                                      display)
+               '(40 0 0 40)))))
+
+(deftest insets-follow-the-scale
+  (let ((display (make-instance 'stub-display :scale '(2 2))))
+    (ok (equal (chrome:compute-insets (list (surface :top 30) (surface :right 25)) display)
+               '(60 50 0 0))
+        "sizes are in window coordinates")))
+
+(deftest surfaces-stack-from-the-edge-inwards
+  (let ((display (make-instance 'stub-display)))
+    (ok (equal (rects (list (surface :top 30) (surface :top 10)) display)
+               '((0 0 1000 30) (0 30 1000 10)))
+        "the first registered is outermost")
+    (ok (equal (rects (list (surface :bottom 20) (surface :right 50)) display)
+               '((0 780 1000 20) (950 0 50 780)))
+        "side bands fill the height left between the top and bottom ones")
+    (ok (equal (rects (list (surface :top 30) (surface :left 40) (surface :bottom 20)) display)
+               '((0 0 1000 30) (0 30 40 750) (0 780 1000 20))))))
+
+(deftest a-press-on-chrome-is-chrome-s-until-released
+  (let* ((display (make-instance 'stub-display))
+         (chrome::*surfaces* (list (surface :top 30)))
+         (chrome::*captured-surface* nil))
+    (ok (not (chrome:chrome-mouse-event display :motion 100 300 nil))
+        "the mouse over the editor is the editor's")
+    (ok (chrome:chrome-mouse-event display :motion 100 10 nil)
+        "the mouse over chrome is chrome's")
+    (ok (chrome:chrome-mouse-event display :down 100 10 :button-1))
+    (ok (chrome:chrome-mouse-event display :motion 100 300 :button-1)
+        "dragging out of chrome stays chrome's")
+    (ok (chrome:chrome-mouse-event display :up 100 300 :button-1)
+        "and so does the release")
+    (ok (not (chrome:chrome-mouse-event display :motion 100 300 nil))
+        "after which the editor has the mouse again")))
+
+(deftest a-press-on-the-editor-stays-the-editor-s
+  (let* ((display (make-instance 'stub-display))
+         (chrome::*surfaces* (list (surface :top 30)))
+         (chrome::*captured-surface* nil))
+    (ok (not (chrome:chrome-mouse-event display :down 100 300 :button-1)))
+    (ok (not (chrome:chrome-mouse-event display :motion 100 10 :button-1))
+        "dragging over chrome")
+    (ok (not (chrome:chrome-mouse-event display :up 100 10 :button-1))
+        "releasing over chrome")))

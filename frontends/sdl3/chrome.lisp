@@ -13,6 +13,7 @@
            :render-chrome
            :render-surface
            :surface-mouse-event
+           :release-surface
            :chrome-mouse-event)
   (:documentation "UI chrome for the SDL3 frontend: surfaces drawn in pixels
 along the edges of the window, outside the editor's cells.  Each surface takes
@@ -43,6 +44,13 @@ surface's rectangle, so it draws from 0, 0."))
 :wheel) at X, Y pixels from SURFACE's top-left corner, with BUTTON (or the
 wheel's notches for :wheel), or :leave (with X, Y and BUTTON NIL) when the
 pointer has left SURFACE.  Called on the editor thread."))
+
+(defgeneric release-surface (surface display)
+  (:documentation "Free what SURFACE holds of DISPLAY's renderer, such as
+textures, once it is unregistered.  Called on the main thread with the
+renderer held.")
+  (:method (surface display)
+    (declare (ignore surface display))))
 
 (defclass surface ()
   ((side :initarg :side
@@ -143,6 +151,8 @@ editor."
   (when (eq surface *hovered-surface*)
     (setf *hovered-surface* nil))
   (alexandria:when-let ((display (display:current-display)))
+    (display:with-renderer (display)
+      (release-surface surface display))
     (update-insets display)))
 
 (defun render-chrome (display)

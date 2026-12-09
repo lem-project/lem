@@ -72,7 +72,8 @@
                (:file "color-picker")
                (:file "ui-render")
                (:file "ui-surface")
-               (:file "ui-dialog"))
+               (:file "ui-dialog")
+               (:file "ui-toolbar"))
   :in-order-to ((test-op (test-op "lem-sdl3/tests"))))
 
 (defsystem "lem-sdl3/tests"
@@ -95,6 +96,7 @@
                              (:file "ui-render")
                              (:file "ui-surface")
                              (:file "ui-dialog")
+                             (:file "ui-toolbar")
                              (:file "cursor-blink")
                              (:file "rendering"))))
   :perform (test-op (op c) (symbol-call :rove '#:run c)))

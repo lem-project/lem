@@ -64,6 +64,10 @@ commands."
                                               (round (first (display:display-scale display)))
                                               (ui-render:display-measure-function display))))
 
+(defmethod chrome:release-surface ((surface ui-surface) display)
+  (declare (ignore display))
+  (ui-render:release-text-cache (ui-surface-text-cache surface)))
+
 (defun element-under (surface x y)
   (alexandria:when-let ((root (ui-surface-root surface)))
     (ui:element-at root x y)))

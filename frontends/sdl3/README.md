@@ -130,3 +130,35 @@ If your keyboard is a JIS layout, put the following in `$HOME/.lem/init.lisp`:
   `lem-sdl3.asd` lets loading continue when SDL3_mixer is missing (see the
   comment at the top of that file).
 - The window's app ID (X11 `WM_CLASS`, Wayland `app_id`) is `lem`.
+
+## UI chrome
+
+The SDL3 frontend can draw UI chrome in pixels around the editor: bands
+along the edges of the window that the editor's cells make room for, and
+modal dialogs over it.
+
+### Toolbar
+
+`M-x sdl3-toggle-toolbar` shows or hides a toolbar along the top of the
+window, in the colors of the current theme. To show it at startup, add this
+to your init file:
+
+```common-lisp
+(setf (lem:config :sdl3-toolbar) t)
+```
+
+Its buttons are `lem-sdl3/ui-toolbar:*toolbar-items*`: each is a
+[Font Awesome 4](https://fontawesome.com/v4/icons/) code point, a label and
+a command, or `:separator`.
+
+### Building chrome
+
+- `lem-sdl3/ui-layout` lays out a tree of elements: rows and columns sized
+  to fit, fixed, as a percentage, or to grow, with padding, gaps,
+  alignment, rounded corners, borders, clipping and floating elements.
+- `lem-sdl3/ui-surface:ui-surface` is a band of chrome built from elements
+  each frame, with hover, press and click.
+- `lem-sdl3/ui-dialog:show-dialog` shows a modal dialog and returns the value
+  it is closed with. Tab moves the focus, Return clicks, Escape and C-g
+  cancel, and `text-field` elements take typing.
+

@@ -16,6 +16,10 @@ fonts, and clipping."))
 (defparameter *corner-segments* 6
   "Straight segments a rounded corner is drawn with.")
 
+(defvar *icon-fonts* (make-hash-table)
+  "The icon font (Font Awesome, bundled with Lem) opened at each size, by
+size: a cache, kept for the life of the process like icon-font's.")
+
 (defstruct (text-cache (:constructor make-text-cache ()))
   "The textures of the text drawn lately, so text that does not change is
 not rendered again every frame.  Text not drawn in a frame is dropped after
@@ -29,10 +33,17 @@ it (see sweep-text-cache)."
 
 (defun display-font-of (display font)
   "The font pointer DISPLAY draws the UI font named FONT in: :UI is
-proportional, :MONO the editor's own."
+proportional, :MONO the editor's own, and :ICON Font Awesome, whose icons
+are its private-use characters (U+F000 on), at the editor's size."
   (ecase font
     (:ui (display:display-variable-pitch-font display))
-    (:mono (display:display-latin-font display))))
+    (:mono (display:display-latin-font display))
+    (:icon (let ((size (lem-sdl3/font:font-config-size (display:display-font-config display))))
+             (or (gethash size *icon-fonts*)
+                 (setf (gethash size *icon-fonts*)
+                       (ffi:open-font (lem-sdl3/resource:get-resource-pathname
+                                       "resources/fonts/fontawesome.ttf")
+                                      size)))))))
 
 (defun display-measure-function (display)
   "A measure function for ui-layout:layout that measures text in DISPLAY's

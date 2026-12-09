@@ -7,7 +7,9 @@
   (:export :ui-surface
            :hovered-p
            :pressed-p
-           :lay-out-surface)
+           :lay-out-surface
+           :ui-surface-root
+           :ui-surface-pressed)
   (:documentation "Chrome surfaces built from ui-layout elements that
 answer the mouse: the element with an id under the pointer is hovered, a
 press on one is pressed, and a click (pressed and released on the same

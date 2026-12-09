@@ -47,9 +47,12 @@ pointer has left SURFACE.  Called on the editor thread."))
 (defclass surface ()
   ((side :initarg :side
          :reader surface-side
-         :type (member :top :bottom :left :right)
-         :documentation "The edge of the window the surface lies along.")
+         :type (member :top :bottom :left :right :overlay)
+         :documentation "The edge of the window the surface lies along, or
+:overlay for one over the whole window, the editor's cells included, that
+takes no room from them: a modal dialog's.")
    (size :initarg :size
+         :initform 0
          :reader surface-size
          :documentation "The surface's thickness across its edge, in window
 coordinates (points on macOS): the display's scale turns it into pixels.")
@@ -90,25 +93,30 @@ X, Y and BUTTON by its default method, or NIL to ignore the mouse."))
 
 (defun surface-rects (surfaces display)
   "Return where SURFACES lie on DISPLAY, as a list of (SURFACE X Y WIDTH
-HEIGHT) in pixels.  The top and bottom bands span the whole width; the left
-and right bands fill the height between them."
+HEIGHT) in pixels, bottom to top: the edge bands, then the overlays.  The
+top and bottom bands span the whole width; the left and right bands fill the
+height between them; an overlay covers everything."
   (let* ((width (display:display-width display))
          (height (display:display-height display))
          (offsets (list :top 0 :bottom 0 :left 0 :right 0))
          (insets (compute-insets surfaces display))
          (middle-top (first insets))
          (middle-height (max 0 (- height (first insets) (third insets)))))
-    (loop :for surface :in surfaces
+    (loop :for surface :in (stable-sort (copy-list surfaces) #'<
+                                        :key (lambda (surface)
+                                               (if (eq :overlay (surface-side surface)) 1 0)))
           :for side := (surface-side surface)
           :for size := (surface-pixel-size surface display)
-          :for offset := (getf offsets side)
+          :for offset := (getf offsets side 0)
           :collect (list* surface
                           (ecase side
+                            (:overlay (list 0 0 width height))
                             (:top (list 0 offset width size))
                             (:bottom (list 0 (- height offset size) width size))
                             (:left (list offset middle-top size middle-height))
                             (:right (list (- width offset size) middle-top size middle-height))))
-          :do (incf (getf offsets side) size))))
+          :unless (eq side :overlay)
+            :do (incf (getf offsets side) size))))
 
 (defun update-insets (display)
   "Set DISPLAY's insets to what the registered surfaces take, and if that
@@ -151,9 +159,10 @@ over anything that reaches into it."
                   (ffi:set-render-viewport renderer)))))
 
 (defun surface-at (display pixel-x pixel-y)
-  "Return the surface under PIXEL-X, PIXEL-Y on DISPLAY and the point's
-position from the surface's top-left corner, or NIL."
-  (loop :for (surface x y width height) :in (surface-rects *surfaces* display)
+  "Return the topmost surface under PIXEL-X, PIXEL-Y on DISPLAY and the
+point's position from the surface's top-left corner, or NIL.  While an
+overlay is up, that is the overlay wherever the point is."
+  (loop :for (surface x y width height) :in (reverse (surface-rects *surfaces* display))
         :when (and (<= x pixel-x) (< pixel-x (+ x width))
                    (<= y pixel-y) (< pixel-y (+ y height)))
           :return (values surface (- pixel-x x) (- pixel-y y))))
@@ -177,8 +186,10 @@ drags over chrome."
                 nil))
           (surface-at display pixel-x pixel-y))
     (when (and (null *captured-surface*)
+               (not (and surface (eq :overlay (surface-side surface))))
                (or (eq kind :up) (and (eq kind :motion) button)))
-      ;; The end of a press, or a drag, that began on the editor.
+      ;; The end of a press, or a drag, that began on the editor.  An
+      ;; overlay is modal: it takes even those.
       (setf surface nil))
     (when (and *hovered-surface* (not (eq surface *hovered-surface*)))
       (let ((left *hovered-surface*))

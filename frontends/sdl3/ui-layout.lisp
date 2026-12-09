@@ -26,7 +26,8 @@
            :command-element
            :element-box
            :element-on-click
-           :element-at)
+           :element-at
+           :elements-in-draw-order)
   (:documentation "A layout engine for UI chrome, after Clay
 (https://github.com/nicbarker/clay): a tree of elements, each sized to fit
 its contents, to a fixed size, to a percentage of its parent or to grow into

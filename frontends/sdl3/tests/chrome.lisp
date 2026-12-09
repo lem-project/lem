@@ -71,3 +71,18 @@
         "dragging over chrome")
     (ok (not (chrome:chrome-mouse-event display :up 100 10 :button-1))
         "releasing over chrome")))
+
+(deftest overlays-cover-everything-on-top
+  (let* ((display (make-instance 'stub-display))
+         (bar (surface :top 30))
+         (overlay (surface :overlay 0))
+         (chrome::*surfaces* (list overlay bar))
+         (chrome::*captured-surface* nil)
+         (chrome::*hovered-surface* nil))
+    (ok (equal (chrome:compute-insets chrome::*surfaces* display) '(30 0 0 0))
+        "an overlay takes no room")
+    (ok (equal (rects chrome::*surfaces* display) '((0 0 1000 30) (0 0 1000 800)))
+        "and is drawn after the edges, over the whole display")
+    (ok (eq overlay (chrome::surface-at display 10 10)) "the mouse finds it first")
+    (ok (chrome:chrome-mouse-event display :motion 100 300 :button-1)
+        "and it takes even a drag that began on the editor")))

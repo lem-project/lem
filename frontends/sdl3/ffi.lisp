@@ -27,6 +27,8 @@
    :open-font
    :close-font
    :font-ascent
+   :string-size
+   :set-render-clip-rect
    :font-descent
    :font-has-glyph-p
    :add-fallback-font
@@ -371,6 +373,17 @@ of its fallback fonts.  Close it with CLOSE-FONT."
   "Return FONT's ascent in pixels (positive)."
   (sdl3-ttf:get-font-ascent font))
 
+(cffi:defcfun ("TTF_GetStringSize" %get-string-size) :bool
+  (font :pointer) (text :string) (length :size) (width :pointer) (height :pointer))
+
+(defun string-size (font string)
+  "Return the width and height in pixels STRING takes drawn in FONT on one
+line."
+  (cffi:with-foreign-objects ((width :int) (height :int))
+    (unless (%get-string-size font string 0 width height)
+      (sdl-error "TTF_GetStringSize failed"))
+    (values (cffi:mem-ref width :int) (cffi:mem-ref height :int))))
+
 (defun font-descent (font)
   "Return FONT's descent in pixels (negative, per SDL_ttf)."
   (sdl3-ttf:get-font-descent font))
@@ -669,6 +682,17 @@ with Metal."
            (cffi:mem-aref ,var :int 2) (round ,w)
            (cffi:mem-aref ,var :int 3) (round ,h))
      ,@body))
+
+(cffi:defcfun ("SDL_SetRenderClipRect" %set-render-clip-rect) :bool
+  (renderer :pointer) (rect :pointer))
+
+(defun set-render-clip-rect (renderer &optional x y w h)
+  "Clip drawing to the rectangle X Y W H of the viewport, or stop clipping
+when called with no rectangle."
+  (if x
+      (with-int-rect (rect x y w h)
+        (%set-render-clip-rect renderer rect))
+      (%set-render-clip-rect renderer (cffi:null-pointer))))
 
 (defun init-video ()
   "Initialize SDL's video subsystem (and the events subsystem it implies)

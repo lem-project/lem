@@ -6,6 +6,7 @@
            :element-text
            :element-font
            :element-text-color
+           :element-padding
            :element-background
            :element-border-color
            :element-border-width

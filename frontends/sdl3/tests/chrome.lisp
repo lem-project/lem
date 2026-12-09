@@ -86,3 +86,11 @@
     (ok (eq overlay (chrome::surface-at display 10 10)) "the mouse finds it first")
     (ok (chrome:chrome-mouse-event display :motion 100 300 :button-1)
         "and it takes even a drag that began on the editor")))
+
+(deftest the-mouse-passes-through-some-surfaces
+  (let* ((display (make-instance 'stub-display))
+         (bar (surface :top 30))
+         (tooltip (make-instance 'chrome:surface :side :overlay :hit-test-p nil))
+         (chrome::*surfaces* (list bar tooltip)))
+    (ok (eq bar (chrome::surface-at display 10 10)) "to the surface under it")
+    (ok (null (chrome::surface-at display 10 300)) "or to the editor")))

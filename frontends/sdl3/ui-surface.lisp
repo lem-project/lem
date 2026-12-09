@@ -9,6 +9,7 @@
            :pressed-p
            :lay-out-surface
            :ui-surface-root
+           :ui-surface-hovered
            :ui-surface-pressed)
   (:documentation "Chrome surfaces built from ui-layout elements that
 answer the mouse: the element with an id under the pointer is hovered, a

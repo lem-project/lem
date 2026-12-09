@@ -8,6 +8,7 @@
            :register-surface
            :unregister-surface
            :surface-rects
+           :surface-origin
            :compute-insets
            :update-insets
            :render-chrome
@@ -69,6 +70,11 @@ coordinates (points on macOS): the display's scale turns it into pixels.")
                     :reader surface-render-function
                     :documentation "Called with the display, the surface's
 width and its height in pixels to draw it, by the default render-surface.")
+   (hit-test-p :initarg :hit-test-p
+               :initform t
+               :reader surface-hit-test-p
+               :documentation "NIL for a surface the mouse passes through to
+what is under it, such as a tooltip.")
    (mouse-function :initarg :mouse-function
                    :initform nil
                    :reader surface-mouse-function
@@ -171,9 +177,11 @@ over anything that reaches into it."
 (defun surface-at (display pixel-x pixel-y)
   "Return the topmost surface under PIXEL-X, PIXEL-Y on DISPLAY and the
 point's position from the surface's top-left corner, or NIL.  While an
-overlay is up, that is the overlay wherever the point is."
+overlay is up, that is the overlay wherever the point is.  Surfaces the
+mouse passes through (see surface-hit-test-p) are never found."
   (loop :for (surface x y width height) :in (reverse (surface-rects *surfaces* display))
-        :when (and (<= x pixel-x) (< pixel-x (+ x width))
+        :when (and (surface-hit-test-p surface)
+                   (<= x pixel-x) (< pixel-x (+ x width))
                    (<= y pixel-y) (< pixel-y (+ y height)))
           :return (values surface (- pixel-x x) (- pixel-y y))))
 

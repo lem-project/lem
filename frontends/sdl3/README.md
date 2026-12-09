@@ -140,7 +140,9 @@ modal dialogs over it.
 ### Toolbar
 
 `M-x sdl3-toggle-toolbar` shows or hides a toolbar along the top of the
-window, in the colors of the current theme. To show it at startup, add this
+window, in the colors of the current theme. It's styled after Zed's: icon
+buttons have no frame until the pointer is over them, and resting the
+pointer on one for a moment shows its name and key binding. To show it at startup, add this
 to your init file:
 
 ```common-lisp
@@ -148,8 +150,8 @@ to your init file:
 ```
 
 Its buttons are `lem-sdl3/ui-toolbar:*toolbar-items*`: each is a
-[Font Awesome 4](https://fontawesome.com/v4/icons/) code point, a label and
-a command, or `:separator`.
+[Font Awesome 4](https://fontawesome.com/v4/icons/) code point, a label (its
+tooltip) and a command, or `:separator` for a divider.
 
 ### Building chrome
 

@@ -54,6 +54,14 @@
        %##*-:::::        
 "))
 
+(defvar *default-splash-image*
+  (asdf:system-relative-pathname "lem-dashboard" "../../resources/lem.png")
+  "Lem's logo, which the splash shows in place of *DEFAULT-SPLASH* when the
+frontend draws images.")
+
+(defvar *default-splash-image-caption* "Welcome to Lem!"
+  "The line under *DEFAULT-SPLASH-IMAGE*.")
+
 (define-command open-lem-docs () ()
   (open-external-file "https://lem-project.github.io/usage/usage/"))
 
@@ -64,12 +72,18 @@
                               (project-count 5)
                               (file-count 5)
                               (splash *default-splash*)
+                              ;; a splash of one's own is shown as it is
+                              (splash-image (and (eq splash *default-splash*)
+                                                 *default-splash-image*))
+                              (splash-image-caption *default-splash-image-caption*)
                               (footer-messages *default-footer-messages*)
                               hide-links)
   (let ((dashboard-items
           (list (make-instance 'dashboard-splash
                                :item-attribute 'document-metadata-attribute
-                               :splash-texts splash)
+                               :splash-texts splash
+                               :image splash-image
+                               :image-caption splash-image-caption)
                 (make-instance 'dashboard-working-dir)
                 (make-instance 'dashboard-recent-projects 
                                :project-count project-count

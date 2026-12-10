@@ -7,7 +7,9 @@
            :dashboard-move-to-recent-files
            :set-dashboard
            :set-default-dashboard
-           :create-centered-string)
+           :create-centered-string
+           :insert-splash-image
+           :refresh-dashboard)
   (:local-nicknames (:button :lem/button)
                     (:history :lem/common/history)
                     (:project :lem-core/commands/project)
@@ -63,6 +65,15 @@
   (:method :after ((item dashboard-item) point)
     (dotimes (i (bottom-margin item))
       (insert-character point #\Newline))))
+
+(defgeneric insert-splash-image (implementation point file)
+  (:documentation "Insert at POINT the image of FILE, centered in the current
+window, and return true; or return NIL when IMPLEMENTATION (the frontend)
+does not draw images, and the splash shows its text instead.  A frontend
+that draws images defines a method.")
+  (:method (implementation point file)
+    (declare (ignore implementation point file))
+    nil))
 
 (define-command dashboard-open-selected-item () ()
   "Execute action on selected dashboard item."
@@ -133,10 +144,16 @@
     (when (get-buffer *dashboard-buffer-name*)
       (redraw-dashboard))))
 
-(defun handle-resize (window)
-  "Handle resizing; in this case, redraw the dashboard to keep it centered."
+(defun refresh-dashboard ()
+  "Redraw the dashboard if it has a buffer, for what it shows has changed
+(an image of its splash that a frontend has loaded)."
   (when (get-buffer *dashboard-buffer-name*)
     (redraw-dashboard)))
+
+(defun handle-resize (window)
+  "Handle resizing; in this case, redraw the dashboard to keep it centered."
+  (declare (ignore window))
+  (refresh-dashboard))
 
 (defun handle-show-buffer (window)
   (when (eq (window-buffer window) (get-buffer *dashboard-buffer-name*))

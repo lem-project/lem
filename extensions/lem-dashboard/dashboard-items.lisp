@@ -5,18 +5,41 @@
   ((splash-texts :initarg :splash-texts :accessor splash-texts 
                  :initform '("Welcome!"))
    (selected-splash :initarg :selected-splash :accessor selected-splash
-                    :initform nil))
-  (:documentation "Randomly displays one of SPLASH-TEXTS")
+                    :initform nil)
+   (image :initarg :image :accessor splash-image
+          :initform nil
+          :documentation "A file of an image shown in place of the text, by a
+frontend that draws images (see INSERT-SPLASH-IMAGE), or NIL.")
+   (image-caption :initarg :image-caption :accessor splash-image-caption
+                  :initform nil
+                  :documentation "A line shown under the image, or NIL."))
+  (:documentation "Randomly displays one of SPLASH-TEXTS, or IMAGE and IMAGE-CAPTION
+when the frontend draws images.")
   (:default-initargs
    :item-attribute 'document-text-attribute))
 
 (defmethod draw-dashboard-item ((item dashboard-splash) point)
-  (unless (selected-splash item)
-    (setf (selected-splash item) 
-          (nth (random (length (splash-texts item))) (splash-texts item))))
-  (dolist (line (str:lines (selected-splash item)))
-    (insert-string point (create-centered-string line) :attribute (item-attribute item))
-    (insert-character point #\Newline)))
+  (if (and (splash-image item)
+           (insert-splash-image (implementation) point (splash-image item)))
+      (progn
+        ;; The line of the image is several rows high, and so is a cursor on
+        ;; it: an empty line above it, where the cursor starts, as above the
+        ;; default text.
+        (with-point ((start point))
+          (insert-character (line-start start) #\Newline))
+        (insert-character point #\Newline)
+        (when (splash-image-caption item)
+          (insert-character point #\Newline)
+          (insert-string point (create-centered-string (splash-image-caption item))
+                         :attribute (item-attribute item))
+          (insert-character point #\Newline)))
+      (progn
+        (unless (selected-splash item)
+          (setf (selected-splash item) 
+                (nth (random (length (splash-texts item))) (splash-texts item))))
+        (dolist (line (str:lines (selected-splash item)))
+          (insert-string point (create-centered-string line) :attribute (item-attribute item))
+          (insert-character point #\Newline)))))
 
 ;; Url
 (defclass dashboard-url (dashboard-item)

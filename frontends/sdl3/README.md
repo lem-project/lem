@@ -153,6 +153,14 @@ Its buttons are `lem-sdl3/ui-toolbar:*toolbar-items*`: each is a
 [Font Awesome 4](https://fontawesome.com/v4/icons/) code point, a label (its
 tooltip) and a command, or `:separator` for a divider.
 
+### Title bar
+
+`M-x sdl3-toggle-titlebar` shows or hides a title bar above the rest of the
+chrome, after Zed's: the current project's name (click it to switch
+projects), its Git branch (click it for `legit-status`) and your avatar.
+The window's own title bar keeps the window controls. Set
+`(lem:config :sdl3-titlebar)` to show it at startup.
+
 ### Status bar
 
 `M-x sdl3-toggle-statusbar` shows or hides a status bar along the bottom of

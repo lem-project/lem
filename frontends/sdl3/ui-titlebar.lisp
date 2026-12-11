@@ -2,6 +2,7 @@
   (:use :cl)
   (:local-nicknames (:chrome :lem-sdl3/chrome)
                     (:display :lem-sdl3/display)
+                    (:ffi :lem-sdl3/ffi)
                     (:git :lem-sdl3/ui-git)
                     (:theme :lem-sdl3/ui-theme)
                     (:tooltip :lem-sdl3/ui-tooltip)
@@ -13,8 +14,11 @@
            :project-name)
   (:documentation "A title bar along the top of the SDL3 window, above the
 rest of the chrome, after Zed's: the current project's name and Git branch
-at the left, and the user's avatar at the right.  The window's own title
-bar keeps the window controls."))
+at the left, and the user's avatar at the right.  On macOS it takes the
+place of the window's own title bar, as Zed's does: that one is made
+transparent, leaving the window controls over this bar, which is made as
+high as it was, so that they are centred in it, and starts after them.
+Dragging it moves the window, as the window's own did."))
 (in-package :lem-sdl3/ui-titlebar)
 
 (defvar *titlebar* nil
@@ -25,6 +29,10 @@ bar keeps the window controls."))
 
 (defparameter *code-branch-icon* #xf126
   "Font Awesome's code branch icon.")
+
+(defparameter *controls-gap* 12
+  "The room between the window controls and the bar's first item, in
+points.")
 
 (defclass titlebar (tooltip:tooltip-surface) ()
   (:default-initargs :side :top :order -30)
@@ -64,10 +72,45 @@ bar keeps the window controls."))
                                                            :color (theme:color colors :text)))))
                         :padding (* 2 scale))))
 
+(defun native-window (display)
+  (ffi:cocoa-window (display:display-window display)))
+
+(defun native-titlebar (display)
+  "The height of DISPLAY's window's own title bar and how far its controls
+reach, in points, when this bar is in its place (see set-native-titlebar),
+or NIL, as in full screen, where it has none.  Called on the main thread."
+  (let ((nswindow (native-window display)))
+    ;; Again on each build: leaving full screen gives the window its own
+    ;; title bar back.
+    (lem-darwin/titlebar:set-transparent-titlebar nswindow t)
+    (lem-darwin/titlebar:titlebar-metrics nswindow)))
+
+(defun set-native-titlebar (transparent)
+  "Leave the window's own title bar transparent, its controls over this
+bar, when TRANSPARENT; otherwise give it back."
+  (alexandria:when-let ((display (display:current-display)))
+    (ffi:in-main-thread ()
+      (lem-darwin/titlebar:set-transparent-titlebar (native-window display) transparent))))
+
+(defun fit-native-titlebar (titlebar height)
+  "Make TITLEBAR as high as the window's own title bar, HEIGHT points (or
+NIL for none), whose place it takes, so that the window controls are
+centred in it."
+  (let ((size (if height (round height) *titlebar-height*)))
+    (unless (= size (chrome:surface-size titlebar))
+      (lem:send-event (lambda () (chrome:resize-surface titlebar size))))))
+
 (defun build-titlebar (surface width height scale)
-  "The title bar's elements: project and branch at the left, the avatar at
-the right, over a one-point rule."
+  "The title bar's elements: project and branch at the left, after the
+window controls, the avatar at the right, over a one-point rule."
   (declare (ignore width height))
+  (multiple-value-bind (native-height controls) (native-titlebar (display:current-display))
+    (fit-native-titlebar surface native-height)
+    (titlebar-elements surface scale (if controls (round (+ controls *controls-gap*)) 0))))
+
+(defun titlebar-elements (surface scale controls)
+  "The title bar's elements, its first item CONTROLS points from the left
+edge (past the window controls)."
   (let* ((colors (theme:theme-colors (display:current-display)))
          (buffer (lem:current-buffer))
          (root (git:project-root buffer))
@@ -78,7 +121,8 @@ the right, over a one-point rule."
                 :children
                 (list (ui:element
                        :width :grow :height :grow :align-y :center
-                       :padding (list 0 (* 8 scale)) :gap (* 2 scale)
+                       :padding (list 0 (* 8 scale) 0 (* (max 8 controls) scale))
+                       :gap (* 2 scale)
                        :children
                        (list (theme:ghost-button
                               surface :project colors
@@ -105,14 +149,16 @@ the right, over a one-point rule."
   "Show the title bar along the top of the window."
   (unless *titlebar*
     (setf *titlebar* (make-instance 'titlebar :size *titlebar-height* :build #'build-titlebar))
-    (chrome:register-surface *titlebar*)))
+    (chrome:register-surface *titlebar*)
+    (set-native-titlebar t)))
 
 (defun hide-titlebar ()
   "Hide the title bar, giving its room back to the editor."
   (alexandria:when-let ((titlebar *titlebar*))
     (tooltip:forget-surface titlebar)
     (setf *titlebar* nil)
-    (chrome:unregister-surface titlebar)))
+    (chrome:unregister-surface titlebar)
+    (set-native-titlebar nil)))
 
 (lem:define-command sdl3-toggle-titlebar () ()
   "Show or hide the SDL3 frontend's title bar."

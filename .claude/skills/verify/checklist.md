@@ -199,3 +199,12 @@ anything. Keep the list short enough to read before each commit.
   the kind.
 - **Origin:** moving off the scrollbar or minimap signalled "The value NIL
   is not of type REAL" from `bar-at`.
+
+### The macOS window leaving full screen
+- **Trigger:** a change to `frontends/darwin/titlebar.lisp` or to how the
+  SDL3 title bar sets up the native window.
+- **Check:** with the title bar shown, enter full screen
+  (`SDL_SetWindowFullscreen`) and leave it, and confirm the window has one
+  title bar, the traffic lights inside the chrome's, not a native one over it.
+- **Origin:** macOS gives a window its title bar back when it leaves full
+  screen, which left the chrome's title bar under a native one.

@@ -158,9 +158,19 @@ file:
 | Minimap | `sdl3-toggle-minimap` | `:sdl3-minimap` |
 | Status bar | `sdl3-toggle-statusbar` | `:sdl3-statusbar` |
 | Modeline | `sdl3-toggle-chrome-modeline` | `:sdl3-modeline` (`:text` for Lem's) |
+| Line numbers | `toggle-line-numbers` | `:sdl3-line-numbers` |
+| Indent guides | `sdl3-toggle-indent-guides` | `:sdl3-indent-guides` |
+| Project panel | `sdl3-toggle-panel` `project` | `:sdl3-project-panel` |
 
 The scrollbars stay on while the minimap is on, since it is drawn beside
 them.
+
+On macOS the title bar takes the place of the window's own, as Zed's does:
+the window controls sit at its left end, and dragging it moves the window.
+With the title bar hidden, the window gets its own title bar back.
+Line numbers and the current line's band are styled after the theme
+unless you set `highlight-line-color` yourself; Lem's frame tab bar
+(frame-multiplexer) is hidden while there is only one frame.
 
 ### Toolbar
 

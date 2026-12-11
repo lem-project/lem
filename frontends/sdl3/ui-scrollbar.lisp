@@ -323,7 +323,7 @@ scrollbars too."
 (lem:add-hook lem:*after-init-hook*
               (lambda ()
                 (when (display:current-display)
-                  (when (lem:config :sdl3-minimap)
+                  (when (lem:config :sdl3-minimap t)
                     (setf *minimap* t))
-                  (when (or (lem:config :sdl3-scrollbars) *minimap*)
+                  (when (or (lem:config :sdl3-scrollbars t) *minimap*)
                     (show-scrollbars)))))

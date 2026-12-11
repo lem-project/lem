@@ -137,18 +137,38 @@ The SDL3 frontend can draw UI chrome in pixels around the editor: bands
 along the edges of the window that the editor's cells make room for, and
 modal dialogs over it.
 
+### Turning chrome on and off
+
+All of the chrome below is shown at startup. Each element has a command
+that shows or hides it while Lem runs, and a config key that is read at
+startup. To start without an element, set its key to `nil` in your init
+file:
+
+```common-lisp
+(setf (lem:config :sdl3-minimap) nil)
+```
+
+| Element | Command | Config key |
+|---|---|---|
+| Title bar | `sdl3-toggle-titlebar` | `:sdl3-titlebar` |
+| Tab bar | `sdl3-toggle-tabbar` | `:sdl3-tabbar` |
+| Toolbar | `sdl3-toggle-toolbar` | `:sdl3-toolbar` |
+| Diff gutter | `sdl3-toggle-gutter` | `:sdl3-gutter` |
+| Scrollbars | `sdl3-toggle-scrollbars` | `:sdl3-scrollbars` |
+| Minimap | `sdl3-toggle-minimap` | `:sdl3-minimap` |
+| Status bar | `sdl3-toggle-statusbar` | `:sdl3-statusbar` |
+| Modeline | `sdl3-toggle-chrome-modeline` | `:sdl3-modeline` (`:text` for Lem's) |
+
+The scrollbars stay on while the minimap is on, since it is drawn beside
+them.
+
 ### Toolbar
 
 `M-x sdl3-toggle-toolbar` shows or hides a toolbar over the editor, after
 Zed's: breadcrumbs at the left, the current file's path in its project
 (click it to find a file in the project) and the definition the cursor is
 in (click it to go to another), and quick-action buttons at the right.
-Resting the pointer on a button shows its name and key binding. To show it
-at startup, add this to your init file:
-
-```common-lisp
-(setf (lem:config :sdl3-toolbar) t)
-```
+Resting the pointer on a button shows its name and key binding.
 
 The quick actions are `lem-sdl3/ui-toolbar:*toolbar-items*`: each is a
 [Font Awesome 4](https://fontawesome.com/v4/icons/) code point, a label (its
@@ -160,8 +180,7 @@ from Lem's detective, in modes that tell it how to find them.
 `M-x sdl3-toggle-titlebar` shows or hides a title bar above the rest of the
 chrome, after Zed's: the current project's name (click it to switch
 projects), its Git branch (click it for `legit-status`) and your avatar.
-The window's own title bar keeps the window controls. Set
-`(lem:config :sdl3-titlebar)` to show it at startup.
+The window's own title bar keeps the window controls.
 
 ### Tab bar
 
@@ -170,16 +189,14 @@ each file you open, in the order you opened them, with its icon, its name
 colored by its Git status, and a close button (a dot while it's modified).
 The current buffer's tab joins the editor below it. The wheel scrolls the
 tabs when they don't fit. The arrows go back (`go-back-global`) and forward
-(`sdl3-go-forward`) through the places you jumped from. Set
-`(lem:config :sdl3-tabbar)` to show it at startup.
+(`sdl3-go-forward`) through the places you jumped from.
 
 ### Diff gutter
 
 `M-x sdl3-toggle-gutter` draws Git diff bars along the left edge of each
 window, after Zed's gutter: green beside lines added since `HEAD`, yellow
 beside lines changed, and a red wedge where lines were removed. They follow
-the buffer as you edit it, before you save. Set `(lem:config :sdl3-gutter)`
-to show them at startup. Lem's own gutter (`line-numbers-mode`) is
+the buffer as you edit it, before you save. Lem's own gutter (`line-numbers-mode`) is
 unchanged.
 
 ### Scrollbars and minimap
@@ -190,17 +207,14 @@ and the lines changed since Git's `HEAD` (green added, yellow changed, red
 removed). Drag the thumb, or click the track to jump there.
 `M-x sdl3-toggle-minimap` adds a minimap beside each scrollbar: a sketch of
 the buffer's lines with the part the window shows highlighted, which you
-can drag too. They lie over the window's rightmost columns. Set
-`(lem:config :sdl3-scrollbars)` or `(lem:config :sdl3-minimap)` to show them
-at startup.
+can drag too. They lie over the window's rightmost columns.
 
 ### Status bar
 
 `M-x sdl3-toggle-statusbar` shows or hides a status bar along the bottom of
 the window, after Zed's: the cursor's line and column (click it to go to a
-line), the indentation, line endings, encoding and major mode. Set
-`(lem:config :sdl3-statusbar)` to show it at startup. Add your own items to
-`lem-sdl3/ui-statusbar:*statusbar-items*`.
+line), the indentation, line endings, encoding and major mode. Add your own
+items to `lem-sdl3/ui-statusbar:*statusbar-items*`.
 
 ### Modeline
 

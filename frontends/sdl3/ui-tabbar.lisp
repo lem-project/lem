@@ -243,5 +243,5 @@ first one scrolled to, then room, each over a rule but the current tab."
 
 (lem:add-hook lem:*after-init-hook*
               (lambda ()
-                (when (and (lem:config :sdl3-tabbar) (display:current-display))
+                (when (and (lem:config :sdl3-tabbar t) (display:current-display))
                   (show-tabbar))))

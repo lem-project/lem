@@ -215,5 +215,5 @@ breadcrumbs and the quick actions over a one-point rule along its bottom."
 
 (lem:add-hook lem:*after-init-hook*
               (lambda ()
-                (when (and (lem:config :sdl3-toolbar) (display:current-display))
+                (when (and (lem:config :sdl3-toolbar t) (display:current-display))
                   (show-toolbar))))

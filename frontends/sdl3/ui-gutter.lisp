@@ -100,5 +100,5 @@ the row after them (ROWS 0)."
 
 (lem:add-hook lem:*after-init-hook*
               (lambda ()
-                (when (and (lem:config :sdl3-gutter) (display:current-display))
+                (when (and (lem:config :sdl3-gutter t) (display:current-display))
                   (show-gutter))))

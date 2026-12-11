@@ -153,5 +153,5 @@ items."
 
 (lem:add-hook lem:*after-init-hook*
               (lambda ()
-                (when (and (lem:config :sdl3-statusbar) (display:current-display))
+                (when (and (lem:config :sdl3-statusbar t) (display:current-display))
                   (show-statusbar))))

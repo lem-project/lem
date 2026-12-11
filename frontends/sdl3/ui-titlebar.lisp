@@ -122,5 +122,5 @@ the right, over a one-point rule."
 
 (lem:add-hook lem:*after-init-hook*
               (lambda ()
-                (when (and (lem:config :sdl3-titlebar) (display:current-display))
+                (when (and (lem:config :sdl3-titlebar t) (display:current-display))
                   (show-titlebar))))

@@ -161,6 +161,16 @@ projects), its Git branch (click it for `legit-status`) and your avatar.
 The window's own title bar keeps the window controls. Set
 `(lem:config :sdl3-titlebar)` to show it at startup.
 
+### Tab bar
+
+`M-x sdl3-toggle-tabbar` shows or hides a tab bar, after Zed's: a tab for
+each file you open, in the order you opened them, with its icon, its name
+colored by its Git status, and a close button (a dot while it's modified).
+The current buffer's tab joins the editor below it. The wheel scrolls the
+tabs when they don't fit. The arrows go back (`go-back-global`) and forward
+(`sdl3-go-forward`) through the places you jumped from. Set
+`(lem:config :sdl3-tabbar)` to show it at startup.
+
 ### Status bar
 
 `M-x sdl3-toggle-statusbar` shows or hides a status bar along the bottom of

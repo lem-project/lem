@@ -31,19 +31,29 @@ it (see sweep-text-cache)."
   "COLOR as a lem color, from a lem color or a name or #RRGGBB string."
   (if (stringp color) (lem:parse-color color) color))
 
+(defun icon-font-of-size (size)
+  "Font Awesome opened at SIZE."
+  (or (gethash size *icon-fonts*)
+      (setf (gethash size *icon-fonts*)
+            (ffi:open-font (lem-sdl3/resource:get-resource-pathname
+                            "resources/fonts/fontawesome.ttf")
+                           size))))
+
 (defun display-font-of (display font)
   "The font pointer DISPLAY draws the UI font named FONT in: :UI is
-proportional, :MONO the editor's own, and :ICON Font Awesome, whose icons
-are its private-use characters (U+F000 on), at the editor's size."
-  (ecase font
-    (:ui (display:display-variable-pitch-font display))
-    (:mono (display:display-latin-font display))
-    (:icon (let ((size (lem-sdl3/font:font-config-size (display:display-font-config display))))
-             (or (gethash size *icon-fonts*)
-                 (setf (gethash size *icon-fonts*)
-                       (ffi:open-font (lem-sdl3/resource:get-resource-pathname
-                                       "resources/fonts/fontawesome.ttf")
-                                      size)))))))
+proportional, :MONO the editor's own, :ICON Font Awesome, whose icons are
+its private-use characters (U+F000 on), and (:LEM-ICON CODE) the font Lem
+registered its icon CODE with (as file icons are), all at the editor's
+size."
+  (flet ((size () (lem-sdl3/font:font-config-size (display:display-font-config display))))
+    (if (consp font)
+        (ecase (first font)
+          (:lem-icon (or (lem-sdl3/icon-font:icon-font (code-char (second font)) (size))
+                         (icon-font-of-size (size)))))
+        (ecase font
+          (:ui (display:display-variable-pitch-font display))
+          (:mono (display:display-latin-font display))
+          (:icon (icon-font-of-size (size)))))))
 
 (defun display-measure-function (display)
   "A measure function for ui-layout:layout that measures text in DISPLAY's

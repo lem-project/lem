@@ -19,3 +19,19 @@
   (loop :for (side function) :in statusbar:*statusbar-items*
         :do (ok (member side '(:left :right)))
             (ok (fboundp function) (format nil "~A" function))))
+
+(defun two-items (&rest arguments)
+  (declare (ignore arguments))
+  (list (lem-sdl3/ui-layout:element) (lem-sdl3/ui-layout:element)))
+
+(defun no-item (&rest arguments)
+  (declare (ignore arguments))
+  nil)
+
+(defun one-item (&rest arguments)
+  (declare (ignore arguments))
+  (lem-sdl3/ui-layout:element))
+
+(deftest an-item-may-give-several-elements
+  (let ((statusbar:*statusbar-items* '((:left two-items) (:left no-item) (:left one-item))))
+    (ok (= 3 (length (statusbar::side-items :left nil nil 1))))))

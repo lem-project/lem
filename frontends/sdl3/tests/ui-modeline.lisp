@@ -24,3 +24,46 @@
         (lem-sdl3/ui-modeline::attribute-colors attribute)
       (ok (lem:color-equal (lem:parse-color "#0000ff") foreground))
       (ok (lem:color-equal (lem:parse-color "#ff0000") background)))))
+
+(deftest the-status-bar-leaves-out-what-the-chrome-shows
+  (flet ((item (element) (list "x" element :left nil)))
+    (let ((items (mapcar #'item '(lem:modeline-write-info lem:modeline-name
+                                  lem:modeline-major-mode lem:modeline-minor-modes
+                                  lem:modeline-position lem:modeline-posline
+                                  some-status-element))))
+      (ok (equal '(lem:modeline-minor-modes some-status-element)
+                 (mapcar #'second (lem-sdl3/ui-modeline::status-items items nil)))
+          "the name, mode, position and modified mark are shown elsewhere")
+      (ok (equal '(lem:modeline-write-info lem:modeline-minor-modes some-status-element)
+                 (mapcar #'second (lem-sdl3/ui-modeline::status-items items t)))
+          "the lock of a read-only buffer stays"))))
+
+(deftest the-modeline-s-items-sit-between-the-status-bar-s-own
+  (let ((items lem-sdl3/ui-statusbar:*statusbar-items*))
+    (ok (find 'lem-sdl3/ui-modeline::modeline-left items :key #'second))
+    (ok (< (position 'lem-sdl3/ui-modeline::modeline-right items :key #'second)
+           (position 'lem-sdl3/ui-statusbar::cursor-position items :key #'second))
+        "the modeline's right items come before the cursor position")
+    (ok (= 1 (count 'lem-sdl3/ui-modeline::modeline-left items :key #'second)))))
+
+(deftest status-items-take-the-status-bar-s-colours-for-the-modeline-s
+  (multiple-value-bind (foreground background)
+      (lem-sdl3/ui-modeline::attribute-colors (lem:ensure-attribute 'lem:modeline))
+    (let* ((muted (lem:make-color 1 2 3))
+           (surface (lem:make-color 4 5 6))
+           (colors (list :muted muted :surface surface))
+           (plain (lem-sdl3/ui-modeline::status-item
+                   (list "x" 'e :left (lem:make-attribute :foreground foreground
+                                                          :background background))
+                   colors))
+           (own (lem-sdl3/ui-modeline::status-item
+                 (list "x" 'e :left (lem:make-attribute :foreground "#ff0000"
+                                                        :background "#00ff00"))
+                 colors)))
+      (ok (lem:color-equal muted (lem:attribute-foreground-color (fourth plain)))
+          "the modeline's text colour becomes the status bar's")
+      (ok (lem:color-equal surface (lem:attribute-background-color (fourth plain)))
+          "and its background the bar's, so it is no badge")
+      (ok (lem:color-equal (lem:parse-color "#00ff00")
+                           (lem:attribute-background-color (fourth own)))
+          "a colour of the element's own stays"))))

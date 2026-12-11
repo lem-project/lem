@@ -10,7 +10,8 @@
            :hide-statusbar
            :statusbar-shown-p
            :sdl3-toggle-statusbar
-           :status-item)
+           :status-item
+           :status-window)
   (:documentation "A status bar along the bottom of the SDL3 window, after
 Zed's: the cursor's line and column, the indentation, line endings,
 encoding and major mode of the current buffer at the right, and room at the
@@ -25,8 +26,9 @@ left for buttons other chrome adds (see *statusbar-items*)."))
     (:right language))
   "The status bar's items, each (SIDE FUNCTION): SIDE is :LEFT or :RIGHT and
 FUNCTION is called with the surface, the colours (see
-lem-sdl3/ui-theme:theme-colors) and the display's scale on the editor's
-current buffer to return an element, or NIL for none.  Each side's items go
+lem-sdl3/ui-theme:theme-colors) and the display's scale, of the window
+status-window gives, to return an element, a list of elements, or NIL for
+none.  Each side's items go
 in this order, left to right.")
 
 (defvar *statusbar* nil
@@ -66,9 +68,23 @@ pointer rests on it."
                                            (lem:call-command command nil)
                                            (lem:redraw-display))))))
 
+(defun status-window ()
+  "The window the status bar tells of: the current one, or while a prompt
+is open, the window it was opened from."
+  (let ((window (lem:current-window)))
+    (if (lem:floating-window-p window)
+        (alexandria:if-let ((prompt (lem/prompt-window:current-prompt-window)))
+          (lem:caller-of-prompt-window prompt)
+          window)
+        window)))
+
+(defun status-buffer ()
+  "The buffer of the status window (see status-window)."
+  (lem:window-buffer (status-window)))
+
 (defun cursor-position (surface colors scale)
   "The cursor's line and column, as Zed shows them."
-  (let ((point (lem:current-point)))
+  (let ((point (lem:window-point (status-window))))
     (status-item surface :position colors scale
                  (format nil "~D:~D" (lem:line-number-at-point point)
                          (1+ (lem:point-column point)))
@@ -76,7 +92,7 @@ pointer rests on it."
 
 (defun indentation (surface colors scale)
   "Tabs or spaces, and how wide."
-  (let ((buffer (lem:current-buffer)))
+  (let ((buffer (status-buffer)))
     (status-item surface :indentation colors scale
                  (format nil "~:[Spaces~;Tabs~]: ~D"
                          (lem:variable-value 'lem:indent-tabs-mode :default buffer)
@@ -85,7 +101,7 @@ pointer rests on it."
 
 (defun line-endings (surface colors scale)
   "The line endings the buffer is saved with."
-  (alexandria:when-let ((encoding (lem:buffer-encoding (lem:current-buffer))))
+  (alexandria:when-let ((encoding (lem:buffer-encoding (status-buffer))))
     (status-item surface :line-endings colors scale
                  (string-upcase (string (lem:encoding-end-of-line encoding)))
                  :tooltip "Line Endings")))
@@ -97,20 +113,23 @@ pointer rests on it."
 
 (defun encoding (surface colors scale)
   "The buffer's character encoding."
-  (alexandria:when-let ((encoding (lem:buffer-encoding (lem:current-buffer))))
+  (alexandria:when-let ((encoding (lem:buffer-encoding (status-buffer))))
     (status-item surface :encoding colors scale (encoding-name encoding)
                  :tooltip "Encoding")))
 
 (defun language (surface colors scale)
   "The buffer's major mode."
   (status-item surface :language colors scale
-               (lem:mode-name (lem:buffer-major-mode (lem:current-buffer)))
+               (lem:mode-name (lem:buffer-major-mode (status-buffer)))
                :tooltip "Major Mode"))
 
 (defun side-items (side surface colors scale)
+  "The elements of the items of *statusbar-items* on SIDE: an item's
+function may return one element, a list of them, or NIL."
   (loop :for (item-side function) :in *statusbar-items*
         :when (eq side item-side)
-          :collect (funcall function surface colors scale)))
+          :append (let ((result (funcall function surface colors scale)))
+                    (if (listp result) result (list result)))))
 
 (defun build-statusbar (surface width height scale)
   "The status bar's elements: a one-point rule along its top over a row of

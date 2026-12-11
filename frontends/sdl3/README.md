@@ -157,7 +157,7 @@ file:
 | Scrollbars | `sdl3-toggle-scrollbars` | `:sdl3-scrollbars` |
 | Minimap | `sdl3-toggle-minimap` | `:sdl3-minimap` |
 | Status bar | `sdl3-toggle-statusbar` | `:sdl3-statusbar` |
-| Modeline | `sdl3-toggle-chrome-modeline` | `:sdl3-modeline` (`:text` for Lem's) |
+| Modeline | `sdl3-toggle-chrome-modeline` | `:sdl3-modeline`: `:merged` (default), `:chrome` or `:text` |
 | Line numbers | `toggle-line-numbers` | `:sdl3-line-numbers` |
 | Indent guides | `sdl3-toggle-indent-guides` | `:sdl3-indent-guides` |
 | Project panel | `sdl3-toggle-panel` `project` | `:sdl3-project-panel` |
@@ -228,7 +228,23 @@ items to `lem-sdl3/ui-statusbar:*statusbar-items*`.
 
 ### Modeline
 
-Each window's modeline is drawn as chrome: a flat bar under a hairline, in
+As in Zed, windows have no modeline of their own: the status bar shows the
+current window's modeline elements (the minor modes, the REPL's package and
+connection, and those extensions add), between the panel buttons and its
+own items. It leaves out what the rest of the chrome shows already: the
+buffer's name (the tab and the breadcrumbs), its major mode and the cursor's
+position (the status bar's own items), the scroll position (the scrollbar)
+and whether it is modified (the tab); a read-only buffer still gets a lock.
+While a prompt is open, the status bar tells of the window it was opened
+from. Windows one above the other are divided by a hairline, which you drag
+to resize them.
+
+To give each window its modeline back, set `:sdl3-modeline` to `:chrome` or
+`:text` and restart Lem; hiding the status bar at startup
+(`:sdl3-statusbar` `nil`) does too. The choice is made when Lem starts, as
+each window is made with or without a modeline row.
+
+With `:chrome`, each window's modeline is drawn as chrome: a flat bar under a hairline, in
 the UI font. It keeps the colors of Lem's modeline attributes (`modeline`,
 `modeline-inactive`, `modeline-name-attribute` and the others, and those an
 extension gives its elements), so a theme colors it as it colors the text
@@ -236,8 +252,8 @@ modeline; an element with a background of its own, such as the scroll
 position, is drawn as a rounded badge. It shows what Lem's modeline would
 (`modeline-format`, the window's own format and the status lists), so
 extensions that add to the modeline show up in it too, and dragging it still
-resizes the window. `M-x sdl3-toggle-chrome-modeline` switches back to Lem's
-text modeline; `(setf (lem:config :sdl3-modeline) :text)` starts with it.
+resizes the window. `M-x sdl3-toggle-chrome-modeline` switches between it and
+Lem's text modeline, which `:text` starts with.
 
 ### Docks and panels
 

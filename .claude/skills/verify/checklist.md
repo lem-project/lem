@@ -208,3 +208,18 @@ anything. Keep the list short enough to read before each commit.
   title bar, the traffic lights inside the chrome's, not a native one over it.
 - **Origin:** macOS gives a window its title bar back when it leaves full
   screen, which left the chrome's title bar under a native one.
+
+### SDL3 windows without modelines
+- **Trigger:** a change to how windows are laid out or separated when
+  `implementation-modeline-per-window-p` is false (`src/frame.lisp`,
+  `src/window/`, `frontends/sdl3/view.lisp`), or to the status bar's
+  modeline items.
+- **Check:** in the SDL3 frontend with the default `:sdl3-modeline`, split
+  the window with `C-x 2`, confirm a hairline divides the two and the status
+  bar shows the current window's modeline items, then drag the divider with
+  real mouse events and confirm the windows resize. Split with `C-x 3` too,
+  and open a prompt: the status bar keeps telling of the window it came
+  from. Start the ncurses frontend and confirm its windows keep a modeline
+  each.
+- **Origin:** the SDL3 status bar took over the per-window modelines, using
+  a core mode (no modeline per window) that had not been used before.

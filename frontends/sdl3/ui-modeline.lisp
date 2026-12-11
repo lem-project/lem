@@ -1,12 +1,15 @@
 (defpackage :lem-sdl3/ui-modeline
   (:use :cl)
   (:local-nicknames (:display :lem-sdl3/display)
+                    (:statusbar :lem-sdl3/ui-statusbar)
                     (:theme :lem-sdl3/ui-theme)
                     (:ui :lem-sdl3/ui-layout)
                     (:ui-render :lem-sdl3/ui-render)
                     (:view :lem-sdl3/view))
   (:export :*chrome-modeline*
            :modeline-items
+           :status-modeline-items
+           :merged-p
            :build-modeline
            :sdl3-toggle-chrome-modeline)
   (:documentation "Each window's modeline drawn as UI chrome, in the look of
@@ -14,7 +17,13 @@ the rest of the SDL3 frontend's: a flat bar under a hairline, its elements
 in the proportional UI font, in the colors of Lem's modeline attributes,
 an element with a background of its own as a rounded badge.  It takes the modeline's row, so everything that
 works on the modeline, such as dragging it to resize a window, still
-does."))
+does.
+
+By default windows have no modeline, as in Zed: the current window's
+modeline elements are shown in the status bar instead, without those the
+rest of the chrome already shows (see *status-duplicates*).  The
+:sdl3-modeline config, read at startup, chooses: :merged (the default),
+:chrome or :text for a modeline in each window."))
 (in-package :lem-sdl3/ui-modeline)
 
 (defvar *chrome-modeline* t
@@ -26,6 +35,14 @@ modeline.")
 
 (defparameter *lock-icon* #xf023 "Font Awesome's lock.")
 
+(defparameter *status-duplicates*
+  '(lem:modeline-name                   ; the tab and the breadcrumbs
+    lem:modeline-major-mode             ; the status bar's language
+    lem:modeline-position               ; the status bar's cursor position
+    lem:modeline-posline)               ; the scrollbar
+  "The modeline elements left out of the status bar, as the rest of the
+chrome shows them already.")
+
 (defun default-attribute (window)
   "The attribute WINDOW's modeline is drawn in, as in Lem's: modeline for
 the current window, modeline-inactive for the others."
@@ -34,30 +51,33 @@ the current window, modeline-inactive for the others."
                             'lem:modeline-inactive)))
 
 (defun merge-attributes (under over)
-  "OVER's attribute merged over UNDER's, either a name or NIL."
+  "OVER's attribute, either a name or NIL, merged over the attribute
+UNDER, or NIL."
   (let ((over (lem:ensure-attribute over nil)))
-    (if over (lem:merge-attribute under over) under)))
+    (cond ((null over) under)
+          ((null under) over)
+          (t (lem:merge-attribute under over)))))
 
-(defun modeline-items (window)
+(defun modeline-items (window &optional (default (default-attribute window)))
   "WINDOW's modeline as a list of (TEXT ELEMENT ALIGNMENT ATTRIBUTE): its
 elements' text, trimmed and without the empty ones, the element, :LEFT or
-:RIGHT, and the attribute Lem's text modeline would draw it in: the
-modeline's own, under the one the format gives the element, under the one
-the element asks for."
-  (let ((default (default-attribute window)))
-    (loop :for item :in (lem:modeline-elements window)
-          :for element := (if (consp item) (first item) item)
-          :append
-          (multiple-value-bind (text attribute alignment)
-              (lem:convert-modeline-element element window)
-            (let ((text (string-trim " " (princ-to-string (or text ""))))
-                  (alignment (or alignment (and (consp item) (third item)) :left)))
-              (unless (string= text "")
-                (list (list text element
-                            (if (eq alignment :right) :right :left)
-                            (merge-attributes
-                             (merge-attributes default (and (consp item) (second item)))
-                             attribute)))))))))
+:RIGHT, and the attribute Lem's text modeline would draw it in: DEFAULT,
+the modeline's own, under the one the format gives the element, under the
+one the element asks for.  With DEFAULT NIL, ATTRIBUTE is the element's
+own, or NIL if it has none."
+  (loop :for item :in (lem:modeline-elements window)
+        :for element := (if (consp item) (first item) item)
+        :append
+        (multiple-value-bind (text attribute alignment)
+            (lem:convert-modeline-element element window)
+          (let ((text (string-trim " " (princ-to-string (or text ""))))
+                (alignment (or alignment (and (consp item) (third item)) :left)))
+            (unless (string= text "")
+              (list (list text element
+                          (if (eq alignment :right) :right :left)
+                          (merge-attributes
+                           (merge-attributes default (and (consp item) (second item)))
+                           attribute))))))))
 
 (defun attribute-colors (attribute)
   "The foreground and background colors ATTRIBUTE draws in, swapped when it
@@ -70,7 +90,8 @@ is reversed."
 
 (defun item-element (window item bar scale)
   "The element of the modeline ITEM (see modeline-items) of WINDOW, in its
-attribute's colors: a rounded badge when its background is not BAR's."
+attribute's colors: a rounded badge when it has a background and that is
+not BAR's."
   (destructuring-bind (text element alignment attribute) item
     (declare (ignore alignment))
     (multiple-value-bind (foreground background) (attribute-colors attribute)
@@ -82,7 +103,7 @@ attribute's colors: a rounded badge when its background is not BAR's."
                           ((lem:buffer-modified-p buffer)
                            (ui:text-element "●" :color foreground))))
                   (ui:text-element text :color foreground))))
-        (if (and label (not (lem:color-equal background bar)))
+        (if (and label background (not (lem:color-equal background bar)))
             (ui:element :background background :radius (* 4 scale)
                         :padding (list (* 1 scale) (* 6 scale))
                         :children (list label))
@@ -111,6 +132,79 @@ and its items keep the colors of Lem's modeline attributes."
                                            ;; Lem lays the right ones out from the
                                            ;; right edge in, the first outermost.
                                            (reverse (side :right)))))))))
+
+(defun merged-p ()
+  "True if windows have no modeline of their own, their elements in the
+status bar instead."
+  (not (lem:frame-enable-window-modeline-per-window (lem:current-frame))))
+
+(defun status-items (items read-only)
+  "The modeline ITEMS (see modeline-items) the status bar shows: without
+*status-duplicates*, and with modeline-write-info only when READ-ONLY, as
+the tab shows whether the buffer is modified."
+  (remove-if (lambda (item)
+               (let ((element (second item)))
+                 (or (member element *status-duplicates*)
+                     (and (eq element 'lem:modeline-write-info) (not read-only)))))
+             items))
+
+(defun status-modeline-items (window)
+  "WINDOW's modeline items for the status bar (see status-items), in their
+elements' own attributes."
+  (status-items (modeline-items window nil)
+                (lem:buffer-read-only-p (lem:window-buffer window))))
+
+(defun set-colors (attribute)
+  "The foreground and background colours ATTRIBUTE sets, as it draws them
+(swapped when it is reversed), NIL for one it leaves to what is under it."
+  (if (null attribute)
+      (values nil nil)
+      (let ((foreground (lem:parse-color (lem:attribute-foreground attribute)))
+            (background (lem:parse-color (lem:attribute-background attribute))))
+        (if (lem:attribute-reverse attribute)
+            (values background foreground)
+            (values foreground background)))))
+
+(defun status-item (item colors)
+  "The modeline ITEM (see modeline-items) in the status bar's colours
+(COLORS, see lem-sdl3/ui-theme:theme-colors): a colour its attribute shares
+with the modeline's own is the status bar's, its text muted and its
+background the bar's (:surface), and the others are kept, so that an element that
+stands out on the modeline, as vi-mode's state does, stands out here."
+  (destructuring-bind (text element alignment attribute) item
+    (multiple-value-bind (modeline-foreground modeline-background)
+        (attribute-colors (lem:ensure-attribute 'lem:modeline))
+      (multiple-value-bind (foreground background) (set-colors attribute)
+        (flet ((own (color modeline)
+                 (and color (not (and modeline (lem:color-equal color modeline))) color)))
+          (list text element alignment
+                (lem:make-attribute
+                 :foreground (or (own foreground modeline-foreground)
+                                 (theme:color colors :muted))
+                 :background (or (own background modeline-background)
+                                 (theme:color colors :surface)))))))))
+
+(defun modeline-status (alignment colors scale)
+  "The status bar elements of the status window's modeline items aligned
+ALIGNMENT, in the order Lem's modeline lays them out, or NIL unless
+modelines are merged into the status bar."
+  (when (merged-p)
+    (let* ((window (statusbar:status-window))
+           (elements (loop :for item :in (status-modeline-items window)
+                           :when (eq alignment (third item))
+                             :collect (item-element window (status-item item colors)
+                                                    (theme:color colors :surface) scale))))
+      (if (eq alignment :right) (reverse elements) elements))))
+
+(defun modeline-left (surface colors scale)
+  "The status bar's left modeline items."
+  (declare (ignore surface))
+  (modeline-status :left colors scale))
+
+(defun modeline-right (surface colors scale)
+  "The status bar's right modeline items."
+  (declare (ignore surface))
+  (modeline-status :right colors scale))
 
 (defun view-text-cache (view)
   (or (gethash view *text-caches*)
@@ -153,3 +247,11 @@ pixels high."
               (lambda ()
                 (when (eq :text (lem:config :sdl3-modeline))
                   (setf *chrome-modeline* nil))))
+
+;; The modeline's left items after the dock's buttons at the left, its right
+;; ones before the status bar's own at the right.
+(unless (find 'modeline-left statusbar:*statusbar-items* :key #'second)
+  (setf statusbar:*statusbar-items*
+        (append (remove :right statusbar:*statusbar-items* :key #'first)
+                (list '(:left modeline-left) '(:right modeline-right))
+                (remove :left statusbar:*statusbar-items* :key #'first))))

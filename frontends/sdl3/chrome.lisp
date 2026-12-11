@@ -9,6 +9,8 @@
            :unregister-surface
            :surface-rects
            :surface-origin
+           :surface-order
+           :surface-registered-p
            :compute-insets
            :update-insets
            :render-chrome
@@ -70,6 +72,12 @@ coordinates (points on macOS): the display's scale turns it into pixels.")
                     :reader surface-render-function
                     :documentation "Called with the display, the surface's
 width and its height in pixels to draw it, by the default render-surface.")
+   (order :initarg :order
+          :initform 0
+          :reader surface-order
+          :documentation "Where the surface goes among the others on its
+edge: lower is outermost.  Surfaces of the same order go in the order they
+were registered.")
    (hit-test-p :initarg :hit-test-p
                :initform t
                :reader surface-hit-test-p
@@ -141,12 +149,17 @@ changed them, have the editor lay its windows out again at the new size."
       (lem:send-event (lambda () (lem:update-on-display-resized))))))
 
 (defun register-surface (surface)
-  "Add SURFACE to the window's chrome, after the surfaces already on its
-edge, and make room for it."
-  (setf *surfaces* (append (remove surface *surfaces*) (list surface)))
+  "Add SURFACE to the window's chrome, in its order (see surface-order)
+among the surfaces already on its edge, and make room for it."
+  (setf *surfaces* (stable-sort (append (remove surface *surfaces*) (list surface))
+                                #'< :key #'surface-order))
   (alexandria:when-let ((display (display:current-display)))
     (update-insets display))
   surface)
+
+(defun surface-registered-p (surface)
+  "True if SURFACE is part of the window's chrome."
+  (not (null (member surface *surfaces*))))
 
 (defun unregister-surface (surface)
   "Remove SURFACE from the window's chrome and give its room back to the

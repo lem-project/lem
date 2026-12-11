@@ -153,6 +153,14 @@ Its buttons are `lem-sdl3/ui-toolbar:*toolbar-items*`: each is a
 [Font Awesome 4](https://fontawesome.com/v4/icons/) code point, a label (its
 tooltip) and a command, or `:separator` for a divider.
 
+### Status bar
+
+`M-x sdl3-toggle-statusbar` shows or hides a status bar along the bottom of
+the window, after Zed's: the cursor's line and column (click it to go to a
+line), the indentation, line endings, encoding and major mode. Set
+`(lem:config :sdl3-statusbar)` to show it at startup. Add your own items to
+`lem-sdl3/ui-statusbar:*statusbar-items*`.
+
 ### Building chrome
 
 - `lem-sdl3/ui-layout` lays out a tree of elements: rows and columns sized
@@ -164,3 +172,7 @@ tooltip) and a command, or `:separator` for a divider.
   it is closed with. Tab moves the focus, Return clicks, Escape and C-g
   cancel, and `text-field` elements take typing.
 
+- `lem-sdl3/ui-theme` has the colors the chrome derives from the theme, and
+  Zed-style ghost buttons, dividers and hairlines.
+- `lem-sdl3/ui-tooltip:tooltip-surface` is a `ui-surface` whose elements
+  show tooltips; a method on `element-tooltip` gives their text.

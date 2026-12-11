@@ -94,3 +94,14 @@
          (chrome::*surfaces* (list bar tooltip)))
     (ok (eq bar (chrome::surface-at display 10 10)) "to the surface under it")
     (ok (null (chrome::surface-at display 10 300)) "or to the editor")))
+
+(deftest surfaces-keep-their-order-on-an-edge
+  (let* ((title (make-instance 'chrome:surface :side :top :size 10 :order -20))
+         (bar (make-instance 'chrome:surface :side :top :size 20 :order -10))
+         (chrome::*surfaces* '()))
+    (chrome:register-surface bar)
+    (chrome:register-surface title)
+    (ok (equal (rects chrome::*surfaces* (make-instance 'stub-display))
+               '((0 0 1000 10) (0 10 1000 20)))
+        "the lower order outermost, whatever order they came in")
+    (ok (chrome:surface-registered-p title))))

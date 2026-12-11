@@ -73,7 +73,10 @@
                (:file "ui-render")
                (:file "ui-surface")
                (:file "ui-dialog")
-               (:file "ui-toolbar"))
+               (:file "ui-theme")
+               (:file "ui-tooltip")
+               (:file "ui-toolbar")
+               (:file "ui-statusbar"))
   :in-order-to ((test-op (test-op "lem-sdl3/tests"))))
 
 (defsystem "lem-sdl3/tests"
@@ -96,7 +99,9 @@
                              (:file "ui-render")
                              (:file "ui-surface")
                              (:file "ui-dialog")
+                             (:file "ui-tooltip")
                              (:file "ui-toolbar")
+                             (:file "ui-statusbar")
                              (:file "cursor-blink")
                              (:file "rendering"))))
   :perform (test-op (op c) (symbol-call :rove '#:run c)))

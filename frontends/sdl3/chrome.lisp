@@ -12,6 +12,8 @@
            :surface-order
            :surface-registered-p
            :surface-hit-p
+           :surface-inner-p
+           :resize-surface
            :compute-insets
            :update-insets
            :render-chrome
@@ -71,7 +73,7 @@ last frame."))
 takes no room from them: a modal dialog's.")
    (size :initarg :size
          :initform 0
-         :reader surface-size
+         :accessor surface-size
          :documentation "The surface's thickness across its edge, in window
 coordinates (points on macOS): the display's scale turns it into pixels.")
    (render-function :initarg :render-function
@@ -79,6 +81,12 @@ coordinates (points on macOS): the display's scale turns it into pixels.")
                     :reader surface-render-function
                     :documentation "Called with the display, the surface's
 width and its height in pixels to draw it, by the default render-surface.")
+   (inner :initarg :inner
+          :initform nil
+          :reader surface-inner-p
+          :documentation "True for a top or bottom band that lies between
+the left and right bands, over or under the editor alone, as Zed's tab bar
+does between its docks; false for one across the whole window.")
    (order :initarg :order
           :initform 0
           :reader surface-order
@@ -124,32 +132,51 @@ X, Y and BUTTON by its default method, or NIL to ignore the mouse."))
                    :sum (surface-pixel-size surface display))))
     (list (side-total :top) (side-total :right) (side-total :bottom) (side-total :left))))
 
+(defun band-thickness (surfaces display side &optional (inner nil inner-given))
+  "What SURFACES on SIDE take from it, in pixels: the inner ones or the
+outer ones only when INNER is given."
+  (loop :for surface :in surfaces
+        :when (and (eq side (surface-side surface))
+                   (or (not inner-given) (eq (not inner) (not (surface-inner-p surface)))))
+          :sum (surface-pixel-size surface display)))
+
 (defun surface-rects (surfaces display)
   "Return where SURFACES lie on DISPLAY, as a list of (SURFACE X Y WIDTH
 HEIGHT) in pixels, bottom to top: the edge bands, then the overlays.  The
-top and bottom bands span the whole width; the left and right bands fill the
-height between them; an overlay covers everything."
+outer top and bottom bands span the whole width; the left and right bands
+fill the height between them; the inner top and bottom bands (see
+surface-inner-p) lie inside those, between the left and right bands, over
+and under the editor; an overlay covers everything."
   (let* ((width (display:display-width display))
          (height (display:display-height display))
-         (offsets (list :top 0 :bottom 0 :left 0 :right 0))
-         (insets (compute-insets surfaces display))
-         (middle-top (first insets))
-         (middle-height (max 0 (- height (first insets) (third insets)))))
+         (outer-top (band-thickness surfaces display :top nil))
+         (outer-bottom (band-thickness surfaces display :bottom nil))
+         (left (band-thickness surfaces display :left))
+         (right (band-thickness surfaces display :right))
+         (middle-height (max 0 (- height outer-top outer-bottom)))
+         (inner-width (max 0 (- width left right)))
+         (offsets (list :top 0 :bottom 0 :left 0 :right 0
+                        :inner-top outer-top :inner-bottom outer-bottom)))
     (loop :for surface :in (stable-sort (copy-list surfaces) #'<
                                         :key (lambda (surface)
                                                (if (eq :overlay (surface-side surface)) 1 0)))
           :for side := (surface-side surface)
+          :for key := (if (and (surface-inner-p surface) (member side '(:top :bottom)))
+                          (if (eq side :top) :inner-top :inner-bottom)
+                          side)
           :for size := (surface-pixel-size surface display)
-          :for offset := (getf offsets side 0)
+          :for offset := (getf offsets key 0)
           :collect (list* surface
-                          (ecase side
+                          (ecase key
                             (:overlay (list 0 0 width height))
                             (:top (list 0 offset width size))
                             (:bottom (list 0 (- height offset size) width size))
-                            (:left (list offset middle-top size middle-height))
-                            (:right (list (- width offset size) middle-top size middle-height))))
+                            (:inner-top (list left offset inner-width size))
+                            (:inner-bottom (list left (- height offset size) inner-width size))
+                            (:left (list offset outer-top size middle-height))
+                            (:right (list (- width offset size) outer-top size middle-height))))
           :unless (eq side :overlay)
-            :do (incf (getf offsets side) size))))
+            :do (incf (getf offsets key) size))))
 
 (defun update-insets (display)
   "Set DISPLAY's insets to what the registered surfaces take, and if that
@@ -167,6 +194,13 @@ among the surfaces already on its edge, and make room for it."
   (alexandria:when-let ((display (display:current-display)))
     (update-insets display))
   surface)
+
+(defun resize-surface (surface size)
+  "Make SURFACE SIZE points thick, and the editor fit what is left."
+  (unless (eql size (surface-size surface))
+    (setf (surface-size surface) size)
+    (alexandria:when-let ((display (display:current-display)))
+      (update-insets display))))
 
 (defun surface-registered-p (surface)
   "True if SURFACE is part of the window's chrome."

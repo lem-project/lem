@@ -105,3 +105,15 @@
                '((0 0 1000 10) (0 10 1000 20)))
         "the lower order outermost, whatever order they came in")
     (ok (chrome:surface-registered-p title))))
+
+(deftest inner-bands-lie-between-the-side-bands
+  (let* ((title (make-instance 'chrome:surface :side :top :size 10 :order -30))
+         (tabs (make-instance 'chrome:surface :side :top :size 20 :order -20 :inner t))
+         (dock (make-instance 'chrome:surface :side :left :size 100))
+         (status (make-instance 'chrome:surface :side :bottom :size 30))
+         (surfaces (list title tabs dock status)))
+    (ok (equal (rects surfaces (make-instance 'stub-display))
+               '((0 0 1000 10) (100 10 900 20) (0 10 100 760) (0 770 1000 30)))
+        "the dock reaches up to the title bar, the tabs are over the editor alone")
+    (ok (equal (chrome:compute-insets surfaces (make-instance 'stub-display)) '(30 0 30 100))
+        "and the editor is inside them all")))

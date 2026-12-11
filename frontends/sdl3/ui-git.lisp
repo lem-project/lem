@@ -4,6 +4,7 @@
            :git-root
            :current-branch
            :file-status
+           :repository-statuses
            :refresh-statuses
            :parse-porcelain
            :buffer-hunks
@@ -114,6 +115,20 @@ characters of the commit when none is, or NIL."
       (setf (gethash (namestring root) *statuses*)
             (list (get-universal-time) (if entry (second entry) (make-hash-table :test 'equal))))))
   (bt2:make-thread (lambda () (run-git-status root)) :name "ui-git status"))
+
+(defun repository-statuses (root)
+  "The changed files of the repository at ROOT, as a list of (PATH STATUS)
+sorted by path, PATH from ROOT (see parse-porcelain).  They are git
+status's last, refreshed as file-status's are."
+  (let ((entry (bt2:with-lock-held (*statuses-lock*)
+                 (gethash (namestring root) *statuses*))))
+    (when (or (null entry) (> (- (get-universal-time) (first entry)) *status-lifetime*))
+      (refresh-statuses root))
+    (when entry
+      (sort (loop :for path :being :the :hash-keys :of (second entry)
+                    :using (:hash-value status)
+                  :collect (list path status))
+            #'string< :key #'first))))
 
 (defun file-status (file)
   "FILE's Git status (see parse-porcelain), or NIL if it is unchanged or

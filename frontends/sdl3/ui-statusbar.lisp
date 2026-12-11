@@ -48,14 +48,18 @@ COMMAND), from the last frame.")
     (destructuring-bind (text command) tooltip
       (values text (and command (tooltip:command-keys command))))))
 
-(defun status-item (surface id colors scale text &key command tooltip on-click)
-  "A ghost text button for the status bar: TEXT, muted, that runs COMMAND or
+(defun status-item (surface id colors scale text &key command tooltip on-click icon selected)
+  "A ghost button for the status bar: TEXT, muted, or the Font Awesome ICON
+in its place, in the accent colour while SELECTED, that runs COMMAND or
 calls ON-CLICK when clicked and shows TOOLTIP (with COMMAND's key) when the
 pointer rests on it."
   (setf (gethash id *tooltips*) (and tooltip (list tooltip command)))
   (theme:ghost-button surface id colors
-                      (list (ui:text-element text :color (theme:color colors :muted)))
+                      (list (if icon
+                                (theme:icon-text icon (theme:color colors (if selected :accent :muted)))
+                                (ui:text-element text :color (theme:color colors :muted))))
                       :padding (list (* 2 scale) (* 6 scale)) :radius (* 4 scale)
+                      :selected selected
                       :on-click (or on-click
                                     (and command
                                          (lambda ()

@@ -43,7 +43,7 @@ COLUMN): each place the back button left.")
               :accessor tabbar-first-tab
               :documentation "The index of the leftmost tab shown: the wheel
 scrolls the tabs when they do not fit."))
-  (:default-initargs :side :top :order -20)
+  (:default-initargs :side :top :inner t :order -20)
   (:documentation "The tab bar's surface."))
 
 (defun tab-worthy-p (buffer)

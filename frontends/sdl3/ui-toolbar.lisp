@@ -13,6 +13,7 @@
            :toolbar-shown-p
            :breadcrumb-path
            :current-definition
+           :buffer-definitions
            :sdl3-toggle-toolbar)
   (:documentation "A toolbar along the top of the SDL3 window, after Zed's
 toolbar over the editor: breadcrumbs at the left, the current file's path
@@ -46,7 +47,7 @@ every frame.")
   "The side of a toolbar button's square, in window coordinates.")
 
 (defclass toolbar (tooltip:tooltip-surface) ()
-  (:default-initargs :side :top :order -10)
+  (:default-initargs :side :top :inner t :order -10)
   (:documentation "The toolbar's surface."))
 
 (defun run-command (command)
@@ -128,6 +129,24 @@ finds the definitions of its buffer, or NIL."
                         (setf best reference)))))
                 references))
      (and best (lem/detective:reference-name best)))))
+
+(defun buffer-definitions (buffer)
+  "BUFFER's definitions as Lem's detective finds them, when BUFFER is
+current, as a list of (NAME LINE KIND) in line order, KIND being one of
+the detective's: \"functions\", \"classes\", \"packages\", \"variables\",
+\"macros\" or \"misc\"."
+  (ignore-errors
+   (refresh-definitions buffer)
+   (let ((definitions '()))
+     (alexandria:when-let ((references (lem/detective:buffer-references buffer)))
+       (maphash (lambda (kind references)
+                  (dolist (reference references)
+                    (push (list (lem/detective:reference-name reference)
+                                (lem:line-number-at-point (lem/detective:reference-point reference))
+                                kind)
+                          definitions)))
+                references))
+     (sort definitions #'< :key #'second))))
 
 (defun breadcrumbs (surface colors scale)
   "The current file's path and definition, each a ghost button: the path

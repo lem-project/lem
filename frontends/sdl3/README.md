@@ -202,6 +202,24 @@ line), the indentation, line endings, encoding and major mode. Set
 `(lem:config :sdl3-statusbar)` to show it at startup. Add your own items to
 `lem-sdl3/ui-statusbar:*statusbar-items*`.
 
+### Docks and panels
+
+The status bar has a button for each of Zed's dock panels; click one to
+open or close it:
+
+- **Project**: a tree of the project's files, revealing the current one;
+  click a folder to open it, a file to visit it.
+- **Outline**: the current buffer's definitions, as Lem's detective finds
+  them; click one to go to it.
+- **Git**: the files changed since `HEAD`; click one to visit it.
+- **Terminal** and **Agent** run `terminal` and `claude-code`, which show
+  buffers of their own.
+
+The project, outline and Git panels share the left dock, one at a time.
+Drag a dock's inner edge to resize it. `M-x sdl3-toggle-panel` toggles one
+by name. Add your own with `lem-sdl3/ui-dock:register-panel` and a method on
+`build-panel`.
+
 ### Building chrome
 
 - `lem-sdl3/ui-layout` lays out a tree of elements: rows and columns sized

@@ -223,3 +223,14 @@ anything. Keep the list short enough to read before each commit.
   each.
 - **Origin:** the SDL3 status bar took over the per-window modelines, using
   a core mode (no modeline per window) that had not been used before.
+
+### SDL3 popups over split windows
+- **Trigger:** a change to how SDL3 draws floating windows
+  (`frontends/sdl3/ui-popups.lisp`, `view.lisp`) or to an overlay surface
+  over the editor (gutter, indent guides, scrollbars, minimap).
+- **Check:** split with `C-x 3` and `C-x 2`, open M-x with a completion list
+  and a popup menu that cross the split, and confirm no window's minimap,
+  scrollbar or gutter is drawn over them; click a popup where it covers a
+  minimap and confirm the minimap gets no event.
+- **Origin:** the chrome's overlays were drawn after the floating windows,
+  cutting popups off where they crossed another window's minimap.

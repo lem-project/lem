@@ -60,9 +60,10 @@ renderer held.")
 
 (defgeneric surface-hit-p (surface x y)
   (:documentation "True if the mouse at X, Y pixels from SURFACE's top-left
-corner is on SURFACE, rather than passing through to what is under it.
-Called on the main thread, so it may only read what SURFACE kept of the
-last frame."))
+corner is on SURFACE, rather than passing through to what is under it, or
+:EDITOR if it is on the editor's own drawing over the surfaces under it (a
+popup over a scrollbar), which the editor gets, not they.  Called on the
+main thread, so it may only read what SURFACE kept of the last frame."))
 
 (defclass surface ()
   ((side :initarg :side
@@ -236,11 +237,15 @@ over anything that reaches into it."
   "Return the topmost surface under PIXEL-X, PIXEL-Y on DISPLAY and the
 point's position from the surface's top-left corner, or NIL.  While an
 overlay is up, that is the overlay wherever the point is.  Surfaces the
-mouse passes through there (see surface-hit-p) are not found."
+mouse passes through there (see surface-hit-p) are not found, nor any under
+a surface that gives the point to the editor."
   (loop :for (surface x y width height) :in (reverse (surface-rects *surfaces* display))
-        :when (and (<= x pixel-x) (< pixel-x (+ x width))
-                   (<= y pixel-y) (< pixel-y (+ y height))
-                   (surface-hit-p surface (- pixel-x x) (- pixel-y y)))
+        :for hit := (and (<= x pixel-x) (< pixel-x (+ x width))
+                         (<= y pixel-y) (< pixel-y (+ y height))
+                         (surface-hit-p surface (- pixel-x x) (- pixel-y y)))
+        :when (eq hit :editor)
+          :return nil
+        :when hit
           :return (values surface (- pixel-x x) (- pixel-y y))))
 
 (defun surface-origin (surface display)

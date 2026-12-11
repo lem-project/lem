@@ -1,11 +1,13 @@
 (defpackage :lem-sdl3/ui-popups
   (:use :cl)
-  (:local-nicknames (:display :lem-sdl3/display)
+  (:local-nicknames (:chrome :lem-sdl3/chrome)
+                    (:display :lem-sdl3/display)
                     (:theme :lem-sdl3/ui-theme)
                     (:ui-render :lem-sdl3/ui-render)
                     (:view :lem-sdl3/view))
   (:export :*chrome-popups*
            :panel-rect
+           :inside-any-p
            :popup-background
            :sdl3-toggle-chrome-popups)
   (:documentation "Lem's floating windows with a border (the M-x prompt and
@@ -14,7 +16,12 @@ the chrome's popovers, after Zed's: a rounded panel a shade lighter than the
 editor, with a hairline outline and a soft shadow, rather than a box of
 lines, and the menu's selected row in the chrome's colours.  A prompt's
 completion list hangs from the prompt in the same panel, under a hairline,
-as Zed's command palette.  Side windows keep their own look."))
+as Zed's command palette.  Side windows keep their own look.
+
+The chrome over the editor (the gutter, indent guides, scrollbars and
+minimap) is drawn after the windows, so floating windows are drawn again
+over it, by an overlay of their own that gives the mouse over them to the
+editor."))
 (in-package :lem-sdl3/ui-popups)
 
 (defvar *chrome-popups* t
@@ -23,6 +30,18 @@ as Zed's command palette.  Side windows keep their own look."))
 (defvar *menu-colors* nil
   "The (FOREGROUND BACKGROUND) style-menu last gave the menu's selected row,
 so it changes only colours of its own, never a theme's or an init file's.")
+
+(defvar *floating-layer* nil
+  "The overlay that draws floating windows over the editor's chrome, while
+it is registered.")
+
+(defvar *floating-rects* '()
+  "The rectangles, as (X Y WIDTH HEIGHT) in pixels, the floating windows
+took in the last frame, for the mouse (read on the main thread).")
+
+(defparameter *floating-layer-order* 60
+  "The floating layer's order among the overlays: over the gutter (40),
+indent guides (45) and scrollbars (50), under tooltips (100).")
 
 (defparameter *panel-tint* 0.06
   "How far toward the text colour a popover's panel is from the editor's
@@ -128,6 +147,47 @@ under a prompt (SHAPE :DROP-CURTAIN), a hairline between the two."
           (draw-panel display x y width height (lem:floating-window-border-shape window))))
       (call-next-method)))
 
+(defclass floating-layer (chrome:surface) ()
+  (:default-initargs :side :overlay :order *floating-layer-order*)
+  (:documentation "Draws the floating windows again over the editor's
+chrome, and gives the mouse over them to the editor."))
+
+(defun inside-any-p (rects x y)
+  "True if X, Y is inside one of RECTS, each (X Y WIDTH HEIGHT)."
+  (loop :for (rx ry rw rh) :in rects
+        :thereis (and (<= rx x) (< x (+ rx rw)) (<= ry y) (< y (+ ry rh)))))
+
+(defun floating-rect (view display window)
+  "The rectangle WINDOW's VIEW takes on DISPLAY, its panel or border
+included, as (X Y WIDTH HEIGHT) in pixels."
+  (multiple-value-bind (x y width height) (view:view-pixel-rect view display)
+    (if (and (lem:window-border window) (< 0 (lem:window-border window)))
+        (multiple-value-list
+         (panel-rect x y width height
+                     (display:display-char-width display) (display:display-char-height display)
+                     (lem:floating-window-border-shape window)))
+        (list x y width height))))
+
+(defmethod chrome:render-surface ((layer floating-layer) display width height)
+  (declare (ignore width height))
+  (let ((rects '()))
+    (dolist (window (lem:frame-floating-windows (lem:current-frame)))
+      (let ((view (lem:window-view window)))
+        (when (and (typep view 'view:view) (not (lem:side-window-p window)))
+          (view:draw-window-border view display window)
+          (view:render-view-texture-to-display view display)
+          (push (floating-rect view display window) rects))))
+    (setf *floating-rects* rects)))
+
+(defmethod chrome:surface-hit-p ((layer floating-layer) x y)
+  (and (inside-any-p *floating-rects* x y) :editor))
+
+(defun show-floating-layer ()
+  "Draw floating windows over the editor's chrome."
+  (unless *floating-layer*
+    (setf *floating-layer* (make-instance 'floating-layer))
+    (chrome:register-surface *floating-layer*)))
+
 (defun style-menu (display)
   "Give the menus' selected row the chrome's colours on DISPLAY, unless the
 theme or an init file gave it colours of its own."
@@ -159,4 +219,5 @@ theme or an init file gave it colours of its own."
                 (unless (lem:config :sdl3-popups t)
                   (setf *chrome-popups* nil))
                 (when (display:current-display)
+                  (show-floating-layer)
                   (restyle))))

@@ -95,6 +95,25 @@
     (ok (eq bar (chrome::surface-at display 10 10)) "to the surface under it")
     (ok (null (chrome::surface-at display 10 300)) "or to the editor")))
 
+(defclass editor-patch (chrome:surface) ()
+  (:default-initargs :side :overlay :order 60)
+  (:documentation "An overlay that gives the points left of x 100 to the
+editor, as the floating windows' layer does over a popup."))
+
+(defmethod chrome:surface-hit-p ((surface editor-patch) x y)
+  (declare (ignore y))
+  (and (< x 100) :editor))
+
+(deftest a-surface-may-give-the-mouse-to-the-editor
+  (let* ((display (make-instance 'stub-display))
+         (scrollbar (make-instance 'chrome:surface :side :overlay :order 50))
+         (patch (make-instance 'editor-patch))
+         (chrome::*surfaces* (list scrollbar patch)))
+    (ok (null (chrome::surface-at display 10 10))
+        "over the patch, the editor gets it, not the surface under it")
+    (ok (eq scrollbar (chrome::surface-at display 500 10))
+        "elsewhere, the surface under it does")))
+
 (deftest surfaces-keep-their-order-on-an-edge
   (let* ((title (make-instance 'chrome:surface :side :top :size 10 :order -20))
          (bar (make-instance 'chrome:surface :side :top :size 20 :order -10))

@@ -70,6 +70,7 @@
                (:file "buffer-list-test")
                (:file "keymap")
                (:file "popup-window")
+               (:file "popup-menu")
                (:file "prompt")
                (:file "cursors")
                (:file "isearch")

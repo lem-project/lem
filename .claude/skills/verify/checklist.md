@@ -234,3 +234,13 @@ anything. Keep the list short enough to read before each commit.
   minimap and confirm the minimap gets no event.
 - **Origin:** the chrome's overlays were drawn after the floating windows,
   cutting popups off where they crossed another window's minimap.
+
+### Clicking popups
+- **Trigger:** a change to mouse dispatch (`src/mouse.lisp`), to separators
+  (`focus-separator-position`) or to how popup menus fill their buffer
+  (`src/ext/popup-menu.lisp`).
+- **Check:** click an item of a completion list and of a popup menu, one of
+  them where the popup covers a modeline or a window divider, and confirm
+  the item is chosen and no divider is dragged.
+- **Origin:** a press on a popup over a divider started a resize, because
+  separators were looked up before floating windows.

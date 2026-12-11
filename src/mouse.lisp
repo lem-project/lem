@@ -152,7 +152,17 @@ on the character under the pointer."
 
 (defmethod handle-button-1 ((window floating-window) x y clicks)
   (if (floating-window-focusable-p window)
-      (call-next-method)))
+      (call-next-method)
+      ;; A window that takes no focus, such as a popup menu, still runs
+      ;; what its text asks a click to do.
+      (let* ((point (get-point-from-window-with-coordinates window x y))
+             (callback (or (text-property-at point :click-callback)
+                           ;; Right of a line's text, its last character's.
+                           (and (end-line-p point)
+                                (not (start-line-p point))
+                                (text-property-at point :click-callback -1)))))
+        (when callback
+          (funcall callback window point)))))
 
 (defmethod handle-button-1 ((window window) x y clicks)
   (let* ((point (get-point-from-window-with-coordinates window x y))
@@ -193,11 +203,19 @@ on the character under the pointer."
 (defmethod handle-mouse-button-up (buffer mouse-event &key window)
   (declare (ignore window)))
 
+(defun over-popup-p (mouse-event)
+  "True if MOUSE-EVENT is over a floating window other than a side window,
+such as a popup menu, which is drawn over the windows' separators."
+  (let ((window (focus-mouse-event-window mouse-event)))
+    (and (floating-window-p window)
+         (not (side-window-p window)))))
+
 (defmethod handle-mouse-event ((mouse-event mouse-button-down))
   (multiple-value-bind (kind first-window second-window)
-      (focus-separator-position (current-frame)
-                                (mouse-event-x mouse-event)
-                                (mouse-event-y mouse-event))
+      (unless (over-popup-p mouse-event)
+        (focus-separator-position (current-frame)
+                                  (mouse-event-x mouse-event)
+                                  (mouse-event-y mouse-event)))
     (case kind
       (:vertical
        (handle-button-1 (make-instance 'window-vertical-separator

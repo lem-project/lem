@@ -92,6 +92,7 @@
                (:file "listener-mode")
                (:file "interface")
                (:file "attribute")
+               (:file "highlight-line")
                (:file "display-cache")
                (:file "visual-line")
                (:file "scroll-view")

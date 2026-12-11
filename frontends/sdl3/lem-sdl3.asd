@@ -84,7 +84,8 @@
                (:file "ui-gutter")
                (:file "ui-dock")
                (:file "ui-panels")
-               (:file "ui-modeline"))
+               (:file "ui-modeline")
+               (:file "ui-editor-style"))
   :in-order-to ((test-op (test-op "lem-sdl3/tests"))))
 
 (defsystem "lem-sdl3/tests"

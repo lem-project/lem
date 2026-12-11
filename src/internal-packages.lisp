@@ -693,7 +693,8 @@
    :do-each-cursors)
   ;; highlight-line.lisp
   (:export
-   :highlight-line)
+   :highlight-line
+   :highlight-line-color)
   ;; display/base.lisp
   (:export
    :wrap-line-character

@@ -5,6 +5,7 @@ RUN apt-get update && apt-get install -y \
     build-essential \
     libssl-dev \
     libenchant-2-dev \
+    libncurses-dev \
     git \
     nodejs \
     npm \

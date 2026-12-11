@@ -173,6 +173,18 @@ tabs when they don't fit. The arrows go back (`go-back-global`) and forward
 (`sdl3-go-forward`) through the places you jumped from. Set
 `(lem:config :sdl3-tabbar)` to show it at startup.
 
+### Scrollbars and minimap
+
+`M-x sdl3-toggle-scrollbars` shows a thin scrollbar over the right edge of
+each window, after Zed's. Its track marks the cursor, the search's matches
+and the lines changed since Git's `HEAD` (green added, yellow changed, red
+removed). Drag the thumb, or click the track to jump there.
+`M-x sdl3-toggle-minimap` adds a minimap beside each scrollbar: a sketch of
+the buffer's lines with the part the window shows highlighted, which you
+can drag too. They lie over the window's rightmost columns. Set
+`(lem:config :sdl3-scrollbars)` or `(lem:config :sdl3-minimap)` to show them
+at startup.
+
 ### Status bar
 
 `M-x sdl3-toggle-statusbar` shows or hides a status bar along the bottom of

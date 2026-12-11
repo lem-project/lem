@@ -35,6 +35,7 @@
    :copy-font
    :glyph-metrics
    :render-text-blended
+   :call-with-blending
    :render-text-solid
    ;; text engine
    :create-text-engine
@@ -490,6 +491,22 @@ sampling.  The texture keeps SDL's default blend mode, so alpha is honoured."
 
 (cffi:defcfun ("SDL_UpdateTexture" %update-texture) :bool
   (texture :pointer) (rect :pointer) (pixels :pointer) (pitch :int))
+
+(cffi:defcfun ("SDL_SetRenderDrawBlendMode" %set-render-draw-blend-mode) :bool
+  (renderer :pointer) (mode :uint32))
+
+(cffi:defcfun ("SDL_GetRenderDrawBlendMode" %get-render-draw-blend-mode) :bool
+  (renderer :pointer) (mode :pointer))
+
+(defun call-with-blending (renderer function)
+  "Call FUNCTION with RENDERER blending what it draws by its colours' alpha
+(SDL_BLENDMODE_BLEND), then put its blend mode back."
+  (cffi:with-foreign-object (previous :uint32)
+    (setf (cffi:mem-ref previous :uint32) 0)
+    (%get-render-draw-blend-mode renderer previous)
+    (%set-render-draw-blend-mode renderer 1)
+    (unwind-protect (funcall function)
+      (%set-render-draw-blend-mode renderer (cffi:mem-ref previous :uint32)))))
 
 (cffi:defcfun ("SDL_RenderGeometry" %render-geometry) :bool
   (renderer :pointer) (texture :pointer)

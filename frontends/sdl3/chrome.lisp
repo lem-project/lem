@@ -11,6 +11,7 @@
            :surface-origin
            :surface-order
            :surface-registered-p
+           :surface-hit-p
            :compute-insets
            :update-insets
            :render-chrome
@@ -55,6 +56,12 @@ renderer held.")
   (:method (surface display)
     (declare (ignore surface display))))
 
+(defgeneric surface-hit-p (surface x y)
+  (:documentation "True if the mouse at X, Y pixels from SURFACE's top-left
+corner is on SURFACE, rather than passing through to what is under it.
+Called on the main thread, so it may only read what SURFACE kept of the
+last frame."))
+
 (defclass surface ()
   ((side :initarg :side
          :reader surface-side
@@ -89,6 +96,10 @@ what is under it, such as a tooltip.")
                    :documentation "Called with surface-mouse-event's KIND,
 X, Y and BUTTON by its default method, or NIL to ignore the mouse."))
   (:documentation "A band of UI chrome along one edge of the window."))
+
+(defmethod surface-hit-p ((surface surface) x y)
+  (declare (ignore x y))
+  (surface-hit-test-p surface))
 
 (defmethod render-surface ((surface surface) display width height)
   (alexandria:when-let ((function (surface-render-function surface)))
@@ -191,11 +202,11 @@ over anything that reaches into it."
   "Return the topmost surface under PIXEL-X, PIXEL-Y on DISPLAY and the
 point's position from the surface's top-left corner, or NIL.  While an
 overlay is up, that is the overlay wherever the point is.  Surfaces the
-mouse passes through (see surface-hit-test-p) are never found."
+mouse passes through there (see surface-hit-p) are not found."
   (loop :for (surface x y width height) :in (reverse (surface-rects *surfaces* display))
-        :when (and (surface-hit-test-p surface)
-                   (<= x pixel-x) (< pixel-x (+ x width))
-                   (<= y pixel-y) (< pixel-y (+ y height)))
+        :when (and (<= x pixel-x) (< pixel-x (+ x width))
+                   (<= y pixel-y) (< pixel-y (+ y height))
+                   (surface-hit-p surface (- pixel-x x) (- pixel-y y)))
           :return (values surface (- pixel-x x) (- pixel-y y))))
 
 (defun surface-origin (surface display)

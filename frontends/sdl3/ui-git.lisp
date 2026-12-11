@@ -5,7 +5,9 @@
            :current-branch
            :file-status
            :refresh-statuses
-           :parse-porcelain)
+           :parse-porcelain
+           :file-hunks
+           :parse-hunks)
   (:documentation "What the chrome shows of the project and Git, read
 without blocking the editor: the project a buffer is in, the repository a file is in, its branch (read from HEAD), and each
 file's status (from git status, run on a thread of its own and kept until
@@ -20,6 +22,10 @@ again.")
   "Each repository's file statuses, by its root's namestring, as (TIME
 TABLE): TABLE maps a file's path from the root to its status.  Written by
 the thread that runs git status; read by the chrome.")
+
+(defvar *hunks* (make-hash-table :test 'equal)
+  "Each file's changes from HEAD, by its namestring, as (WRITE-DATE HUNKS):
+see file-hunks.  Written by the thread that runs git diff.")
 
 (defvar *statuses-lock* (bt2:make-lock :name "ui-git statuses"))
 
@@ -120,3 +126,51 @@ git status runs again, and the chrome redraws when it is done."
         (refresh-statuses root))
       (alexandria:when-let ((truename (and entry (probe-file file))))
         (gethash (enough-namestring truename root) (second entry))))))
+
+(defun parse-hunks (output)
+  "The hunks of OUTPUT, git diff -U0's, as a list of (KIND START COUNT) in
+the new file's lines: KIND is :ADDED or :MODIFIED for COUNT lines from
+START, or :DELETED for lines removed after line START (COUNT 0)."
+  (loop :for line :in (uiop:split-string output :separator '(#\Newline))
+        :when (alexandria:starts-with-subseq "@@ -" line)
+          :collect (destructuring-bind (old new)
+                       (subseq (uiop:split-string line :separator " ") 1 3)
+                     (flet ((range (text)
+                              (let* ((text (subseq text 1))
+                                     (comma (position #\, text)))
+                                (list (parse-integer text :end comma)
+                                      (if comma (parse-integer text :start (1+ comma)) 1)))))
+                       (destructuring-bind (old-start old-count) (range old)
+                         (declare (ignore old-start))
+                         (destructuring-bind (new-start new-count) (range new)
+                           (cond ((zerop old-count) (list :added new-start new-count))
+                                 ((zerop new-count) (list :deleted new-start 0))
+                                 (t (list :modified new-start new-count)))))))))
+
+(defun run-git-diff (root file write-date)
+  (let ((output (ignore-errors
+                 (uiop:run-program (list "git" "-C" (namestring root) "diff" "--no-color"
+                                         "--no-ext-diff" "-U0" "HEAD" "--" (namestring file))
+                                   :output :string :ignore-error-status t))))
+    (bt2:with-lock-held (*statuses-lock*)
+      (setf (gethash (namestring file) *hunks*)
+            (list write-date (parse-hunks (or output "")))))
+    (lem:send-event #'lem:redraw-display)))
+
+(defun file-hunks (file)
+  "FILE's changes from HEAD as it is saved (see parse-hunks), or NIL.  They
+are git diff's last; when FILE has been written since, git diff runs again,
+and the chrome redraws when it is done."
+  (alexandria:when-let* ((truename (probe-file file))
+                         (root (git-root (uiop:pathname-directory-pathname truename))))
+    (let* ((write-date (file-write-date truename))
+           (key (namestring truename))
+           (entry (bt2:with-lock-held (*statuses-lock*) (gethash key *hunks*))))
+      (unless (eql write-date (first entry))
+        (bt2:with-lock-held (*statuses-lock*)
+          ;; Marks this write as asked about, so frames drawn meanwhile do not
+          ;; run git diff again.
+          (setf (gethash key *hunks*) (list write-date (second entry))))
+        (bt2:make-thread (lambda () (run-git-diff root truename write-date))
+                         :name "ui-git diff"))
+      (second entry))))

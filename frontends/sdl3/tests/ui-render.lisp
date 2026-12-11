@@ -108,3 +108,12 @@ and that surface."
       (draw display (ui:element) cache)
       (ok (zerop (hash-table-count (ui-render::text-cache-entries cache)))
           "until a frame does not draw it"))))
+
+(deftest translucent-colours-blend-with-what-is-under-them
+  (with-surface-display (display surface)
+    (draw display (ui:element :width 40 :height 20 :background "#ff0000"
+                              :children (list (ui:element :width 20 :height 20
+                                                          :background (ui-render:translucent
+                                                                       "#ffffff" 0.5)))))
+    (ok (eq :other (pixel surface 10 10)) "neither red nor white: pink")
+    (ok (eq :red (pixel surface 30 10)) "and the rest untouched")))

@@ -3,7 +3,9 @@
   (:local-nicknames (:display :lem-sdl3/display)
                     (:ffi :lem-sdl3/ffi)
                     (:ui :lem-sdl3/ui-layout))
-  (:export :make-text-cache
+  (:export :translucent
+           :fill-box
+           :make-text-cache
            :release-text-cache
            :display-measure-function
            :render-commands
@@ -27,9 +29,21 @@ it (see sweep-text-cache)."
   (entries (make-hash-table :test 'equal))
   (frame 0))
 
+(defun translucent (color alpha)
+  "COLOR drawn ALPHA (0 to 1) opaque over what is under it, as a colour the
+renderer takes for a background or a border."
+  (list :translucent color alpha))
+
 (defun ensure-color (color)
-  "COLOR as a lem color, from a lem color or a name or #RRGGBB string."
-  (if (stringp color) (lem:parse-color color) color))
+  "COLOR as a lem color, from a lem color, a name or #RRGGBB string, or a
+translucent colour."
+  (cond ((stringp color) (lem:parse-color color))
+        ((and (consp color) (eq (first color) :translucent)) (ensure-color (second color)))
+        (t color)))
+
+(defun color-alpha (color)
+  "How opaque COLOR is, from 0 to 1."
+  (if (and (consp color) (eq (first color) :translucent)) (third color) 1))
 
 (defun icon-font-of-size (size)
   "Font Awesome opened at SIZE."
@@ -85,7 +99,8 @@ radius, as a list of (X . Y)."
 (defun render-triangles (display color points indices)
   "Draw the triangles INDICES (three to a triangle) make of POINTS, a list
 of (X . Y), in COLOR."
-  (let ((color (ensure-color color))
+  (let ((alpha (color-alpha color))
+        (color (ensure-color color))
         (count (length points)))
     (cffi:with-foreign-objects ((vertices :float (* 8 count))
                                 (index-array :int (length indices)))
@@ -95,18 +110,27 @@ of (X . Y), in COLOR."
                                            (/ (lem:color-red color) 255)
                                            (/ (lem:color-green color) 255)
                                            (/ (lem:color-blue color) 255)
-                                           1 0 0)
+                                           alpha 0 0)
                       :for offset :from 0
                       :do (setf (cffi:mem-aref vertices :float (+ base offset))
                                 (coerce value 'single-float))))
       (loop :for index :in indices
             :for i :from 0
             :do (setf (cffi:mem-aref index-array :int i) index))
-      (ffi:render-geometry (display:display-renderer display) (cffi:null-pointer)
-                           vertices count index-array (length indices)))))
+      (let ((renderer (display:display-renderer display)))
+        (if (= alpha 1)
+            (ffi:render-geometry renderer (cffi:null-pointer) vertices count index-array
+                                 (length indices))
+            (ffi:call-with-blending
+             renderer
+             (lambda ()
+               (ffi:render-geometry renderer (cffi:null-pointer) vertices count index-array
+                                    (length indices)))))))))
 
 (defun fill-box (display color x y width height radius)
-  (if (zerop radius)
+  "Fill the rectangle X, Y, WIDTH, HEIGHT on DISPLAY with COLOR (see
+translucent), its corners rounded by RADIUS."
+  (if (and (zerop radius) (= 1 (color-alpha color)))
       (progn
         (set-color display color)
         (ffi:with-frect (rect x y width height)

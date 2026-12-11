@@ -165,10 +165,15 @@ translucent), its corners rounded by RADIUS."
   "Return the texture of STRING drawn in FONT and COLOR, with its width and
 height, from CACHE or rendered now."
   (let* ((color (ensure-color color))
-         (key (list string font (lem:color-red color) (lem:color-green color) (lem:color-blue color)))
+         ;; The font itself, not only its name: moving the window to a
+         ;; monitor of another density, or changing the font, reopens the
+         ;; fonts, and text drawn before must not keep the old ones' size.
+         (font-pointer (display-font-of display font))
+         (key (list string font (cffi:pointer-address font-pointer)
+                    (lem:color-red color) (lem:color-green color) (lem:color-blue color)))
          (entry (gethash key (text-cache-entries cache))))
     (unless entry
-      (let ((surface (ffi:render-text-blended (display-font-of display font) string
+      (let ((surface (ffi:render-text-blended font-pointer string
                                               (lem:color-red color)
                                               (lem:color-green color)
                                               (lem:color-blue color))))

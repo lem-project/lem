@@ -11,7 +11,7 @@
 
 (defclass stub-display ()
   ((renderer :initarg :renderer :reader display:display-renderer)
-   (font :initarg :font :reader display:display-latin-font))
+   (font :initarg :font :accessor display:display-latin-font))
   (:documentation "Just what the UI renderer asks of a display."))
 
 (defmethod display:display-foreground-color ((display stub-display))
@@ -108,6 +108,27 @@ and that surface."
       (draw display (ui:element) cache)
       (ok (zerop (hash-table-count (ui-render::text-cache-entries cache)))
           "until a frame does not draw it"))))
+
+(deftest text-follows-its-font-when-the-font-changes
+  ;; Moving the window to a monitor of another density reopens the fonts at
+  ;; another size; text drawn before must not keep the old size.
+  (with-surface-display (display surface)
+    (declare (ignore surface))
+    (let* ((cache (ui-render:make-text-cache))
+           (small (nth-value 2 (ui-render::text-texture cache display "WW" :mono "#ffffff")))
+           (old-font (display:display-latin-font display))
+           (big-font (ffi:open-font (lem-sdl3/resource:get-resource-pathname
+                                     "resources/fonts/NotoSansMono-Regular.ttf")
+                                    40)))
+      (unwind-protect
+           (progn
+             (setf (display:display-latin-font display) big-font)
+             (ok (< small (nth-value 2 (ui-render::text-texture cache display "WW" :mono
+                                                                "#ffffff")))
+                 "the same text in the bigger font is drawn bigger"))
+        (setf (display:display-latin-font display) old-font)
+        (ui-render:release-text-cache cache)
+        (ffi:close-font big-font)))))
 
 (deftest translucent-colours-blend-with-what-is-under-them
   (with-surface-display (display surface)

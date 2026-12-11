@@ -178,3 +178,14 @@ anything. Keep the list short enough to read before each commit.
 - **Origin:** #2522 (wide-character lines were garbled once scrolled into the
   history; the ASCII-only check in "Scrolling a terminal buffer" could not
   catch it); #2524 (fixed-size extraction truncated long lines).
+
+### SDL3 chrome across monitors of different density
+- **Trigger:** changes to `frontends/sdl3/ui-*.lisp`, or to how the SDL3
+  frontend opens fonts or caches drawn text.
+- **Check:** with the title bar, tab bar, toolbar, status bar and the chrome
+  modeline shown, move the window from a Retina screen to a standard one
+  and back (or call `SDL_SetWindowPosition` onto the other display's
+  bounds), and confirm the chrome's text and icons are the editor text's
+  size on both, not the previous screen's.
+- **Origin:** the chrome's text cache was keyed by font name, so text drawn
+  on the Retina screen kept its size, twice too big, on the other monitor.

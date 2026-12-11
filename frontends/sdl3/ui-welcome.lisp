@@ -22,7 +22,9 @@ draws its welcome page: a centered column with the dashboard's own items
 (see lem-dashboard:*dashboard-layout*), the splash and working directory,
 the recent projects and files, the commands under \"Get Started\" and the
 links, each under a heading with a hairline, as rows that light up under
-the pointer with their key at the right, and the footer's message.
+the pointer with their key at the right, and the footer's message.  As
+in the editor's window, its own title bar is transparent on macOS, the
+window controls over a bar of the chrome's colour with the window's title.
 
 The keys are the dashboard's: n/p, j/k, the arrows and Tab/S-Tab move from
 row to row, Return or a click runs one, a row's key runs it, r and f go to
@@ -42,6 +44,9 @@ kind is left to the text dashboard."))
 
 (defvar *welcome* nil
   "The open welcome window's state (see the welcome structure), or NIL.")
+
+(defparameter *window-title* "Welcome to Lem"
+  "The welcome window's title.")
 
 (defparameter *window-width* 640
   "The welcome window's width in points, when it opens.")
@@ -307,38 +312,72 @@ fit to LABEL-WIDTH pixels by MEASURE (see fit-label)."
     (:row (row-element block index colors scale height label-width measure state))
     (:space (ui:element :height height))))
 
+(defun title-bar (colors scale height)
+  "The bar HEIGHT pixels high under the window's transparent title bar, in
+the chrome's colour as the editor's title bar is, with the window's title,
+which the transparent bar no longer shows, and a hairline under it."
+  (ui:element :direction :column :width :grow :height height
+              :background (theme:color colors :surface)
+              :children (list (ui:element :width :grow :height :grow :align-x :center :align-y :center
+                                          :children (list (ui:text-element
+                                                           *window-title* :color (theme:color colors :muted))))
+                              (theme:hairline colors scale))))
+
 (defun build-welcome (blocks colors scale width height char-height measure state)
   "The welcome window's element tree, WIDTH by HEIGHT pixels at SCALE, for
 BLOCKS (see dashboard-blocks) in COLORS (see theme-colors), with rows for
 CHAR-HEIGHT and labels measured by MEASURE, and the scroll it was laid out
 at, as values.  STATE is a plist: the :HOVERED and :PRESSED element ids, the
-:SELECTED block's index, the :SCROLL in pixels, and :FOLLOW true to scroll
-the selected block into view."
-  (let ((heights (mapcar (lambda (block) (block-height block char-height)) blocks)))
+:SELECTED block's index, the :SCROLL in pixels, :FOLLOW true to scroll the
+selected block into view, and the :TITLE-BAR's height in pixels, if the
+window's own title bar is transparent over the content."
+  (let* ((heights (mapcar (lambda (block) (block-height block char-height)) blocks))
+         (bar (getf state :title-bar))
+         (content-height (- height (or bar 0))))
     (multiple-value-bind (top scroll)
         (content-top heights (and (getf state :follow) (getf state :selected))
-                     height (getf state :scroll 0))
+                     content-height (getf state :scroll 0))
       (let* ((column-width (min (- width (* 32 scale)) (* *column-width* scale)))
              ;; The row's padding, icon, gaps and a key cap's room.
-             (label-width (- column-width (* (+ 20 22 10 40) scale))))
+             (label-width (- column-width (* (+ 20 22 10 40) scale)))
+             (content (ui:element
+                       :width width :height content-height :clip t :align-x :center
+                       :padding (list top 0 0 0)
+                       :background (theme:color colors :editor)
+                       :children (list (ui:element
+                                        :direction :column :width column-width
+                                        :children (loop :for block :in blocks
+                                                        :for block-height :in heights
+                                                        :for i :from 0
+                                                        :collect (block-element block i colors scale block-height
+                                                                                label-width measure state)))))))
         (values
-         (ui:element
-          :width width :height height :clip t :align-x :center
-          :padding (list top 0 0 0)
-          :background (theme:color colors :editor)
-          :children (list (ui:element
-                           :direction :column :width column-width
-                           :children (loop :for block :in blocks
-                                           :for block-height :in heights
-                                           :for i :from 0
-                                           :collect (block-element block i colors scale block-height
-                                                                   label-width measure state)))))
+         (if bar
+             (ui:element :direction :column :width width :height height
+                         :children (list (title-bar colors scale bar) content))
+             content)
          scroll)))))
 
 ;;; Drawing, on the main thread
 
 (defun welcome-scale (welcome)
   (round (first (display:display-scale (welcome-display welcome)))))
+
+(defun native-title-bar (window)
+  "The height in points of WINDOW's own title bar, once it is left
+transparent over its content as the editor's is, or NIL, as in full screen
+or where it cannot be.  Main thread."
+  (let ((nswindow (ffi:cocoa-window window)))
+    (and (lem-darwin/titlebar:set-transparent-titlebar nswindow t)
+         (lem-darwin/titlebar:titlebar-metrics nswindow))))
+
+(defun title-bar-height (welcome)
+  "The height in pixels of WELCOME's window's own title bar (see
+native-title-bar), or NIL."
+  ;; Again on each drawing: leaving full screen gives the window its own
+  ;; title bar back.
+  (alexandria:when-let ((height (native-title-bar (welcome-window welcome))))
+    (round (* height (welcome-scale welcome)))))
 
 (defun render-welcome (welcome)
   "Draw WELCOME's window."
@@ -354,7 +393,8 @@ the selected block into view."
                                :pressed (welcome-pressed welcome)
                                :selected (welcome-selected welcome)
                                :scroll (welcome-scroll welcome)
-                               :follow (welcome-follow-selection welcome)))
+                               :follow (welcome-follow-selection welcome)
+                               :title-bar (title-bar-height welcome)))
         (setf (welcome-scroll welcome) scroll
               (welcome-follow-selection welcome) nil
               (welcome-root welcome) root)
@@ -511,12 +551,16 @@ BLOCKS if it is open.  Main thread."
         (render-welcome *welcome*)
         (ffi:raise-window (welcome-window *welcome*)))
       (let* ((main (display:current-display))
-             (window (ffi:create-window "Welcome to Lem" *window-width*
-                                        (window-height blocks (display:display-char-height main)
-                                                       (first (display:display-scale main)))
+             (height (window-height blocks (display:display-char-height main)
+                                    (first (display:display-scale main))))
+             (window (ffi:create-window *window-title* *window-width* height
                                         :flags '(:resizable :high-pixel-density :hidden)))
              (renderer (ffi:create-renderer window)))
         (ffi:set-window-minimum-size window 360 360)
+        ;; The content now reaches under the title bar: make room for the
+        ;; bar drawn there.
+        (alexandria:when-let ((bar (native-title-bar window)))
+          (ffi:set-window-size window *window-width* (+ height (round bar))))
         (multiple-value-bind (pixel-width) (ffi:get-render-output-size renderer)
           (let ((welcome (make-welcome :window window :id (ffi:window-id window)
                                        :renderer renderer

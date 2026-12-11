@@ -79,3 +79,25 @@
 (deftest a-long-label-keeps-its-end
   (ok (equal "short" (welcome:fit-label "short" 10 #'length)))
   (ok (equal "…/b/c.lisp" (welcome:fit-label "~/a/b/c.lisp" 10 #'length))))
+
+(deftest a-transparent-title-bar-gets-the-chrome-s-bar
+  (let* ((surface (lem:make-color 9 9 9))
+         (editor (lem:make-color 0 0 0))
+         (colors (list :editor editor :surface surface
+                       :text (lem:make-color 255 255 255) :muted (lem:make-color 150 150 150)
+                       :faint (lem:make-color 100 100 100) :border (lem:make-color 50 50 50)
+                       :accent (lem:make-color 0 0 255) :hover (lem:make-color 30 30 30)
+                       :active (lem:make-color 40 40 40) :selected (lem:make-color 20 20 20)))
+         (blocks (blocks)))
+    (flet ((tree (bar)
+             (let ((root (welcome:build-welcome blocks colors 1 640 760 16 #'length
+                                                (list :title-bar bar))))
+               (ui:layout root 0 0 640 760 (lambda (string font) (declare (ignore font))
+                                             (values (length string) 16)))
+               root)))
+      (let ((root (tree 28)))
+        (ok (eq surface (ui:element-background (first (ui:element-children root))))
+            "a bar in the chrome's colour on top")
+        (ok (= 732 (ui:element-height (second (ui:element-children root)))) "the content below it"))
+      (ok (eq editor (ui:element-background (tree nil)))
+          "no bar where the window keeps its own title bar"))))

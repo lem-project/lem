@@ -276,7 +276,9 @@ centered column with the splash and the working directory, then the recent
 projects and files, the commands (under "Get Started") and the links, each
 under a heading with a hairline, and the footer's message. Each item is a
 row that lights up under the pointer, with its key at the right, and a long
-path is shortened from the left. The window opens as tall as its content,
+path is shortened from the left. On macOS its title bar is drawn in the
+chrome's colour, as the editor's is, with the window controls over it. The
+window opens as tall as its content,
 within the screen, and scrolls with the wheel when it is made smaller.
 
 The row the keyboard is on is the selected one: `n`/`p`, `j`/`k`, the

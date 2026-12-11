@@ -82,6 +82,7 @@
    :destroy-window
    :show-window
    :raise-window
+   :set-window-size
    :window-shown-p
    :usable-screen-height
    :window-id
@@ -752,6 +753,10 @@ window FLAGS, by default resizable and high-pixel-density."
 (defun raise-window (window)
   "Bring WINDOW to the front, with the keyboard."
   (sdl3:raise-window window))
+
+(defun set-window-size (window width height)
+  "Make WINDOW's content WIDTH x HEIGHT (in window coordinates)."
+  (sdl3:set-window-size window width height))
 
 (defun usable-screen-height ()
   "The primary screen's height in points, without the menu bar and the

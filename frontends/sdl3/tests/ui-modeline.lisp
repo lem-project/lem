@@ -67,3 +67,11 @@
       (ok (lem:color-equal (lem:parse-color "#00ff00")
                            (lem:attribute-background-color (fourth own)))
           "a colour of the element's own stays"))))
+
+(deftest two-spaces-part-an-element-s-text
+  (ok (equal '("LEM-CORE" "sbcl:SELF")
+             (lem-sdl3/ui-modeline::text-parts "  LEM-CORE  sbcl:SELF ")))
+  (ok (equal '("Line numbers") (lem-sdl3/ui-modeline::text-parts "Line numbers"))
+      "one space keeps the words together")
+  (ok (equal '("a" "b") (lem-sdl3/ui-modeline::text-parts "a     b")))
+  (ok (null (lem-sdl3/ui-modeline::text-parts "   "))))

@@ -58,9 +58,22 @@ UNDER, or NIL."
           ((null under) over)
           (t (lem:merge-attribute under over)))))
 
+(defun text-parts (text)
+  "TEXT's parts: the runs of it between two or more spaces, trimmed, without
+the empty ones.  A modeline element that shows several things, as
+lisp-mode's package and connection, parts them so."
+  (loop :with start := 0
+        :for break := (search "  " text :start2 start)
+        :for part := (string-trim " " (subseq text start break))
+        :unless (string= part "")
+          :collect part
+        :while break
+        :do (setf start (or (position #\Space text :start break :test-not #'char=)
+                            (length text)))))
+
 (defun modeline-items (window &optional (default (default-attribute window)))
   "WINDOW's modeline as a list of (TEXT ELEMENT ALIGNMENT ATTRIBUTE): its
-elements' text, trimmed and without the empty ones, the element, :LEFT or
+elements' text, each of its parts (see text-parts) an item, the element, :LEFT or
 :RIGHT, and the attribute Lem's text modeline would draw it in: DEFAULT,
 the modeline's own, under the one the format gives the element, under the
 one the element asks for.  With DEFAULT NIL, ATTRIBUTE is the element's
@@ -70,14 +83,15 @@ own, or NIL if it has none."
         :append
         (multiple-value-bind (text attribute alignment)
             (lem:convert-modeline-element element window)
-          (let ((text (string-trim " " (princ-to-string (or text ""))))
-                (alignment (or alignment (and (consp item) (third item)) :left)))
-            (unless (string= text "")
-              (list (list text element
-                          (if (eq alignment :right) :right :left)
-                          (merge-attributes
-                           (merge-attributes default (and (consp item) (second item)))
-                           attribute))))))))
+          (let ((alignment (if (eq :right (or alignment (and (consp item) (third item))))
+                               :right
+                               :left))
+                (attribute (merge-attributes
+                            (merge-attributes default (and (consp item) (second item)))
+                            attribute))
+                (parts (text-parts (princ-to-string (or text "")))))
+            (loop :for part :in (if (eq alignment :right) (reverse parts) parts)
+                  :collect (list part element alignment attribute))))))
 
 (defun attribute-colors (attribute)
   "The foreground and background colors ATTRIBUTE draws in, swapped when it
@@ -194,7 +208,14 @@ modelines are merged into the status bar."
                            :when (eq alignment (third item))
                              :collect (item-element window (status-item item colors)
                                                     (theme:color colors :surface) scale))))
-      (if (eq alignment :right) (reverse elements) elements))))
+      (when elements
+        ;; One row, its items as far apart as the status bar's own (their
+        ;; padding, 6 points a side, and its gap of 2), and as far from them.
+        (list (ui:element :align-y :center :gap (* 14 scale)
+                          :padding (list 0 (* 6 scale))
+                          :children (if (eq alignment :right)
+                                        (reverse elements)
+                                        elements)))))))
 
 (defun modeline-left (surface colors scale)
   "The status bar's left modeline items."

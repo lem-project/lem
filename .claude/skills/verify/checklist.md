@@ -241,6 +241,8 @@ anything. Keep the list short enough to read before each commit.
   (`src/ext/popup-menu.lisp`).
 - **Check:** click an item of a completion list and of a popup menu, one of
   them where the popup covers a modeline or a window divider, and confirm
-  the item is chosen and no divider is dragged.
+  the item is chosen and no divider is dragged.  Move the mouse over an
+  item, right of its text too, and confirm it is highlighted and that
+  Return then chooses it.
 - **Origin:** a press on a popup over a divider started a resize, because
   separators were looked up before floating windows.

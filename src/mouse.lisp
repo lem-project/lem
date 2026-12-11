@@ -150,17 +150,24 @@ on the character under the pointer."
     (when callback
       (funcall callback window point))))
 
+(defun text-property-under-mouse (window point property)
+  "Return PROPERTY of WINDOW's text at POINT, where the mouse is.  In a
+popup, such as a menu, a line's text reaches across the popup: right of
+it, the property is its last character's."
+  (or (text-property-at point property)
+      (and (floating-window-p window)
+           (not (side-window-p window))
+           (end-line-p point)
+           (not (start-line-p point))
+           (text-property-at point property -1))))
+
 (defmethod handle-button-1 ((window floating-window) x y clicks)
   (if (floating-window-focusable-p window)
       (call-next-method)
       ;; A window that takes no focus, such as a popup menu, still runs
       ;; what its text asks a click to do.
       (let* ((point (get-point-from-window-with-coordinates window x y))
-             (callback (or (text-property-at point :click-callback)
-                           ;; Right of a line's text, its last character's.
-                           (and (end-line-p point)
-                                (not (start-line-p point))
-                                (text-property-at point :click-callback -1)))))
+             (callback (text-property-under-mouse window point :click-callback)))
         (when callback
           (funcall callback window point)))))
 
@@ -290,7 +297,7 @@ such as a popup menu, which is drawn over the windows' separators."
         (setf *last-hover-overlay* nil)))))
 
 (defun handle-mouse-hover-buffer (window point)
-  (alexandria:when-let (callback (text-property-at point :hover-callback))
+  (alexandria:when-let (callback (text-property-under-mouse window point :hover-callback))
     (funcall callback window point)
     t))
 

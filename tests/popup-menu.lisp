@@ -84,3 +84,29 @@
                      chosen)
               "a press there chooses the menu's item instead of dragging it")
           (lem:popup-menu-quit menu))))))
+
+(defun move-mouse (x y)
+  "Move the mouse, no button held, to cell X, Y of the frame."
+  (lem-core::handle-mouse-event
+   (make-instance 'lem-core::mouse-motion
+                  :button nil :x x :y y :pixel-x nil :pixel-y nil)))
+
+(deftest hovering-an-item-highlights-it
+  (lem:with-current-buffers ()
+    (with-fake-interface ()
+      (let* ((chosen '())
+             (menu (lem:display-popup-menu '("alpha" "beta" "gamma-ray")
+                                           :print-spec #'princ-to-string
+                                           :action-callback (lambda (item) (push item chosen))))
+             (window (popup-menu-window)))
+        (lem:redraw-display)
+        (move-mouse (1+ (lem:window-x window)) (+ 2 (lem:window-y window)))
+        (ok (equal "gamma-ray" (lem/popup-menu:get-focus-item menu))
+            "the item under the mouse has the focus")
+        (move-mouse (+ 7 (lem:window-x window)) (+ 1 (lem:window-y window)))
+        (ok (equal "beta" (lem/popup-menu:get-focus-item menu))
+            "right of a short item's text too")
+        (ok (null chosen) "and is not chosen")
+        (lem:popup-menu-select menu)
+        (ok (equal '("beta") chosen) "until Return, which chooses it")
+        (lem:popup-menu-quit menu)))))

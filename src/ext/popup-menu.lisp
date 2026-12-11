@@ -64,6 +64,13 @@ been moved to and chosen with the keyboard."
     (move-focus popup-menu (lambda (focus-point) (move-point focus-point point)))
     (popup-menu-select popup-menu)))
 
+(defun hover-item (window point)
+  "Move the focus of the popup menu WINDOW shows to the item at POINT, as
+the keyboard would, so that the item under the mouse is highlighted."
+  (alexandria:when-let ((popup-menu (buffer-value (window-buffer window) 'popup-menu)))
+    (unless (header-point-p point)
+      (move-focus popup-menu (lambda (focus-point) (move-point focus-point point))))))
+
 (defun insert-items (point items print-spec)
   (with-point ((start point :right-inserting))
     (loop :for (item . continue-p) :on items
@@ -71,9 +78,12 @@ been moved to and chosen with the keyboard."
               (apply-print-spec print-spec point item)
               (line-end point)
               (put-text-property start point :item item)
-              ;; Unless the print spec made the item clickable its own way.
+              ;; Unless the print spec made the item clickable or hoverable its
+              ;; own way.
               (unless (text-property-at start :click-callback)
                 (put-text-property start point :click-callback #'click-item))
+              (unless (text-property-at start :hover-callback)
+                (put-text-property start point :hover-callback #'hover-item))
               (when continue-p
                 (insert-character point #\newline)))
     (buffer-start point)))

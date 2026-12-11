@@ -53,6 +53,7 @@
            :clear
            :get-display-font
            :render-margin-line
+           :render-bottom-margin-line
            :scaled-char-width
            :scaled-char-height
            :scaled-pixel-x
@@ -638,6 +639,19 @@ is at pixel X, from pixel Y down HEIGHT pixels."
                                 2
                                 height
                                 :color (lem-core:attribute-foreground-color attribute))))
+
+(defmethod render-bottom-margin-line ((display display) x y width)
+  "Draw the separator in the cell row under a window that has no modeline,
+whose bottom edge is at pixel Y, from pixel X across WIDTH pixels: a
+hairline in the inactive modeline's background colour across the middle of
+the row, which is otherwise the editor's background, as Zed divides panes."
+  (let ((line (max 1 (round (first (display-scale display)))))
+        (height (display-char-height display)))
+    (render-fill-rect-by-pixels display x y width height
+                                :color (display-background-color display))
+    (render-fill-rect-by-pixels display x (+ y (floor (- height line) 2)) width line
+                                :color (lem-core:attribute-background-color
+                                        (lem:ensure-attribute 'lem:modeline-inactive)))))
 
 (defun variable-pitch-font-file ()
   "Return the proportional font file to open: the :sdl3-variable-pitch-font

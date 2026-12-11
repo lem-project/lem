@@ -340,11 +340,19 @@ pixel position overrides."
                                        :border-type (lem:floating-window-border-shape window)))))
 
 (defmethod draw-window-border (view display (window lem:window))
-  (when (< 0 (lem:window-x window))
-    (lem-sdl3/ffi:set-render-target (display:display-renderer display) (display:display-texture display))
-    (multiple-value-bind (x y width height) (view-pixel-rect view display)
-      (declare (ignore width))
-      (display:render-margin-line display x y height))))
+  (let ((left (< 0 (lem:window-x window)))
+        (below (and (not (view-use-modeline view)) (lem:down-window window))))
+    (when (or left below)
+      (lem-sdl3/ffi:set-render-target (display:display-renderer display) (display:display-texture display))
+      (multiple-value-bind (x y width height) (view-pixel-rect view display)
+        (when left
+          (display:render-margin-line display x y height))
+        (when below
+          ;; Under the separator at the left too, so the two meet.
+          (let ((x (if left (- x (display:display-char-width display)) x)))
+            (display:render-bottom-margin-line
+             display x (+ y height)
+             (+ width (if left (display:display-char-width display) 0)))))))))
 
 (defmethod render-border-using-view ((view view) display)
   (draw-window-border view display (view-window view)))

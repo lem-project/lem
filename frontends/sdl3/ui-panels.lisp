@@ -1,6 +1,7 @@
 (defpackage :lem-sdl3/ui-panels
   (:use :cl)
-  (:local-nicknames (:dock :lem-sdl3/ui-dock)
+  (:local-nicknames (:display :lem-sdl3/display)
+                    (:dock :lem-sdl3/ui-dock)
                     (:git :lem-sdl3/ui-git)
                     (:theme :lem-sdl3/ui-theme)
                     (:toolbar :lem-sdl3/ui-toolbar)
@@ -107,10 +108,11 @@ by namestring) open, as a list of (PATHNAME DIRECTORY-P DEPTH)."
 (defun reveal-current-file (panel)
   "Open the directories down to the current buffer's file, when it is a new
 one under the panel's root, and take the panel to the current project when
-the file is outside it."
+the file is outside it.  True if the file is a new one."
   (let* ((buffer (lem:current-buffer))
-         (file (and (lem:buffer-filename buffer) (true-name (lem:buffer-filename buffer)))))
-    (when (and file (not (equal file (project-panel-revealed panel))))
+         (file (and (lem:buffer-filename buffer) (true-name (lem:buffer-filename buffer))))
+         (new (and file (not (equal file (project-panel-revealed panel))))))
+    (when new
       (setf (project-panel-revealed panel) file)
       (let ((root (project-panel-root panel)))
         (unless (and root (uiop:subpathp file root))
@@ -122,7 +124,8 @@ the file is outside it."
               :do (setf (gethash (namestring directory) (project-panel-expanded panel)) t))))
     (unless (project-panel-root panel)
       (setf (project-panel-root panel)
-            (true-name (uiop:ensure-directory-pathname (git:project-root buffer)))))))
+            (true-name (uiop:ensure-directory-pathname (git:project-root buffer)))))
+    new))
 
 (defun file-icon (path colors)
   (let ((icon (and (pathname-type path) (lem:icon-string-by-ext (pathname-type path)))))
@@ -138,8 +141,8 @@ the file is outside it."
     ((:deleted :conflict) (theme:color colors :deleted))))
 
 (defmethod dock:build-panel ((panel project-panel) surface width height scale colors)
-  (reveal-current-file panel)
-  (let* ((expanded (project-panel-expanded panel))
+  (let* ((revealed (reveal-current-file panel))
+         (expanded (project-panel-expanded panel))
          (current (and (lem:buffer-filename (lem:current-buffer))
                        (true-name (lem:buffer-filename (lem:current-buffer)))))
          (rows
@@ -170,6 +173,10 @@ the file is outside it."
                                        (lambda ()
                                          (lem:find-file (namestring path))
                                          (lem:redraw-display))))))))
+    ;; Zed scrolls the tree to the file it reveals.
+    (alexandria:when-let ((index (and revealed (position-if (lambda (row) (getf row :selected))
+                                                            rows))))
+      (dock:scroll-into-view panel index height scale))
     (dock:list-rows surface panel rows width height scale colors)))
 
 ;;; Outline panel
@@ -246,3 +253,8 @@ the file is outside it."
                                                 :side :bottom :command "terminal"))
 (dock:register-panel (make-instance 'dock:panel :name :agent :title "Agent" :icon #xf0eb
                                                 :side :right :command "claude-code"))
+
+(lem:add-hook lem:*after-init-hook*
+              (lambda ()
+                (when (and (lem:config :sdl3-project-panel t) (display:current-display))
+                  (dock:open-panel (dock:find-panel :project)))))

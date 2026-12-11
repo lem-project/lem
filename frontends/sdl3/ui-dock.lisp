@@ -16,9 +16,12 @@
            :panel-command
            :build-panel
            :register-panel
+           :find-panel
+           :open-panel
            :toggle-panel
            :panel-open-p
            :list-rows
+           :scroll-into-view
            :row-height)
   (:documentation "Docks for the SDL3 window, after Zed's: panels along the
 left, right and bottom of the editor, one shown at a time on each side,
@@ -87,6 +90,7 @@ replacing the one of its name."
   panel)
 
 (defun find-panel (name)
+  "The registered panel named NAME, a keyword, or NIL."
   (find name *panels* :key #'panel-name))
 
 (defun side-dock (side)
@@ -159,12 +163,30 @@ WIDTH by HEIGHT pixels.  Each row is a plist: :ID, :DEPTH (indentation),
                                          ((ui-surface:hovered-p surface id)
                                           (theme:color colors :hover))
                                          ((getf row :selected) (theme:color colors :selected)))
+                       ;; Zed outlines the selected row in the accent color.
+                       :border-color (and (getf row :selected) (theme:color colors :accent))
+                       :border-width (if (getf row :selected) scale 0)
                        :on-click (getf row :on-click)
                        :children (append (getf row :children)
                                          (list (ui:text-element
                                                 (getf row :text)
                                                 :color (or (getf row :color)
                                                            (theme:color colors :text)))))))))))
+
+(defun scroll-showing (index scroll capacity)
+  "The first row to show so that row INDEX is among the CAPACITY rows
+shown: SCROLL when it is already, otherwise the one that puts it in the
+middle."
+  (if (and (<= scroll index) (< index (+ scroll capacity)))
+      scroll
+      (max 0 (- index (floor capacity 2)))))
+
+(defun scroll-into-view (panel index height scale)
+  "Scroll PANEL's list, HEIGHT pixels high (as list-rows is given), so
+that its row INDEX is shown."
+  (setf (panel-scroll panel)
+        (scroll-showing index (panel-scroll panel)
+                        (max 1 (floor height (row-height scale))))))
 
 ;;; The dock
 

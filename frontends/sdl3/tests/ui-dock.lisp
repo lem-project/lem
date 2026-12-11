@@ -44,3 +44,9 @@ z.txt, c.lisp and a .git/ the panel hides."
     (ok (eq :left (lem-sdl3/chrome:surface-side (first lem-sdl3/chrome::*surfaces*))))
     (dock:toggle-panel panel)
     (ok (not (dock:panel-open-p panel)) "and closes it")))
+
+(deftest revealing-a-row-scrolls-to-it
+  (ok (= 0 (lem-sdl3/ui-dock::scroll-showing 3 0 10)) "a row in view keeps the scroll")
+  (ok (= 25 (lem-sdl3/ui-dock::scroll-showing 30 0 10)) "one below is brought to the middle")
+  (ok (= 15 (lem-sdl3/ui-dock::scroll-showing 20 40 10)) "and one above")
+  (ok (= 0 (lem-sdl3/ui-dock::scroll-showing 2 40 10)) "never before the first row"))

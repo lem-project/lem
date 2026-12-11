@@ -27,6 +27,7 @@
            :frame-multiplexer-rename
            :toggle-frame-multiplexer
            :frame-multiplexer-separate-buffers
+           :frame-multiplexer-hide-single-frame
            :frame-multiplexer-normalize-ids)
   #+sbcl
   (:lock t))
@@ -52,6 +53,14 @@
     (if value
         (frame-multiplexer-on)
         (frame-multiplexer-off))))
+
+(define-editor-variable frame-multiplexer-hide-single-frame nil
+  "If non-NIL, the tab bar is hidden while there is only one frame, and
+shown again when a second one is made: a frontend that shows the buffers
+in tabs of its own sets it, so that one frame does not show twice."
+  (lambda (value)
+    ;; The hook runs before the value is set: pass it on.
+    (update-all-tab-bars value)))
 
 (define-editor-variable frame-multiplexer-separate-buffers t
   "If non-NIL, each frame (tab) is a workspace with its own buffers:
@@ -218,7 +227,8 @@ reuses its buffer and adds it to the current frame.")
     (let ((buffer (primordial-buffer)))
       (setup-frame frame buffer)
       (setf (aref (virtual-frame-id/frame-table virtual-frame) id)
-            (make-frame-table-entry :frame frame :name nil :buffers (list buffer))))))
+            (make-frame-table-entry :frame frame :name nil :buffers (list buffer)))
+      (update-tab-bar virtual-frame))))
 
 (defun free-frame (virtual-frame frame)
   (declare (type frame frame))
@@ -226,7 +236,36 @@ reuses its buffer and adds it to the current frame.")
     (assert id)
     (teardown-frame frame)
     (setf (aref (virtual-frame-id/frame-table virtual-frame) id)
-          nil)))
+          nil)
+    (update-tab-bar virtual-frame)))
+
+(defun tab-bar-shown-p (virtual-frame hide-single-frame)
+  "True if VIRTUAL-FRAME's tab bar is to be shown: unless HIDE-SINGLE-FRAME
+(see frame-multiplexer-hide-single-frame) and it has only one frame."
+  (not (and hide-single-frame (= 1 (num-frames virtual-frame)))))
+
+(defun update-tab-bar (virtual-frame
+                       &optional (hide-single-frame
+                                  (variable-value 'frame-multiplexer-hide-single-frame
+                                                  :global)))
+  "Show VIRTUAL-FRAME's tab bar in each of its frames, as a header window,
+or take it out of them, as tab-bar-shown-p says.  A header window cannot be
+0 rows high, so a hidden one is taken out of the frames' headers."
+  (let ((shown (tab-bar-shown-p virtual-frame hide-single-frame)))
+    (dolist (frame (virtual-frame-frames virtual-frame))
+      (let ((present (member virtual-frame (frame-header-windows frame))))
+        (cond ((and shown (not present))
+               (add-header-window frame virtual-frame)
+               (notify-header-window-modified frame))
+              ((and present (not shown))
+               (remove-header-window frame virtual-frame)
+               (notify-header-window-modified frame)))))))
+
+(defun update-all-tab-bars (hide-single-frame)
+  (maphash (lambda (implementation virtual-frame)
+             (declare (ignore implementation))
+             (update-tab-bar virtual-frame hide-single-frame))
+           *virtual-frame-map*))
 
 (defun get-frame-from-id (virtual-frame id)
   (let ((entry (aref (virtual-frame-id/frame-table virtual-frame) id)))
@@ -388,6 +427,7 @@ of every frame, including their floating and side windows, to another buffer."
     :for impl :in (list (implementation))  ; for multi-frame support in the future...
     :do (let ((vf (make-virtual-frame impl (get-frame impl))))
           (setf (gethash impl *virtual-frame-map*) vf)
+          (update-tab-bar vf)
           (switch-current-frame vf (virtual-frame-current vf)))))
 
 (defun enabled-frame-multiplexer-p ()

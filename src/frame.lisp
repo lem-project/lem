@@ -26,7 +26,9 @@ is NIL, or the function returns NIL without T, every buffer is offered.")
    (enable-modeline-per-window
     :initarg :enable-modeline-per-window
     :initform t
-    :reader frame-enable-window-modeline-per-window)
+    :reader frame-enable-window-modeline-per-window
+    :documentation "True if the frame's windows have a modeline each (see
+implementation-modeline-per-window-p).")
    (current-window
     :initarg :current-window
     :initform nil
@@ -100,6 +102,8 @@ redraw-display関数でキャッシュを捨てて画面全体を再描画しま
   (set-frame-modified-floating-windows t frame))
 
 (defmethod notify-header-window-modified ((frame frame))
+  "Tell FRAME that its header windows changed, so that its windows are laid
+out again on the next redisplay."
   (set-frame-modified-header-windows t frame))
 
 (defmethod notify-frame-redisplay-required ((frame frame))
@@ -123,7 +127,8 @@ redraw-display関数でキャッシュを捨てて画面全体を再描画しま
 (defun make-frame (&optional (old-frame (current-frame)))
   (let ((frame (make-instance 'frame
                               :window-left-margin (window-left-margin (implementation))
-                              :enable-modeline-per-window t)))
+                              :enable-modeline-per-window (implementation-modeline-per-window-p
+                                                           (implementation)))))
     (push frame *frames*)
     (when old-frame
       (dolist (window (frame-header-windows old-frame))
@@ -257,10 +262,15 @@ Each frame is torn down even if an earlier one signals an error."
                       window))
 
 (defun add-header-window (frame window)
+  "Add the header window WINDOW below FRAME's other header windows.  Call
+notify-header-window-modified for FRAME's windows to make room for it."
   (with-slots (header-windows) frame
     (alexandria:nconcf header-windows (list window))))
 
 (defun remove-header-window (frame window)
+  "Take the header window WINDOW out of FRAME's header windows, without
+deleting it.  Call notify-header-window-modified for FRAME's windows to take
+its room."
   (with-slots (header-windows) frame
     (setf header-windows (remove window header-windows))))
 
@@ -338,11 +348,17 @@ when they are given."
             (when (within-window-p target x y)
               (let ((overlay-x-offset (window-left-width target)))
                 (return-from focus-window-position
-                  (values target
-                          (- x (window-x target) overlay-x-offset)
-                          (- y (window-y target)))))))))))
+                  ;; Not in the header rows: the frontend's, not text.
+                  (when (<= (window-text-y target) y)
+                    (values target
+                            (- x (window-x target) overlay-x-offset)
+                            (- y (window-text-y target))))))))))))
 
 (defun focus-separator-position (frame x y)
+  "Return the separator of FRAME's windows at cell X, Y, if there is one,
+as values: its kind (:leftside, :rightside, :vertical or :horizontal) and
+the windows on either side of it.  A :horizontal one is a window's
+modeline, or the margin row under it when windows have no modeline."
   (when (and (frame-leftside-window frame)
              (= x (window-width (frame-leftside-window frame))))
     (return-from focus-separator-position (values :leftside (frame-leftside-window frame))))
@@ -353,7 +369,10 @@ when they are given."
     (when (and (= x (1- (window-x window)))
                (<= (window-y window) y (+ (window-y window) (window-height window) -1)))
       (return (values :vertical (left-window window) window)))
-    (when (and (window-use-modeline-p window)
-               (<= (window-x window) x (+ (window-x window) (window-width window) -1))
-               (= y (+ (window-y window) (window-height window) -1)))
+    (when (and (<= (window-x window) x (+ (window-x window) (window-width window) -1))
+               (if (window-use-modeline-p window)
+                   (= y (+ (window-y window) (window-height window) -1))
+                   ;; Without modelines, the margin row under the window.
+                   (and (= y (+ (window-y window) (window-height window)))
+                        (down-window window))))
       (return (values :horizontal (down-window window) window)))))

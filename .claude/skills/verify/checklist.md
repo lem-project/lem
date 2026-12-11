@@ -178,3 +178,104 @@ anything. Keep the list short enough to read before each commit.
 - **Origin:** #2522 (wide-character lines were garbled once scrolled into the
   history; the ASCII-only check in "Scrolling a terminal buffer" could not
   catch it); #2524 (fixed-size extraction truncated long lines).
+
+### SDL3 chrome across monitors of different density
+- **Trigger:** changes to `frontends/sdl3/ui-*.lisp`, or to how the SDL3
+  frontend opens fonts or caches drawn text.
+- **Check:** with the title bar, tab bar, toolbar, status bar and the chrome
+  modeline shown, move the window from a Retina screen to a standard one
+  and back (or call `SDL_SetWindowPosition` onto the other display's
+  bounds), and confirm the chrome's text and icons are the editor text's
+  size on both, not the previous screen's.
+- **Origin:** the chrome's text cache was keyed by font name, so text drawn
+  on the Retina screen kept its size, twice too big, on the other monitor.
+
+### The pointer leaving SDL3 chrome
+- **Trigger:** a new or changed `surface-mouse-event` method in
+  `frontends/sdl3/`.
+- **Check:** rest the pointer on the surface, then move it off onto the
+  editor, and confirm no error is recorded: `:leave` comes with X, Y and
+  BUTTON all NIL, so a method must not read the position before it checks
+  the kind.
+- **Origin:** moving off the scrollbar or minimap signalled "The value NIL
+  is not of type REAL" from `bar-at`.
+
+### The macOS window leaving full screen
+- **Trigger:** a change to `frontends/darwin/titlebar.lisp` or to how the
+  SDL3 title bar sets up the native window.
+- **Check:** with the title bar shown, enter full screen
+  (`SDL_SetWindowFullscreen`) and leave it, and confirm the window has one
+  title bar, the traffic lights inside the chrome's, not a native one over it.
+- **Origin:** macOS gives a window its title bar back when it leaves full
+  screen, which left the chrome's title bar under a native one.
+
+### SDL3 windows without modelines
+- **Trigger:** a change to how windows are laid out or separated when
+  `implementation-modeline-per-window-p` is false (`src/frame.lisp`,
+  `src/window/`, `frontends/sdl3/view.lisp`), or to the status bar's
+  modeline items.
+- **Check:** in the SDL3 frontend with the default `:sdl3-modeline`, split
+  the window with `C-x 2`, confirm a hairline divides the two and the status
+  bar shows the current window's modeline items, then drag the divider with
+  real mouse events and confirm the windows resize. Split with `C-x 3` too,
+  and open a prompt: the status bar keeps telling of the window it came
+  from. Start the ncurses frontend and confirm its windows keep a modeline
+  each.
+- **Origin:** the SDL3 status bar took over the per-window modelines, using
+  a core mode (no modeline per window) that had not been used before.
+
+### SDL3 popups over split windows
+- **Trigger:** a change to how SDL3 draws floating windows
+  (`frontends/sdl3/ui-popups.lisp`, `view.lisp`) or to an overlay surface
+  over the editor (gutter, indent guides, scrollbars, minimap).
+- **Check:** split with `C-x 3` and `C-x 2`, open M-x with a completion list
+  and a popup menu that cross the split, and confirm no window's minimap,
+  scrollbar or gutter is drawn over them; click a popup where it covers a
+  minimap and confirm the minimap gets no event.
+- **Origin:** the chrome's overlays were drawn after the floating windows,
+  cutting popups off where they crossed another window's minimap.
+
+### Clicking popups
+- **Trigger:** a change to mouse dispatch (`src/mouse.lisp`), to separators
+  (`focus-separator-position`) or to how popup menus fill their buffer
+  (`src/ext/popup-menu.lisp`).
+- **Check:** click an item of a completion list and of a popup menu, one of
+  them where the popup covers a modeline or a window divider, and confirm
+  the item is chosen and no divider is dragged.  Move the mouse over an
+  item, right of its text too, and confirm it is highlighted and that
+  Return then chooses it.  Move the mouse off the menu, onto another
+  window and onto the SDL3 status bar, and confirm the highlight goes back
+  to the item the keyboard chose.
+- **Origin:** a press on a popup over a divider started a resize, because
+  separators were looked up before floating windows.
+
+### SDL3 dashboard window
+- **Trigger:** a change to `extensions/lem-dashboard/` or
+  `frontends/sdl3/ui-welcome.lisp`, or to how `frontends/sdl3/main.lisp`
+  shows its window or routes events.
+- **Check:** start the SDL3 Lem and see only the "Welcome to Lem" window,
+  with the whole dashboard in view and the title bar's buttons; move with
+  `n`/`p`/`Tab` and the arrows and see the selection follow; press Return
+  on a recent file and see the editor's window open on it; reopen it with
+  `M-x open-dashboard` and check hover, a click on a command, an item's
+  key, Escape and the red close button, each leaving the editor shown;
+  toggle `sdl3-toggle-welcome-window` and see the text dashboard, where
+  the keys still stop on each item. No new incidents.
+- **Origin:** the dashboard as its own window (Zed's welcome page), which
+  holds the editor's window back at startup.
+
+### SDL3 pane headers
+- **Trigger:** a change to `frontends/sdl3/ui-panes.lisp`,
+  `ui-tabbar.lisp` or `ui-toolbar.lisp`, or to how the core places a
+  window's view (`window-header-rows`, `window-text-y`).
+- **Check:** in the SDL3 Lem, split with `C-x 3` and `C-x 2` and open a
+  different file in each pane: each header shows only its pane's tabs, the
+  active one whole, brightest in the current pane. Click a tab in another
+  pane, its back and forward arrows, and the close button of a tab open in
+  two panes (the buffer stays) and of a pane's last tab (the pane closes).
+  Click a line of text under a header and see the cursor land on it; open
+  a completion and see it under the cursor. Change the font size and see
+  the headers keep whole rows. In ncurses, splits are unchanged. No new
+  incidents.
+- **Origin:** per-pane tab bars, which need rows the core keeps at the top
+  of each window.

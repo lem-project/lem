@@ -344,3 +344,22 @@ counts, in the order of NAMES."
           "the table of tabs is reset")
       (ng (member tab-bar (frame-header-windows (current-frame)))
           "the tab bar has left the frame"))))
+
+(defun tab-bar-shown-in-p (frame)
+  (some (lambda (window) (typep window 'lem/frame-multiplexer::virtual-frame))
+        (frame-header-windows frame)))
+
+(deftest the-tab-bar-can-hide-while-there-is-one-frame
+  (with-frame-multiplexer ()
+    (ok (tab-bar-shown-in-p (current-frame)) "shown by default")
+    (with-global-variable-value (lem/frame-multiplexer:frame-multiplexer-hide-single-frame nil)
+      (setf (variable-value 'lem/frame-multiplexer:frame-multiplexer-hide-single-frame :global) t)
+      (ok (not (tab-bar-shown-in-p (current-frame))) "hidden with one frame")
+      (lem/frame-multiplexer:frame-multiplexer-create-with-new-buffer-list)
+      (ok (tab-bar-shown-in-p (current-frame)) "shown in the new frame")
+      (lem/frame-multiplexer:frame-multiplexer-prev)
+      (ok (tab-bar-shown-in-p (current-frame)) "and in the first")
+      (lem/frame-multiplexer:frame-multiplexer-delete)
+      (ok (not (tab-bar-shown-in-p (current-frame))) "hidden again with one left")
+      (setf (variable-value 'lem/frame-multiplexer:frame-multiplexer-hide-single-frame :global) nil)
+      (ok (tab-bar-shown-in-p (current-frame)) "shown once the setting is off"))))

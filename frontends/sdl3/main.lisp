@@ -12,8 +12,12 @@
                     (:display :lem-sdl3/display)
                     (:view :lem-sdl3/view)
                     (:event :lem-sdl3/event)
-                    (:ffi :lem-sdl3/ffi))
+                    (:ffi :lem-sdl3/ffi)
+                    (:chrome :lem-sdl3/chrome))
   (:export :*smooth-scroll*
+           :*other-window-event-handler*
+           :*hold-main-window*
+           :show-main-window
            :change-font
            :set-keyboard-layout
            :render
@@ -70,6 +74,20 @@ the fingers, as in other macOS applications.")
 (defparameter *scroll-stream-gap-ms* 50
   "A wheel event within this many milliseconds of a trackpad's is taken for
 a trackpad's too, when the platform cannot say (see trackpad-scroll-p).")
+
+(defvar *other-window-event-handler* nil
+  "A function called on the main thread with each SDL event and its type
+before the editor's window handles it, which returns true if the event was
+for a window of its own and it handled it; or NIL.")
+
+(defvar *hold-main-window* nil
+  "True while something shown at startup in the editor's place, such as the
+welcome window, keeps the editor's window hidden: it shows the window itself
+(see show-main-window) when it is done.")
+
+(defvar *mouse-on-editor* nil
+  "True while the mouse is over the editor's windows rather than chrome or
+outside the window: the main thread's, set by on-mouse-motion.")
 
 (defvar *momentum* t
   "When true, a trackpad flick glides on after the fingers lift, where the
@@ -265,8 +283,9 @@ are on the trackpad again."
   (start-scroll-animation window display))
 
 (defun scrolled-char-y (display char-x char-y pixel-y)
-  "Return the cell row under the pointer at PIXEL-Y, for a window with a
-modeline drawn as view:render-view-texture-to-display draws it: its body
+  "Return the cell row under the pointer at PIXEL-Y (an editor pixel, see
+display:editor-pixel-y), for a window with a modeline drawn as
+view:render-view-texture-to-display draws it: its body
 shifted up by the scroll offset, and its modeline at the bottom edge of the
 view, which can be past its last cell.  CHAR-X and CHAR-Y are the cell
 position SDL's coordinates give; other windows keep CHAR-Y."
@@ -278,17 +297,27 @@ position SDL's coordinates give; other windows keep CHAR-Y."
               char-y
               (destructuring-bind (view-y body-height)
                   (ffi:in-main-thread ()
-                    (list (nth-value 1 (view:view-pixel-rect view display))
+                    (list (- (nth-value 1 (view:view-pixel-rect view display))
+                             (display:display-inset-top display))
                           (view:view-body-height view display)))
                 (let ((char-height (display:display-char-height display))
-                      (window-y (lem:window-y window))
-                      (body-rows (1- (lem:window-height window))))
+                      ;; Below the pane's header rows, if it has any.
+                      (window-y (lem:window-text-y window))
+                      (body-rows (lem:window-height-without-modeline window)))
                   (if (< pixel-y (+ view-y body-height))
                       (+ window-y
                          (min (floor (+ (- pixel-y view-y) (view:view-scroll-offset view))
                                      char-height)
                               (1- body-rows)))
                       (+ window-y body-rows)))))))))
+
+(defun chrome-mouse-event-p (display kind x y button)
+  "Give the mouse event KIND at window coordinates X, Y to the UI chrome if
+it is chrome's (see chrome:chrome-mouse-event), and return true if it was."
+  (chrome:chrome-mouse-event display kind
+                             (display:scaled-pixel-x display x)
+                             (display:scaled-pixel-y display y)
+                             button))
 
 (defun on-mouse-button-down (display button x y clicks)
   (show-cursor)
@@ -297,11 +326,11 @@ position SDL's coordinates give; other windows keep CHAR-Y."
                 ((eql button event:+button-right+) :button-3)
                 ((eql button event:+button-middle+) :button-2)
                 ((eql button event:+button-x1+) :button-4))))
-    (when button
+    (when (and button (not (chrome-mouse-event-p display :down x y button)))
       (let ((char-x (display:scaled-char-width display x))
             (char-y (display:scaled-char-height display y))
-            (pixel-x (display:scaled-pixel-x display x))
-            (pixel-y (display:scaled-pixel-y display y)))
+            (pixel-x (display:editor-pixel-x display x))
+            (pixel-y (display:editor-pixel-y display y)))
         (lem:send-event
          (lambda ()
            (lem:receive-mouse-button-down char-x
@@ -317,13 +346,21 @@ position SDL's coordinates give; other windows keep CHAR-Y."
                 ((eql button event:+button-x1+) :button-4)))
         (char-x (display:scaled-char-width display x))
         (char-y (display:scaled-char-height display y))
-        (pixel-x (display:scaled-pixel-x display x))
-        (pixel-y (display:scaled-pixel-y display y)))
-    (lem:send-event
-     (lambda ()
-       (lem:receive-mouse-button-up char-x
-                                    (scrolled-char-y display char-x char-y pixel-y)
-                                    pixel-x pixel-y button)))))
+        (pixel-x (display:editor-pixel-x display x))
+        (pixel-y (display:editor-pixel-y display y)))
+    (unless (chrome-mouse-event-p display :up x y button)
+      (lem:send-event
+       (lambda ()
+         (lem:receive-mouse-button-up char-x
+                                      (scrolled-char-y display char-x char-y pixel-y)
+                                      pixel-x pixel-y button))))))
+
+(defun mouse-left-editor ()
+  "Tell the editor the mouse left it, for chrome or out of the window, if
+it was on it: the editor sees no motion there."
+  (when *mouse-on-editor*
+    (setf *mouse-on-editor* nil)
+    (lem:receive-mouse-leave)))
 
 (defun on-mouse-motion (display x y state)
   (show-cursor)
@@ -332,13 +369,17 @@ position SDL's coordinates give; other windows keep CHAR-Y."
                     nil)))
     (let ((char-x (display:scaled-char-width display x))
           (char-y (display:scaled-char-height display y))
-          (pixel-x (display:scaled-pixel-x display x))
-          (pixel-y (display:scaled-pixel-y display y)))
-      (lem:send-event
-       (lambda ()
-         (lem:receive-mouse-motion char-x
-                                   (scrolled-char-y display char-x char-y pixel-y)
-                                   pixel-x pixel-y button))))))
+          (pixel-x (display:editor-pixel-x display x))
+          (pixel-y (display:editor-pixel-y display y)))
+      (if (chrome-mouse-event-p display :motion x y button)
+          (mouse-left-editor)
+          (progn
+            (setf *mouse-on-editor* t)
+            (lem:send-event
+           (lambda ()
+             (lem:receive-mouse-motion char-x
+                                       (scrolled-char-y display char-x char-y pixel-y)
+                                       pixel-x pixel-y button))))))))
 
 (defun trackpad-scroll-p (precision delta gap previous-trackpad-p)
   "True if a wheel event scrolls precisely, with a trackpad or its momentum,
@@ -376,10 +417,12 @@ trackpad scrolls with the fingers, gliding on afterwards where the platform
 gives no momentum; a wheel's notch animates."
   (show-cursor)
   (multiple-value-bind (x y) (mouse-position)
+    (when (chrome-mouse-event-p display :wheel x y wheel-y)
+      (return-from on-mouse-wheel))
     (let ((char-x (display:scaled-char-width display x))
           (char-y (display:scaled-char-height display y))
-          (pixel-x (display:scaled-pixel-x display x))
-          (pixel-y (display:scaled-pixel-y display y))
+          (pixel-x (display:editor-pixel-x display x))
+          (pixel-y (display:editor-pixel-y display y))
           (trackpad (and (/= 0 precise-y)
                          (classify-wheel-event display precision precise-y timestamp-ms))))
       (lem:send-event
@@ -454,6 +497,8 @@ updated once for all of them (see update-window)."
     ;; changed the OS scaling setting) without the window moving.
     (event:+window-display-scale-changed+
      (note-window-change display :display))
+    (event:+window-mouse-leave+
+     (mouse-left-editor))
     (event:+window-focus-gained+
      (setf (display:display-focus-p display) t)
      (lem:send-event #'restart-cursor-blink-and-redraw))
@@ -517,6 +562,10 @@ moving, which is no reason to touch the cursor."
 (defun dispatch-event (display event)
   "Handle one SDL event.  Return true when the event loop should stop."
   (let ((type (event:event-type event)))
+    (when (and *other-window-event-handler*
+               (/= type event:+quit+)
+               (funcall *other-window-event-handler* event type))
+      (return-from dispatch-event nil))
     ;; Sent before the input itself, so the cursor is shown again by the
     ;; time the editor redraws after the input's command.
     (when (input-event-type-p type)
@@ -764,6 +813,23 @@ step of a resize, is drawn once."
           :do (unless (event:window-events-pending-p)
                 (update-window display)))))
 
+(defun show-main-window ()
+  "Show the editor's window and bring it to the front.  The window is made
+hidden, and shown once the editor has started (see *hold-main-window*).
+Call it on the main thread."
+  (alexandria:when-let ((display (display:current-display)))
+    (ffi:show-window (display:display-window display))
+    (ffi:raise-window (display:display-window display))))
+
+(lem:add-hook lem:*after-init-hook*
+              (lambda ()
+                ;; Queued, so it runs after the command line's files or the
+                ;; splash are opened, which may hold the window.
+                (lem:send-event
+                 (lambda ()
+                   (unless *hold-main-window*
+                     (ffi:in-main-thread () (show-main-window)))))))
+
 (defun init-application-icon (window)
   (let ((image (ffi:load-image (get-resource-pathname "resources/icon.png"))))
     (unwind-protect (ffi:set-window-icon window image)
@@ -784,7 +850,10 @@ step of a resize, is drawn once."
             (char-height (font-char-height font))
             (window-width (* +display-width+ char-width))
             (window-height (* +display-height+ char-height))
-            (window (ffi:create-window "Lem" window-width window-height)))
+            (window (ffi:create-window "Lem" window-width window-height
+                                      ;; Shown once the editor has started (see
+                                      ;; show-main-window).
+                                      :flags '(:resizable :high-pixel-density :hidden))))
        (unwind-protect
             (let ((renderer (ffi:create-renderer window)))
               (init-application-icon window)
@@ -934,13 +1003,13 @@ that showed the cursor."
   (with-debug ("lem-if:display-width")
     (display:with-display (display)
       (display:with-renderer (display)
-        (floor (display:display-width display) (display:display-char-width display))))))
+        (floor (display:display-editor-width display) (display:display-char-width display))))))
 
 (defmethod lem-if:display-height ((implementation sdl3))
   (with-debug ("lem-if:display-height")
     (display:with-display (display)
       (display:with-renderer (display)
-        (floor (display:display-height display) (display:display-char-height display))))))
+        (floor (display:display-editor-height display) (display:display-char-height display))))))
 
 (defmethod lem-if:set-frame-color ((implementation sdl3) mode)
   "Set the window frame to MODE, :dark or :light.
@@ -1135,6 +1204,7 @@ keeping its cell size."
     (display:with-display (display)
       (display:with-renderer (display)
         (setf (display:display-redraw-at-least-once-p display) t)
+        (chrome:render-chrome display)
         (ffi:set-render-target (display:display-renderer display) nil)
         (ffi:render-texture (display:display-renderer display) (display:display-texture display) nil nil)
         (set-input-method display)

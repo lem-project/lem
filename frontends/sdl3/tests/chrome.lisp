@@ -1,0 +1,138 @@
+(defpackage :lem-sdl3/tests/chrome
+  (:use :cl :rove)
+  (:local-nicknames (:chrome :lem-sdl3/chrome)
+                    (:display :lem-sdl3/display)))
+(in-package :lem-sdl3/tests/chrome)
+
+(defclass stub-display ()
+  ((width :initarg :width :initform 1000 :reader display:display-width)
+   (height :initarg :height :initform 800 :reader display:display-height)
+   (scale :initarg :scale :initform '(1 1) :reader display:display-scale)
+   (insets :initform (list 0 0 0 0) :accessor display:display-insets))
+  (:documentation "A stub display with a pixel size and a scale."))
+
+(defun surface (side size)
+  (make-instance 'chrome:surface :side side :size size
+                                 :render-function (constantly nil)))
+
+(defun rects (surfaces display)
+  "SURFACES' rectangles on DISPLAY, without the surfaces."
+  (mapcar #'rest (chrome:surface-rects surfaces display)))
+
+(deftest insets-add-up-each-edge
+  (let ((display (make-instance 'stub-display)))
+    (ok (equal (chrome:compute-insets '() display) '(0 0 0 0)) "no chrome")
+    (ok (equal (chrome:compute-insets (list (surface :top 30) (surface :top 10)
+                                            (surface :left 40))
+                                      display)
+               '(40 0 0 40)))))
+
+(deftest insets-follow-the-scale
+  (let ((display (make-instance 'stub-display :scale '(2 2))))
+    (ok (equal (chrome:compute-insets (list (surface :top 30) (surface :right 25)) display)
+               '(60 50 0 0))
+        "sizes are in window coordinates")))
+
+(deftest surfaces-stack-from-the-edge-inwards
+  (let ((display (make-instance 'stub-display)))
+    (ok (equal (rects (list (surface :top 30) (surface :top 10)) display)
+               '((0 0 1000 30) (0 30 1000 10)))
+        "the first registered is outermost")
+    (ok (equal (rects (list (surface :bottom 20) (surface :right 50)) display)
+               '((0 780 1000 20) (950 0 50 780)))
+        "side bands fill the height left between the top and bottom ones")
+    (ok (equal (rects (list (surface :top 30) (surface :left 40) (surface :bottom 20)) display)
+               '((0 0 1000 30) (0 30 40 750) (0 780 1000 20))))))
+
+(deftest a-press-on-chrome-is-chrome-s-until-released
+  (let* ((display (make-instance 'stub-display))
+         (chrome::*surfaces* (list (surface :top 30)))
+         (chrome::*captured-surface* nil)
+         (chrome::*hovered-surface* nil))
+    (ok (not (chrome:chrome-mouse-event display :motion 100 300 nil))
+        "the mouse over the editor is the editor's")
+    (ok (chrome:chrome-mouse-event display :motion 100 10 nil)
+        "the mouse over chrome is chrome's")
+    (ok (chrome:chrome-mouse-event display :down 100 10 :button-1))
+    (ok (chrome:chrome-mouse-event display :motion 100 300 :button-1)
+        "dragging out of chrome stays chrome's")
+    (ok (chrome:chrome-mouse-event display :up 100 300 :button-1)
+        "and so does the release")
+    (ok (not (chrome:chrome-mouse-event display :motion 100 300 nil))
+        "after which the editor has the mouse again")))
+
+(deftest a-press-on-the-editor-stays-the-editor-s
+  (let* ((display (make-instance 'stub-display))
+         (chrome::*surfaces* (list (surface :top 30)))
+         (chrome::*captured-surface* nil)
+         (chrome::*hovered-surface* nil))
+    (ok (not (chrome:chrome-mouse-event display :down 100 300 :button-1)))
+    (ok (not (chrome:chrome-mouse-event display :motion 100 10 :button-1))
+        "dragging over chrome")
+    (ok (not (chrome:chrome-mouse-event display :up 100 10 :button-1))
+        "releasing over chrome")))
+
+(deftest overlays-cover-everything-on-top
+  (let* ((display (make-instance 'stub-display))
+         (bar (surface :top 30))
+         (overlay (surface :overlay 0))
+         (chrome::*surfaces* (list overlay bar))
+         (chrome::*captured-surface* nil)
+         (chrome::*hovered-surface* nil))
+    (ok (equal (chrome:compute-insets chrome::*surfaces* display) '(30 0 0 0))
+        "an overlay takes no room")
+    (ok (equal (rects chrome::*surfaces* display) '((0 0 1000 30) (0 0 1000 800)))
+        "and is drawn after the edges, over the whole display")
+    (ok (eq overlay (chrome::surface-at display 10 10)) "the mouse finds it first")
+    (ok (chrome:chrome-mouse-event display :motion 100 300 :button-1)
+        "and it takes even a drag that began on the editor")))
+
+(deftest the-mouse-passes-through-some-surfaces
+  (let* ((display (make-instance 'stub-display))
+         (bar (surface :top 30))
+         (tooltip (make-instance 'chrome:surface :side :overlay :hit-test-p nil))
+         (chrome::*surfaces* (list bar tooltip)))
+    (ok (eq bar (chrome::surface-at display 10 10)) "to the surface under it")
+    (ok (null (chrome::surface-at display 10 300)) "or to the editor")))
+
+(defclass editor-patch (chrome:surface) ()
+  (:default-initargs :side :overlay :order 60)
+  (:documentation "An overlay that gives the points left of x 100 to the
+editor, as the floating windows' layer does over a popup."))
+
+(defmethod chrome:surface-hit-p ((surface editor-patch) x y)
+  (declare (ignore y))
+  (and (< x 100) :editor))
+
+(deftest a-surface-may-give-the-mouse-to-the-editor
+  (let* ((display (make-instance 'stub-display))
+         (scrollbar (make-instance 'chrome:surface :side :overlay :order 50))
+         (patch (make-instance 'editor-patch))
+         (chrome::*surfaces* (list scrollbar patch)))
+    (ok (null (chrome::surface-at display 10 10))
+        "over the patch, the editor gets it, not the surface under it")
+    (ok (eq scrollbar (chrome::surface-at display 500 10))
+        "elsewhere, the surface under it does")))
+
+(deftest surfaces-keep-their-order-on-an-edge
+  (let* ((title (make-instance 'chrome:surface :side :top :size 10 :order -20))
+         (bar (make-instance 'chrome:surface :side :top :size 20 :order -10))
+         (chrome::*surfaces* '()))
+    (chrome:register-surface bar)
+    (chrome:register-surface title)
+    (ok (equal (rects chrome::*surfaces* (make-instance 'stub-display))
+               '((0 0 1000 10) (0 10 1000 20)))
+        "the lower order outermost, whatever order they came in")
+    (ok (chrome:surface-registered-p title))))
+
+(deftest inner-bands-lie-between-the-side-bands
+  (let* ((title (make-instance 'chrome:surface :side :top :size 10 :order -30))
+         (tabs (make-instance 'chrome:surface :side :top :size 20 :order -20 :inner t))
+         (dock (make-instance 'chrome:surface :side :left :size 100))
+         (status (make-instance 'chrome:surface :side :bottom :size 30))
+         (surfaces (list title tabs dock status)))
+    (ok (equal (rects surfaces (make-instance 'stub-display))
+               '((0 0 1000 10) (100 10 900 20) (0 10 100 760) (0 770 1000 30)))
+        "the dock reaches up to the title bar, the tabs are over the editor alone")
+    (ok (equal (chrome:compute-insets surfaces (make-instance 'stub-display)) '(30 0 30 100))
+        "and the editor is inside them all")))

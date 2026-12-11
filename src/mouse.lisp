@@ -70,7 +70,7 @@
                    (* (window-x window)
                       (lem-if:get-char-width (implementation))))
                 (- y
-                   (* (window-y window)
+                   (* (window-text-y window)
                       (lem-if:get-char-height (implementation))))))))
 
 (defun focus-mouse-event-window (mouse-event)
@@ -150,9 +150,26 @@ on the character under the pointer."
     (when callback
       (funcall callback window point))))
 
+(defun text-property-under-mouse (window point property)
+  "Return PROPERTY of WINDOW's text at POINT, where the mouse is.  In a
+popup, such as a menu, a line's text reaches across the popup: right of
+it, the property is its last character's."
+  (or (text-property-at point property)
+      (and (floating-window-p window)
+           (not (side-window-p window))
+           (end-line-p point)
+           (not (start-line-p point))
+           (text-property-at point property -1))))
+
 (defmethod handle-button-1 ((window floating-window) x y clicks)
   (if (floating-window-focusable-p window)
-      (call-next-method)))
+      (call-next-method)
+      ;; A window that takes no focus, such as a popup menu, still runs
+      ;; what its text asks a click to do.
+      (let* ((point (get-point-from-window-with-coordinates window x y))
+             (callback (text-property-under-mouse window point :click-callback)))
+        (when callback
+          (funcall callback window point)))))
 
 (defmethod handle-button-1 ((window window) x y clicks)
   (let* ((point (get-point-from-window-with-coordinates window x y))
@@ -193,11 +210,19 @@ on the character under the pointer."
 (defmethod handle-mouse-button-up (buffer mouse-event &key window)
   (declare (ignore window)))
 
+(defun over-popup-p (mouse-event)
+  "True if MOUSE-EVENT is over a floating window other than a side window,
+such as a popup menu, which is drawn over the windows' separators."
+  (let ((window (focus-mouse-event-window mouse-event)))
+    (and (floating-window-p window)
+         (not (side-window-p window)))))
+
 (defmethod handle-mouse-event ((mouse-event mouse-button-down))
   (multiple-value-bind (kind first-window second-window)
-      (focus-separator-position (current-frame)
-                                (mouse-event-x mouse-event)
-                                (mouse-event-y mouse-event))
+      (unless (over-popup-p mouse-event)
+        (focus-separator-position (current-frame)
+                                  (mouse-event-x mouse-event)
+                                  (mouse-event-y mouse-event)))
     (case kind
       (:vertical
        (handle-button-1 (make-instance 'window-vertical-separator
@@ -272,7 +297,7 @@ on the character under the pointer."
         (setf *last-hover-overlay* nil)))))
 
 (defun handle-mouse-hover-buffer (window point)
-  (alexandria:when-let (callback (text-property-at point :hover-callback))
+  (alexandria:when-let (callback (text-property-under-mouse window point :hover-callback))
     (funcall callback window point)
     t))
 
@@ -293,10 +318,26 @@ on the character under the pointer."
        (move-current-point-to-x-y-position window x y)
        (set-current-mark (window-last-mouse-button-down-point window))))))
 
+(defvar *window-under-mouse* nil
+  "The window the mouse was last over, or NIL.")
+
+(defun note-window-under-mouse (window)
+  "Note that the mouse is over WINDOW (NIL for none), and if it left another
+window for it, run the :mouse-leave-callback the left window's buffer keeps
+in its buffer-value, if any, with that window."
+  (let ((left *window-under-mouse*))
+    (setf *window-under-mouse* window)
+    (when (and left
+               (not (eq left window))
+               (not (deleted-window-p left)))
+      (alexandria:when-let ((callback (buffer-value (window-buffer left) :mouse-leave-callback)))
+        (funcall callback left)))))
+
 (defmethod handle-mouse-event ((mouse-event mouse-motion))
   (cond ((null *last-dragged-separator*)
          (multiple-value-bind (window x y)
              (focus-mouse-event-window mouse-event)
+           (note-window-under-mouse window)
            (when window
              (handle-mouse-hover (window-buffer window)
                                  mouse-event
@@ -529,6 +570,11 @@ on the character under the pointer."
                              :y y
                              :pixel-x pixel-x
                              :pixel-y pixel-y)))
+
+(defun receive-mouse-leave ()
+  "Tell the editor that the mouse left its windows, for the frontend's own
+UI or out of the frontend's window, where it sends no motion."
+  (send-event (lambda () (note-window-under-mouse nil))))
 
 (defun receive-mouse-wheel (x y pixel-x pixel-y wheel-x wheel-y)
   (send-event (make-instance 'mouse-wheel

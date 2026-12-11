@@ -116,10 +116,15 @@ finds the definitions of its buffer, or NIL."
        (maphash (lambda (kind references)
                   (declare (ignore kind))
                   (dolist (reference references)
-                    (let ((start (lem/detective:reference-point reference)))
-                      (when (and (lem:point<= start point)
+                    ;; By line: a definition's point is at its name, after
+                    ;; the start of its line.
+                    (let ((line (lem:line-number-at-point
+                                 (lem/detective:reference-point reference))))
+                      (when (and (<= line (lem:line-number-at-point point))
                                  (or (null best)
-                                     (lem:point< (lem/detective:reference-point best) start)))
+                                     (< (lem:line-number-at-point
+                                         (lem/detective:reference-point best))
+                                        line)))
                         (setf best reference)))))
                 references))
      (and best (lem/detective:reference-name best)))))

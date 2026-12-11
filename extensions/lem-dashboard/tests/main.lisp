@@ -61,3 +61,22 @@
    (lambda (point)
      (lem:buffer-start point)
      (ok (null (dashboard:dashboard-selected-row point)) "the splash"))))
+
+(deftest a-frontend-may-show-the-dashboard-its-own-way
+  (lem:with-current-buffers ()
+    (with-fake-interface ()
+      (let* ((shown 0)
+             (dashboard:*dashboard-layout* (test-layout))
+             (dashboard:*open-dashboard-function* (lambda () (incf shown) t)))
+        (dashboard:open-dashboard)
+        (ok (= 1 shown))
+        (ok (null (lem:get-buffer dashboard:*dashboard-buffer-name*)) "no buffer"))
+      (let ((dashboard:*dashboard-layout* (test-layout))
+            (dashboard:*open-dashboard-function* (constantly nil)))
+        (unwind-protect
+             (progn
+               (dashboard:open-dashboard)
+               (ok (equal dashboard:*dashboard-buffer-name*
+                          (lem:buffer-name (lem:current-buffer)))
+                   "unless it declines"))
+          (lem:delete-buffer (lem:get-buffer dashboard:*dashboard-buffer-name*)))))))

@@ -15,6 +15,9 @@
                     (:ffi :lem-sdl3/ffi)
                     (:chrome :lem-sdl3/chrome))
   (:export :*smooth-scroll*
+           :*other-window-event-handler*
+           :*hold-main-window*
+           :show-main-window
            :change-font
            :set-keyboard-layout
            :render
@@ -71,6 +74,16 @@ the fingers, as in other macOS applications.")
 (defparameter *scroll-stream-gap-ms* 50
   "A wheel event within this many milliseconds of a trackpad's is taken for
 a trackpad's too, when the platform cannot say (see trackpad-scroll-p).")
+
+(defvar *other-window-event-handler* nil
+  "A function called on the main thread with each SDL event and its type
+before the editor's window handles it, which returns true if the event was
+for a window of its own and it handled it; or NIL.")
+
+(defvar *hold-main-window* nil
+  "True while something shown at startup in the editor's place, such as the
+welcome window, keeps the editor's window hidden: it shows the window itself
+(see show-main-window) when it is done.")
 
 (defvar *mouse-on-editor* nil
   "True while the mouse is over the editor's windows rather than chrome or
@@ -548,6 +561,10 @@ moving, which is no reason to touch the cursor."
 (defun dispatch-event (display event)
   "Handle one SDL event.  Return true when the event loop should stop."
   (let ((type (event:event-type event)))
+    (when (and *other-window-event-handler*
+               (/= type event:+quit+)
+               (funcall *other-window-event-handler* event type))
+      (return-from dispatch-event nil))
     ;; Sent before the input itself, so the cursor is shown again by the
     ;; time the editor redraws after the input's command.
     (when (input-event-type-p type)
@@ -795,6 +812,23 @@ step of a resize, is drawn once."
           :do (unless (event:window-events-pending-p)
                 (update-window display)))))
 
+(defun show-main-window ()
+  "Show the editor's window and bring it to the front.  The window is made
+hidden, and shown once the editor has started (see *hold-main-window*).
+Call it on the main thread."
+  (alexandria:when-let ((display (display:current-display)))
+    (ffi:show-window (display:display-window display))
+    (ffi:raise-window (display:display-window display))))
+
+(lem:add-hook lem:*after-init-hook*
+              (lambda ()
+                ;; Queued, so it runs after the command line's files or the
+                ;; splash are opened, which may hold the window.
+                (lem:send-event
+                 (lambda ()
+                   (unless *hold-main-window*
+                     (ffi:in-main-thread () (show-main-window)))))))
+
 (defun init-application-icon (window)
   (let ((image (ffi:load-image (get-resource-pathname "resources/icon.png"))))
     (unwind-protect (ffi:set-window-icon window image)
@@ -815,7 +849,10 @@ step of a resize, is drawn once."
             (char-height (font-char-height font))
             (window-width (* +display-width+ char-width))
             (window-height (* +display-height+ char-height))
-            (window (ffi:create-window "Lem" window-width window-height)))
+            (window (ffi:create-window "Lem" window-width window-height
+                                      ;; Shown once the editor has started (see
+                                      ;; show-main-window).
+                                      :flags '(:resizable :high-pixel-density :hidden))))
        (unwind-protect
             (let ((renderer (ffi:create-renderer window)))
               (init-application-icon window)

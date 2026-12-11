@@ -249,14 +249,17 @@ anything. Keep the list short enough to read before each commit.
 - **Origin:** a press on a popup over a divider started a resize, because
   separators were looked up before floating windows.
 
-### SDL3 chrome dashboard
+### SDL3 dashboard window
 - **Trigger:** a change to `extensions/lem-dashboard/` or
-  `frontends/sdl3/ui-dashboard.lisp`.
-- **Check:** start the SDL3 Lem and see the dashboard drawn as chrome;
-  move with `n`/`p`/`Tab` and see the highlight follow; click a recent file
-  and a command and see them run; scroll it with the wheel; split with
-  `C-x 3` and see it cover only its own window, with M-x over it; toggle
-  `sdl3-toggle-chrome-dashboard` back to the text dashboard, where the keys
-  still stop on each item.
-- **Origin:** the chrome dashboard (Zed's welcome page) and item-to-item
-  movement.
+  `frontends/sdl3/ui-welcome.lisp`, or to how `frontends/sdl3/main.lisp`
+  shows its window or routes events.
+- **Check:** start the SDL3 Lem and see only the "Welcome to Lem" window,
+  with the whole dashboard in view and the title bar's buttons; move with
+  `n`/`p`/`Tab` and the arrows and see the selection follow; press Return
+  on a recent file and see the editor's window open on it; reopen it with
+  `M-x open-dashboard` and check hover, a click on a command, an item's
+  key, Escape and the red close button, each leaving the editor shown;
+  toggle `sdl3-toggle-welcome-window` and see the text dashboard, where
+  the keys still stop on each item. No new incidents.
+- **Origin:** the dashboard as its own window (Zed's welcome page), which
+  holds the editor's window back at startup.

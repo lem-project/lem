@@ -15,6 +15,7 @@
            :display-cjk-normal-font
            :display-redraw-at-least-once-p
            :display-font-config
+           :display-font
            :display-scale
            :display-window
            :display-char-width
@@ -31,6 +32,7 @@
            :display-text-engine
            :display-text-shaper
            :display-variable-pitch-font
+           :close-variable-pitch-font
            :variable-pitch-advance
            :set-render-color
            :display-background-color

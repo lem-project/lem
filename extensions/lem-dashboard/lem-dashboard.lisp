@@ -1,6 +1,7 @@
 (defpackage :lem-dashboard
   (:use :cl :lem)
   (:export :open-dashboard
+           :*open-dashboard-function*
            :*dashboard-mode-keymap*
            :*dashboard-enable*
            :*dashboard-buffer-name*
@@ -51,6 +52,11 @@
   "The name of the dashboard's buffer.")
 (defvar *dashboard-enable* t)
 (defvar *dashboard-mode-keymap* (make-keymap :description '*dashboard-mode-keymap*))
+(defvar *open-dashboard-function* nil
+  "A function of no arguments that open-dashboard calls first, for a
+frontend that shows the dashboard its own way, as a window of its own.  It
+returns true if it showed the dashboard; NIL leaves it to the dashboard's
+buffer, as when this is NIL.")
 (defvar *dashboard-layout* nil
   "List of dashboard-item instances; will be drawn in order.")
 
@@ -218,7 +224,8 @@ else on the next."
 
 (define-command open-dashboard () ()
   "Opens the dashboard if it doesn't exist, or switches to it if it does."
-  (when *dashboard-enable*
+  (when (and *dashboard-enable*
+             (not (and *open-dashboard-function* (funcall *open-dashboard-function*))))
     (if (get-buffer *dashboard-buffer-name*)
         (switch-to-buffer (get-buffer *dashboard-buffer-name*))
         (progn

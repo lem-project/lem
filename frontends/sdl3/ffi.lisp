@@ -80,6 +80,11 @@
    :set-hint
    :create-window
    :destroy-window
+   :show-window
+   :raise-window
+   :window-shown-p
+   :usable-screen-height
+   :window-id
    :create-renderer
    :destroy-renderer
    :set-render-viewport
@@ -728,11 +733,10 @@ and SDL_ttf."
   "Set the SDL hint NAME to VALUE (a string)."
   (sdl3:set-hint name value))
 
-(defun create-window (title width height)
-  "Create a resizable, high-pixel-density window of WIDTH x HEIGHT (in window
-coordinates)."
-  (let ((window (sdl3:create-window title width height
-                                   '(:resizable :high-pixel-density))))
+(defun create-window (title width height &key (flags '(:resizable :high-pixel-density)))
+  "Create a window of WIDTH x HEIGHT (in window coordinates) with the SDL
+window FLAGS, by default resizable and high-pixel-density."
+  (let ((window (sdl3:create-window title width height flags)))
     (when (cffi:null-pointer-p window)
       (sdl-error "SDL_CreateWindow failed"))
     window))
@@ -740,6 +744,32 @@ coordinates)."
 (defun destroy-window (window)
   "Destroy WINDOW."
   (sdl3:destroy-window window))
+
+(defun show-window (window)
+  "Show WINDOW, if hidden."
+  (sdl3:show-window window))
+
+(defun raise-window (window)
+  "Bring WINDOW to the front, with the keyboard."
+  (sdl3:raise-window window))
+
+(defun usable-screen-height ()
+  "The primary screen's height in points, without the menu bar and the
+dock, or NIL if SDL cannot tell."
+  (cffi:with-foreign-object (rect :int 4)
+    (let ((display (cffi:foreign-funcall "SDL_GetPrimaryDisplay" :uint32)))
+      (and (plusp display)
+           (cffi:foreign-funcall "SDL_GetDisplayUsableBounds" :uint32 display :pointer rect :bool)
+           (cffi:mem-aref rect :int 3)))))
+
+(defun window-shown-p (window)
+  "True if WINDOW is shown, not hidden."
+  (not (member :hidden (sdl3:get-window-flags window))))
+
+(defun window-id (window)
+  "WINDOW's id, which its events carry (see lem-sdl3/event:event-window-id)."
+  (sdl3:get-window-id window))
+
 
 (defun create-renderer (window)
   "Create a renderer for WINDOW using SDL's preferred driver."

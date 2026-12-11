@@ -159,7 +159,7 @@ file:
 | Status bar | `sdl3-toggle-statusbar` | `:sdl3-statusbar` |
 | Modeline | `sdl3-toggle-chrome-modeline` | `:sdl3-modeline`: `:merged` (default), `:chrome` or `:text` |
 | Popovers | `sdl3-toggle-chrome-popups` | `:sdl3-popups` |
-| Dashboard | `sdl3-toggle-chrome-dashboard` | `:sdl3-dashboard` |
+| Dashboard window | `sdl3-toggle-welcome-window` | `:sdl3-welcome-window` |
 | Line numbers | `toggle-line-numbers` | `:sdl3-line-numbers` |
 | Indent guides | `sdl3-toggle-indent-guides` | `:sdl3-indent-guides` |
 | Project panel | `sdl3-toggle-panel` `project` | `:sdl3-project-panel` |
@@ -270,20 +270,28 @@ to Lem's boxes.
 
 ### Dashboard
 
-The dashboard is drawn as Zed draws its welcome page, over each window that
-shows it: a centered column with the splash and the working directory, then
-the recent projects and files, the commands (under "Get Started") and the
-links, each under a heading with a hairline, and the footer's message. Each
-item is a row that lights up under the pointer, with its key at the right,
-and a long path is shortened from the left. The row the keyboard is on is
-the selected one: `n`/`p`, `j`/`k`, the arrows and `Tab`/`S-Tab` move from
-item to item, Return or a click runs it, and the wheel scrolls a dashboard
-that does not fit.
+The dashboard opens in a window of its own, "Welcome to Lem", with the
+system's title bar and buttons, drawn as Zed draws its welcome page: a
+centered column with the splash and the working directory, then the recent
+projects and files, the commands (under "Get Started") and the links, each
+under a heading with a hairline, and the footer's message. Each item is a
+row that lights up under the pointer, with its key at the right, and a long
+path is shortened from the left. The window opens as tall as its content,
+within the screen, and scrolls with the wheel when it is made smaller.
+
+The row the keyboard is on is the selected one: `n`/`p`, `j`/`k`, the
+arrows and `Tab`/`S-Tab` move from item to item, `r` and `f` go to the
+recent projects and files, Return or a click runs the selected item, and an
+item's key runs it. Escape or the close button closes the window.
+
+At startup, the welcome window stands in for the editor's window, which
+opens once an item is run (other than a link) or the welcome window is
+closed. `M-x open-dashboard` opens it again beside the editor.
 
 It is drawn from the dashboard's own layout, so one you set with
 `lem-dashboard:set-dashboard` shows too, unless it has an item of your own
-kind, which the chrome cannot draw: then the text dashboard is shown.
-`M-x sdl3-toggle-chrome-dashboard` switches to the text dashboard.
+kind, which the window cannot draw: then the text dashboard is shown.
+`M-x sdl3-toggle-welcome-window` switches to the text dashboard.
 
 ### Docks and panels
 

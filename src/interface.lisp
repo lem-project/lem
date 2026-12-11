@@ -91,6 +91,14 @@ Available interfaces: ~A"
 
 (defvar lem-if:*background-color-of-drawing-window* nil)
 
+(defgeneric lem-if:floating-window-background-color (implementation window)
+  (:documentation "The background colour, a string such as \"#202020\", the
+frontend gives the floating WINDOW when it has none of its own, or NIL for
+the editor's.")
+  (:method (implementation window)
+    (declare (ignore implementation window))
+    nil))
+
 (deftype cursor-type ()
   '(member :box :bar :underline))
 

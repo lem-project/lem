@@ -819,6 +819,7 @@
   (:use)
   (:export
    :*background-color-of-drawing-window*
+   :floating-window-background-color
    :invoke
    :get-background-color
    :get-foreground-color

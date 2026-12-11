@@ -870,7 +870,8 @@ creating zero temporary letter-objects."
 
 (defun get-background-color-of-window (window)
   (cond ((typep window 'floating-window)
-         (floating-window-background-color window))
+         (or (floating-window-background-color window)
+             (lem-if:floating-window-background-color (implementation) window)))
         ((eq window (current-window))
          nil)
         ((eq window (window-parent (current-window)))

@@ -226,14 +226,24 @@ first one scrolled to, then room, each over a rule but the current tab."
   "Show the tab bar along the top of the window."
   (unless *tabbar*
     (setf *tabbar* (make-instance 'tabbar :size *tabbar-height* :build #'build-tabbar))
-    (chrome:register-surface *tabbar*)))
+    (chrome:register-surface *tabbar*)
+    (show-frame-tabs nil)))
+
+(defun show-frame-tabs (shown)
+  "Show frame-multiplexer's tab bar even with one frame when SHOWN; with
+the tab bar, it would show the one frame's buffer again, so it shows only
+once there are more."
+  (setf (lem:variable-value 'lem/frame-multiplexer:frame-multiplexer-hide-single-frame
+                            :global)
+        (not shown)))
 
 (defun hide-tabbar ()
   "Hide the tab bar, giving its room back to the editor."
   (alexandria:when-let ((tabbar *tabbar*))
     (tooltip:forget-surface tabbar)
     (setf *tabbar* nil)
-    (chrome:unregister-surface tabbar)))
+    (chrome:unregister-surface tabbar)
+    (show-frame-tabs t)))
 
 (lem:define-command sdl3-toggle-tabbar () ()
   "Show or hide the SDL3 frontend's tab bar."

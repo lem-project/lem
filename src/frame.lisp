@@ -100,6 +100,8 @@ redraw-display関数でキャッシュを捨てて画面全体を再描画しま
   (set-frame-modified-floating-windows t frame))
 
 (defmethod notify-header-window-modified ((frame frame))
+  "Tell FRAME that its header windows changed, so that its windows are laid
+out again on the next redisplay."
   (set-frame-modified-header-windows t frame))
 
 (defmethod notify-frame-redisplay-required ((frame frame))
@@ -257,10 +259,15 @@ Each frame is torn down even if an earlier one signals an error."
                       window))
 
 (defun add-header-window (frame window)
+  "Add the header window WINDOW below FRAME's other header windows.  Call
+notify-header-window-modified for FRAME's windows to make room for it."
   (with-slots (header-windows) frame
     (alexandria:nconcf header-windows (list window))))
 
 (defun remove-header-window (frame window)
+  "Take the header window WINDOW out of FRAME's header windows, without
+deleting it.  Call notify-header-window-modified for FRAME's windows to take
+its room."
   (with-slots (header-windows) frame
     (setf header-windows (remove window header-windows))))
 

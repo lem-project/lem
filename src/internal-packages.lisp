@@ -223,6 +223,9 @@
    :frame-window-tree
    :frame-floating-windows
    :frame-header-windows
+   :add-header-window
+   :remove-header-window
+   :notify-header-window-modified
    :frame-floating-prompt-window
    :frame-prompt-window
    :frame-message-window

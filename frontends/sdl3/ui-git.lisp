@@ -1,12 +1,13 @@
 (defpackage :lem-sdl3/ui-git
   (:use :cl)
-  (:export :git-root
+  (:export :project-root
+           :git-root
            :current-branch
            :file-status
            :refresh-statuses
            :parse-porcelain)
-  (:documentation "What the chrome shows of Git, read without blocking the
-editor: the repository a file is in, its branch (read from HEAD), and each
+  (:documentation "What the chrome shows of the project and Git, read
+without blocking the editor: the project a buffer is in, the repository a file is in, its branch (read from HEAD), and each
 file's status (from git status, run on a thread of its own and kept until
 it runs again)."))
 (in-package :lem-sdl3/ui-git)
@@ -25,6 +26,12 @@ the thread that runs git status; read by the chrome.")
 (defvar *roots* (make-hash-table :test 'equal)
   "The repository root of each directory asked about, by its namestring, or
 :NONE: a cache, since the chrome asks every frame.")
+
+(defun project-root (buffer)
+  "The root of BUFFER's project, or its directory if it is in none."
+  (let ((directory (lem:buffer-directory buffer)))
+    (or (ignore-errors (lem-core/commands/project:find-root directory))
+        directory)))
 
 (defun find-git-root (directory)
   (loop :for dir := (uiop:ensure-directory-pathname directory)

@@ -30,15 +30,9 @@ bar keeps the window controls."))
   (:default-initargs :side :top :order -30)
   (:documentation "The title bar's surface."))
 
-(defun project-root (buffer)
-  "The root of BUFFER's project, or its directory if it is in none."
-  (let ((directory (lem:buffer-directory buffer)))
-    (or (ignore-errors (lem-core/commands/project:find-root directory))
-        directory)))
-
 (defun project-name (buffer)
   "The name of BUFFER's project: its root directory's."
-  (let ((root (uiop:ensure-directory-pathname (project-root buffer))))
+  (let ((root (uiop:ensure-directory-pathname (git:project-root buffer))))
     (or (car (last (pathname-directory root))) "/")))
 
 (defun command-named (name)
@@ -76,7 +70,7 @@ the right, over a one-point rule."
   (declare (ignore width height))
   (let* ((colors (theme:theme-colors (display:current-display)))
          (buffer (lem:current-buffer))
-         (root (project-root buffer))
+         (root (git:project-root buffer))
          (branch (git:current-branch (or (git:git-root root) root)))
          (button-padding (list (* 3 scale) (* 8 scale))))
     (ui:element :direction :column :width :grow :height :grow

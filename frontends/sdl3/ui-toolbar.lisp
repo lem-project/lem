@@ -2,6 +2,7 @@
   (:use :cl)
   (:local-nicknames (:chrome :lem-sdl3/chrome)
                     (:display :lem-sdl3/display)
+                    (:git :lem-sdl3/ui-git)
                     (:theme :lem-sdl3/ui-theme)
                     (:tooltip :lem-sdl3/ui-tooltip)
                     (:ui :lem-sdl3/ui-layout)
@@ -10,26 +11,30 @@
            :show-toolbar
            :hide-toolbar
            :toolbar-shown-p
+           :breadcrumb-path
+           :current-definition
            :sdl3-toggle-toolbar)
-  (:documentation "A toolbar along the top of the SDL3 window, styled after
-Zed's: icon buttons with no frame until the pointer is over them, a tooltip
-with the command's name and key after a moment's hover, and the current
-buffer's name and mode at the right.  Its colours follow the editor's
-theme."))
+  (:documentation "A toolbar along the top of the SDL3 window, after Zed's
+toolbar over the editor: breadcrumbs at the left, the current file's path
+in its project and the definition the cursor is in, and quick-action icon
+buttons at the right, with no frame until the pointer is over them and a
+tooltip with the command's name and key after a moment's hover.  Its
+colours follow the editor's theme."))
 (in-package :lem-sdl3/ui-toolbar)
 
 (defvar *toolbar-items*
-  '((#xf07c "Open" lem:find-file)
-    (#xf0c7 "Save" lem:save-current-buffer)
+  '((#xf002 "Search in Buffer" lem/isearch:isearch-forward)
+    (#xf00e "Search in Project" lem/grep:project-grep)
     :separator
-    (#xf0e2 "Undo" lem:undo)
-    (#xf01e "Redo" lem:redo)
-    :separator
-    (#xf002 "Search" lem/isearch:isearch-forward)
-    (#xf0db "Split" lem:split-active-window-horizontally))
-  "The toolbar's buttons, left to right: each (ICON LABEL COMMAND), ICON
-being a Font Awesome code point and LABEL its tooltip, or :SEPARATOR for a
-divider.  Set it in your init file; the toolbar reads it every frame.")
+    (#xf0db "Split Right" lem:split-active-window-horizontally)
+    (#xf0c9 "Split Down" lem:split-active-window-vertically))
+  "The toolbar's quick actions, left to right at its right end: each (ICON
+LABEL COMMAND), ICON being a Font Awesome code point and LABEL its tooltip,
+or :SEPARATOR for a divider.  Set it in your init file; the toolbar reads it
+every frame.")
+
+(defparameter *chevron* "›"
+  "What separates the breadcrumbs.")
 
 (defvar *toolbar* nil
   "The toolbar's surface while it is shown, or NIL.")
@@ -58,43 +63,107 @@ dropped file is opened."
   (find id (remove :separator *toolbar-items*) :key #'button-id :test #'equal))
 
 (defmethod tooltip:element-tooltip ((toolbar toolbar) id)
-  (alexandria:when-let ((item (find-item id)))
-    (values (second item) (tooltip:command-keys (third item)))))
+  (case id
+    (:path (values "Find File in Project"
+                   (tooltip:command-keys 'lem-core/commands/project:project-find-file)))
+    (:definition (values "Go to Definition in File"
+                         (tooltip:command-keys 'lem/detective:detective-all)))
+    (t (alexandria:when-let ((item (find-item id)))
+         (values (second item) (tooltip:command-keys (third item)))))))
 
 (defun toolbar-button (surface item scale colors)
   "A ghost icon button running ITEM's command."
   (theme:icon-button surface (button-id item) colors (first item) *button-size* scale
                      :on-click (lambda () (run-command (third item)))))
 
-(defun buffer-status (scale colors)
-  "The current buffer's name, with a dot if it is modified, and its mode."
-  (let ((buffer (lem:current-buffer)))
-    (ui:element :gap (* 8 scale) :align-y :center :padding (list 0 (* 10 scale))
-                :children (list (ui:text-element (lem:buffer-name buffer)
-                                                 :color (theme:color colors :text))
-                                (when (lem:buffer-modified-p buffer)
-                                  (ui:text-element "●" :color (theme:color colors :muted)))
-                                (ui:text-element (lem:mode-name (lem:buffer-major-mode buffer))
-                                                 :color (theme:color colors :muted))))))
+(defun breadcrumb-path (buffer)
+  "The parts of BUFFER's file's path from its project's root, or its name if
+it visits no file."
+  (let ((file (lem:buffer-filename buffer)))
+    (if file
+        (let* ((root (git:project-root buffer))
+               (relative (if root
+                             ;; True names on both sides, as one may be a link.
+                             (enough-namestring (merge-pathnames
+                                                 (file-namestring file)
+                                                 (or (probe-file (directory-namestring file))
+                                                     (directory-namestring file)))
+                                                (or (probe-file root)
+                                                    (uiop:ensure-directory-pathname root)))
+                             file)))
+          (remove "" (uiop:split-string (namestring relative) :separator "/") :test #'string=))
+        (list (lem:buffer-name buffer)))))
+
+(defun refresh-definitions (buffer)
+  "Have Lem's detective find BUFFER's definitions again if BUFFER changed
+since it last did, when BUFFER is current and its mode tells the detective
+how."
+  (let ((search (lem:variable-value 'lem/language-mode:detective-search :buffer buffer))
+        (tick (lem:buffer-modified-tick buffer)))
+    (when (and search
+               (eq buffer (lem:current-buffer))
+               (not (eql tick (lem:buffer-value buffer 'definitions-tick))))
+      (lem/detective:search-references search)
+      (setf (lem:buffer-value buffer 'definitions-tick) tick))))
+
+(defun current-definition (point)
+  "The name of the definition POINT is in or after, as Lem's detective
+finds the definitions of its buffer, or NIL."
+  (ignore-errors
+   (refresh-definitions (lem:point-buffer point))
+   (let ((best nil))
+     (alexandria:when-let ((references (lem/detective:buffer-references (lem:point-buffer point))))
+       (maphash (lambda (kind references)
+                  (declare (ignore kind))
+                  (dolist (reference references)
+                    (let ((start (lem/detective:reference-point reference)))
+                      (when (and (lem:point<= start point)
+                                 (or (null best)
+                                     (lem:point< (lem/detective:reference-point best) start)))
+                        (setf best reference)))))
+                references))
+     (and best (lem/detective:reference-name best)))))
+
+(defun breadcrumbs (surface colors scale)
+  "The current file's path and definition, each a ghost button: the path
+finds a file in the project, the definition goes to another."
+  (let* ((buffer (lem:current-buffer))
+         (path (breadcrumb-path buffer))
+         (definition (current-definition (lem:current-point))))
+    (flet ((crumbs (parts)
+             (loop :for (part . more) :on parts
+                   :collect (ui:text-element part :color (theme:color colors (if more :muted :text)))
+                   :when more
+                     :collect (ui:text-element *chevron* :color (theme:color colors :faint)))))
+      (list (theme:ghost-button surface :path colors (crumbs path)
+                                :padding (list (* 2 scale) (* 6 scale)) :radius (* 4 scale)
+                                :on-click (lambda () (run-command 'lem-core/commands/project:project-find-file)))
+            (when definition
+              (ui:text-element *chevron* :color (theme:color colors :faint)))
+            (when definition
+              (theme:ghost-button surface :definition colors
+                                  (list (ui:text-element definition :color (theme:color colors :text)))
+                                  :padding (list (* 2 scale) (* 6 scale)) :radius (* 4 scale)
+                                  :on-click (lambda () (run-command 'lem/detective:detective-all))))))))
 
 (defun build-toolbar (surface width height scale)
-  "The toolbar's elements, in the colours of the editor's theme: a row of
-buttons over a one-point rule along its bottom."
+  "The toolbar's elements, in the colours of the editor's theme: the
+breadcrumbs and the quick actions over a one-point rule along its bottom."
   (declare (ignore width height))
   (let ((colors (theme:theme-colors (display:current-display))))
     (ui:element :direction :column :width :grow :height :grow
-                :background (theme:color colors :surface)
+                :background (theme:color colors :editor)
                 :children
                 (list (ui:element :width :grow :height :grow :align-y :center
                                   :padding (list 0 (* 6 scale)) :gap (* 2 scale)
                                   :children (append
+                                             (breadcrumbs surface colors scale)
+                                             (list (ui:element :width :grow))
                                              (loop :for item :in *toolbar-items*
                                                    :collect (if (eq item :separator)
                                                                 (theme:divider colors scale)
                                                                 (toolbar-button surface item scale
-                                                                                colors)))
-                                             (list (ui:element :width :grow)
-                                                   (buffer-status scale colors))))
+                                                                                colors)))))
                       (theme:hairline colors scale)))))
 
 (defun toolbar-shown-p ()

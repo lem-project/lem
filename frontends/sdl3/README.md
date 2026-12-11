@@ -139,19 +139,21 @@ modal dialogs over it.
 
 ### Toolbar
 
-`M-x sdl3-toggle-toolbar` shows or hides a toolbar along the top of the
-window, in the colors of the current theme. It's styled after Zed's: icon
-buttons have no frame until the pointer is over them, and resting the
-pointer on one for a moment shows its name and key binding. To show it at startup, add this
-to your init file:
+`M-x sdl3-toggle-toolbar` shows or hides a toolbar over the editor, after
+Zed's: breadcrumbs at the left, the current file's path in its project
+(click it to find a file in the project) and the definition the cursor is
+in (click it to go to another), and quick-action buttons at the right.
+Resting the pointer on a button shows its name and key binding. To show it
+at startup, add this to your init file:
 
 ```common-lisp
 (setf (lem:config :sdl3-toolbar) t)
 ```
 
-Its buttons are `lem-sdl3/ui-toolbar:*toolbar-items*`: each is a
+The quick actions are `lem-sdl3/ui-toolbar:*toolbar-items*`: each is a
 [Font Awesome 4](https://fontawesome.com/v4/icons/) code point, a label (its
-tooltip) and a command, or `:separator` for a divider.
+tooltip) and a command, or `:separator` for a divider. The definitions come
+from Lem's detective, in modes that tell it how to find them.
 
 ### Title bar
 

@@ -468,7 +468,8 @@
    :modeline-version
    :modeline-version-attribute
    :inactive-modeline-version-attribute
-   :convert-modeline-element)
+   :convert-modeline-element
+   :modeline-elements)
   ;; command.lisp
   (:export
    :*pre-command-hook*

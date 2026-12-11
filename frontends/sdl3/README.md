@@ -202,6 +202,19 @@ line), the indentation, line endings, encoding and major mode. Set
 `(lem:config :sdl3-statusbar)` to show it at startup. Add your own items to
 `lem-sdl3/ui-statusbar:*statusbar-items*`.
 
+### Modeline
+
+Each window's modeline is drawn as chrome: a flat bar under a hairline, in
+the UI font. It keeps the colors of Lem's modeline attributes (`modeline`,
+`modeline-inactive`, `modeline-name-attribute` and the others, and those an
+extension gives its elements), so a theme colors it as it colors the text
+modeline; an element with a background of its own, such as the scroll
+position, is drawn as a rounded badge. It shows what Lem's modeline would
+(`modeline-format`, the window's own format and the status lists), so
+extensions that add to the modeline show up in it too, and dragging it still
+resizes the window. `M-x sdl3-toggle-chrome-modeline` switches back to Lem's
+text modeline; `(setf (lem:config :sdl3-modeline) :text)` starts with it.
+
 ### Docks and panels
 
 The status bar has a button for each of Zed's dock panels; click one to

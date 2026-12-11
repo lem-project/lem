@@ -179,13 +179,16 @@ to avoid calling asdf:find-system on every frame.")
                attribute
                alignment))))
 
+(defun modeline-elements (window)
+  "The elements WINDOW's modeline shows, in order: its format (the window's
+own, or modeline-format), then its buffer's status list, then the global
+one.  Each is an element convert-modeline-element takes, or a list
+(ELEMENT ATTRIBUTE ALIGNMENT).  A frontend that draws the modeline its own
+way can read them here."
+  (append (or (window-modeline-format window)
+              (variable-value 'modeline-format :default (window-buffer window)))
+          (buffer-value (window-buffer window) 'modeline-status-list)
+          *modeline-status-list*))
+
 (defun modeline-apply (window print-fn default-attribute)
-  (modeline-apply-1 window
-                    print-fn
-                    default-attribute
-                    (or (window-modeline-format window)
-                        (variable-value 'modeline-format :default (window-buffer window))))
-  (alexandria:when-let ((items (buffer-value (window-buffer window) 'modeline-status-list)))
-    (modeline-apply-1 window print-fn default-attribute items))
-  (alexandria:when-let ((items *modeline-status-list*))
-    (modeline-apply-1 window print-fn default-attribute items)))
+  (modeline-apply-1 window print-fn default-attribute (modeline-elements window)))

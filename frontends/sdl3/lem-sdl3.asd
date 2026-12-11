@@ -80,7 +80,8 @@
                (:file "ui-statusbar")
                (:file "ui-titlebar")
                (:file "ui-tabbar")
-               (:file "ui-scrollbar"))
+               (:file "ui-scrollbar")
+               (:file "ui-gutter"))
   :in-order-to ((test-op (test-op "lem-sdl3/tests"))))
 
 (defsystem "lem-sdl3/tests"
@@ -110,6 +111,7 @@
                              (:file "ui-titlebar")
                              (:file "ui-tabbar")
                              (:file "ui-scrollbar")
+                             (:file "ui-gutter")
                              (:file "cursor-blink")
                              (:file "rendering"))))
   :perform (test-op (op c) (symbol-call :rove '#:run c)))

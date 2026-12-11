@@ -161,11 +161,11 @@ until BUFFER changes."
                         width height 0)))
 
 (defun draw-hunks (display colors bar scale)
-  (alexandria:when-let ((file (lem:buffer-filename (lem:window-buffer (getf bar :window)))))
+  (let ((hunks (git:buffer-hunks (lem:window-buffer (getf bar :window)))))
     (destructuring-bind (x y width track-height) (getf bar :track)
       (declare (ignore width))
       (let ((total (getf bar :total)))
-        (loop :for (kind start count) :in (git:file-hunks file)
+        (loop :for (kind start count) :in hunks
               :do (mark display (theme:color colors kind) (list x y (* 3 scale) track-height)
                         start total
                         (max (* 2 scale) (floor (* track-height (/ (max 1 count) (max 1 total)))))))))))

@@ -6,7 +6,7 @@
            :file-status
            :refresh-statuses
            :parse-porcelain
-           :file-hunks
+           :buffer-hunks
            :parse-hunks)
   (:documentation "What the chrome shows of the project and Git, read
 without blocking the editor: the project a buffer is in, the repository a file is in, its branch (read from HEAD), and each
@@ -23,9 +23,9 @@ again.")
 TABLE): TABLE maps a file's path from the root to its status.  Written by
 the thread that runs git status; read by the chrome.")
 
-(defvar *hunks* (make-hash-table :test 'equal)
-  "Each file's changes from HEAD, by its namestring, as (WRITE-DATE HUNKS):
-see file-hunks.  Written by the thread that runs git diff.")
+(defvar *buffer-hunks* (make-hash-table :test 'eq :weakness :key)
+  "Each buffer's changes from HEAD as it is now, unsaved edits included, as
+(TICK HUNKS RUNNING): see buffer-hunks.")
 
 (defvar *statuses-lock* (bt2:make-lock :name "ui-git statuses"))
 
@@ -147,30 +147,58 @@ START, or :DELETED for lines removed after line START (COUNT 0)."
                                  ((zerop new-count) (list :deleted new-start 0))
                                  (t (list :modified new-start new-count)))))))))
 
-(defun run-git-diff (root file write-date)
-  (let ((output (ignore-errors
-                 (uiop:run-program (list "git" "-C" (namestring root) "diff" "--no-color"
-                                         "--no-ext-diff" "-U0" "HEAD" "--" (namestring file))
-                                   :output :string :ignore-error-status t))))
+(defun head-text (root relative)
+  "The text of RELATIVE, a path from ROOT, at HEAD, or NIL if it is not in
+HEAD."
+  (multiple-value-bind (output error-output status)
+      (ignore-errors
+       (uiop:run-program (list "git" "-C" (namestring root) "show"
+                               (format nil "HEAD:~A" relative))
+                         :output :string :error-output nil :ignore-error-status t))
+    (declare (ignore error-output))
+    (and output (eql status 0) output)))
+
+(defun diff-texts (old new)
+  "The hunks (see parse-hunks) turning the text OLD into NEW."
+  (uiop:with-temporary-file (:pathname old-file :stream old-stream :direction :output
+                             :prefix "lem-git-old")
+    (write-string old old-stream)
+    (finish-output old-stream)
+    (uiop:with-temporary-file (:pathname new-file :stream new-stream :direction :output
+                               :prefix "lem-git-new")
+      (write-string new new-stream)
+      (finish-output new-stream)
+      (parse-hunks (or (ignore-errors
+                        (uiop:run-program (list "git" "diff" "--no-index" "--no-color"
+                                                "--no-ext-diff" "-U0" "--"
+                                                (namestring old-file) (namestring new-file))
+                                          :output :string :ignore-error-status t))
+                       "")))))
+
+(defun run-buffer-diff (buffer root relative text tick)
+  (let ((hunks (alexandria:when-let ((old (head-text root relative)))
+                 (diff-texts old text))))
     (bt2:with-lock-held (*statuses-lock*)
-      (setf (gethash (namestring file) *hunks*)
-            (list write-date (parse-hunks (or output "")))))
+      (setf (gethash buffer *buffer-hunks*) (list tick hunks nil)))
     (lem:send-event #'lem:redraw-display)))
 
-(defun file-hunks (file)
-  "FILE's changes from HEAD as it is saved (see parse-hunks), or NIL.  They
-are git diff's last; when FILE has been written since, git diff runs again,
-and the chrome redraws when it is done."
-  (alexandria:when-let* ((truename (probe-file file))
-                         (root (git-root (uiop:pathname-directory-pathname truename))))
-    (let* ((write-date (file-write-date truename))
-           (key (namestring truename))
-           (entry (bt2:with-lock-held (*statuses-lock*) (gethash key *hunks*))))
-      (unless (eql write-date (first entry))
-        (bt2:with-lock-held (*statuses-lock*)
-          ;; Marks this write as asked about, so frames drawn meanwhile do not
-          ;; run git diff again.
-          (setf (gethash key *hunks*) (list write-date (second entry))))
-        (bt2:make-thread (lambda () (run-git-diff root truename write-date))
-                         :name "ui-git diff"))
+(defun buffer-hunks (buffer)
+  "BUFFER's changes from HEAD as it is now, unsaved edits included (see
+parse-hunks), or NIL if its file is not in HEAD.  They are git diff's last;
+when BUFFER has changed since, git diff runs again on a thread of its own,
+one at a time, and the chrome redraws when it is done.  Call it where
+BUFFER's text may be read: on the editor thread, or while it waits."
+  (alexandria:when-let* ((file (lem:buffer-filename buffer))
+                         (directory (probe-file (uiop:pathname-directory-pathname file)))
+                         (root (git-root directory)))
+    (let ((tick (lem:buffer-modified-tick buffer))
+          (entry (bt2:with-lock-held (*statuses-lock*) (gethash buffer *buffer-hunks*))))
+      (unless (or (eql tick (first entry)) (third entry))
+        (let ((text (lem:buffer-text buffer))
+              (relative (enough-namestring (merge-pathnames (file-namestring file) directory)
+                                           root)))
+          (bt2:with-lock-held (*statuses-lock*)
+            (setf (gethash buffer *buffer-hunks*) (list (first entry) (second entry) t)))
+          (bt2:make-thread (lambda () (run-buffer-diff buffer root relative text tick))
+                           :name "ui-git buffer diff")))
       (second entry))))

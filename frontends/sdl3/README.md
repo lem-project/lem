@@ -173,6 +173,15 @@ tabs when they don't fit. The arrows go back (`go-back-global`) and forward
 (`sdl3-go-forward`) through the places you jumped from. Set
 `(lem:config :sdl3-tabbar)` to show it at startup.
 
+### Diff gutter
+
+`M-x sdl3-toggle-gutter` draws Git diff bars along the left edge of each
+window, after Zed's gutter: green beside lines added since `HEAD`, yellow
+beside lines changed, and a red wedge where lines were removed. They follow
+the buffer as you edit it, before you save. Set `(lem:config :sdl3-gutter)`
+to show them at startup. Lem's own gutter (`line-numbers-mode`) is
+unchanged.
+
 ### Scrollbars and minimap
 
 `M-x sdl3-toggle-scrollbars` shows a thin scrollbar over the right edge of

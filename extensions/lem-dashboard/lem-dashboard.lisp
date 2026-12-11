@@ -10,6 +10,7 @@
            :dashboard-next-item
            :dashboard-previous-item
            :dashboard-selected-row
+           :dashboard-open-selected-item
            :dashboard-item-shown-entries
            :set-dashboard
            :set-default-dashboard

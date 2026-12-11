@@ -248,3 +248,15 @@ anything. Keep the list short enough to read before each commit.
   to the item the keyboard chose.
 - **Origin:** a press on a popup over a divider started a resize, because
   separators were looked up before floating windows.
+
+### SDL3 chrome dashboard
+- **Trigger:** a change to `extensions/lem-dashboard/` or
+  `frontends/sdl3/ui-dashboard.lisp`.
+- **Check:** start the SDL3 Lem and see the dashboard drawn as chrome;
+  move with `n`/`p`/`Tab` and see the highlight follow; click a recent file
+  and a command and see them run; scroll it with the wheel; split with
+  `C-x 3` and see it cover only its own window, with M-x over it; toggle
+  `sdl3-toggle-chrome-dashboard` back to the text dashboard, where the keys
+  still stop on each item.
+- **Origin:** the chrome dashboard (Zed's welcome page) and item-to-item
+  movement.

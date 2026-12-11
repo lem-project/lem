@@ -159,6 +159,7 @@ file:
 | Status bar | `sdl3-toggle-statusbar` | `:sdl3-statusbar` |
 | Modeline | `sdl3-toggle-chrome-modeline` | `:sdl3-modeline`: `:merged` (default), `:chrome` or `:text` |
 | Popovers | `sdl3-toggle-chrome-popups` | `:sdl3-popups` |
+| Dashboard | `sdl3-toggle-chrome-dashboard` | `:sdl3-dashboard` |
 | Line numbers | `toggle-line-numbers` | `:sdl3-line-numbers` |
 | Indent guides | `sdl3-toggle-indent-guides` | `:sdl3-indent-guides` |
 | Project panel | `sdl3-toggle-panel` `project` | `:sdl3-project-panel` |
@@ -266,6 +267,23 @@ palette. The menus' selected row takes the chrome's colours unless a theme
 or your init file gives `lem/popup-menu:popup-menu-attribute` its own. Side
 windows keep their own look. `M-x sdl3-toggle-chrome-popups` switches back
 to Lem's boxes.
+
+### Dashboard
+
+The dashboard is drawn as Zed draws its welcome page, over each window that
+shows it: a centered column with the splash and the working directory, then
+the recent projects and files, the commands (under "Get Started") and the
+links, each under a heading with a hairline, and the footer's message. Each
+item is a row that lights up under the pointer, with its key at the right,
+and a long path is shortened from the left. The row the keyboard is on is
+the selected one: `n`/`p`, `j`/`k`, the arrows and `Tab`/`S-Tab` move from
+item to item, Return or a click runs it, and the wheel scrolls a dashboard
+that does not fit.
+
+It is drawn from the dashboard's own layout, so one you set with
+`lem-dashboard:set-dashboard` shows too, unless it has an item of your own
+kind, which the chrome cannot draw: then the text dashboard is shown.
+`M-x sdl3-toggle-chrome-dashboard` switches to the text dashboard.
 
 ### Docks and panels
 

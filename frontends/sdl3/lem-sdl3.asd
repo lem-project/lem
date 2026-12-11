@@ -86,7 +86,8 @@
                (:file "ui-dock")
                (:file "ui-panels")
                (:file "ui-modeline")
-               (:file "ui-editor-style"))
+               (:file "ui-editor-style")
+               (:file "ui-popups"))
   :in-order-to ((test-op (test-op "lem-sdl3/tests"))))
 
 (defsystem "lem-sdl3/tests"
@@ -120,6 +121,7 @@
                              (:file "ui-indent-guides")
                              (:file "ui-dock")
                              (:file "ui-modeline")
+                             (:file "ui-popups")
                              (:file "cursor-blink")
                              (:file "rendering"))))
   :perform (test-op (op c) (symbol-call :rove '#:run c)))

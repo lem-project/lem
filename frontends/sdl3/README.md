@@ -158,6 +158,7 @@ file:
 | Minimap | `sdl3-toggle-minimap` | `:sdl3-minimap` |
 | Status bar | `sdl3-toggle-statusbar` | `:sdl3-statusbar` |
 | Modeline | `sdl3-toggle-chrome-modeline` | `:sdl3-modeline`: `:merged` (default), `:chrome` or `:text` |
+| Popovers | `sdl3-toggle-chrome-popups` | `:sdl3-popups` |
 | Line numbers | `toggle-line-numbers` | `:sdl3-line-numbers` |
 | Indent guides | `sdl3-toggle-indent-guides` | `:sdl3-indent-guides` |
 | Project panel | `sdl3-toggle-panel` `project` | `:sdl3-project-panel` |
@@ -254,6 +255,17 @@ position, is drawn as a rounded badge. It shows what Lem's modeline would
 extensions that add to the modeline show up in it too, and dragging it still
 resizes the window. `M-x sdl3-toggle-chrome-modeline` switches between it and
 Lem's text modeline, which `:text` starts with.
+
+### Popovers
+
+The M-x prompt, completion and context menus, and messages are drawn as
+Zed draws its popovers: a rounded panel a shade lighter than the editor,
+with a hairline outline and a soft shadow. A prompt's completion list hangs
+from the prompt in the same panel, under a hairline, as Zed's command
+palette. The menus' selected row takes the chrome's colours unless a theme
+or your init file gives `lem/popup-menu:popup-menu-attribute` its own. Side
+windows keep their own look. `M-x sdl3-toggle-chrome-popups` switches back
+to Lem's boxes.
 
 ### Docks and panels
 

@@ -5,6 +5,7 @@
                     (:ui :lem-sdl3/ui-layout))
   (:export :translucent
            :fill-box
+           :stroke-box
            :make-text-cache
            :release-text-cache
            :display-measure-function
@@ -144,6 +145,9 @@ translucent), its corners rounded by RADIUS."
                                 :nconc (list 0 i (1+ (mod i count))))))))
 
 (defun stroke-box (display color x y width height radius line-width)
+  "Outline the rectangle X, Y, WIDTH, HEIGHT on DISPLAY with a line
+LINE-WIDTH pixels wide inside its edge, in COLOR (see translucent), its
+corners rounded by RADIUS."
   (if (zerop radius)
       (loop :for (rx ry rw rh) :in (list (list x y width line-width)
                                          (list x (- (+ y height) line-width) width line-width)

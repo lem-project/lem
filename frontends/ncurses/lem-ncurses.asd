@@ -17,4 +17,11 @@
                (:file "render")
                (:file "input")
                (:file "mainloop")
-               (:file "ncurses")))
+               (:file "ncurses"))
+  :in-order-to ((test-op (test-op "lem-ncurses/tests"))))
+
+(defsystem "lem-ncurses/tests"
+  :depends-on ("lem-ncurses" "rove")
+  :components ((:module "tests"
+                :components ((:file "input"))))
+  :perform (test-op (op c) (symbol-call :rove '#:run c)))

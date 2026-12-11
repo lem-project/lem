@@ -23,6 +23,14 @@
     :initform 1
     :initarg :window-bottom-margin
     :reader window-bottom-margin)
+   (modeline-per-window
+    :initform t
+    :initarg :modeline-per-window
+    :reader implementation-modeline-per-window-p
+    :documentation "When true, each window has a modeline in its last row.
+When false, frames are made without one, as for a frontend that shows the
+current window's modeline elsewhere; windows one above the other are then
+separated by window-bottom-margin rows.")
    (html-support
     :initform nil
     :initarg :html-support

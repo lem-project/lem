@@ -11,6 +11,12 @@
   (:documentation "A fake interface that places floating windows by pixels,
 with 10 by 20 pixel cells."))
 
+(defclass modeless-fake-interface (fake-interface)
+  ()
+  (:default-initargs :modeline-per-window nil)
+  (:documentation "A fake interface whose frames have no modeline per
+window."))
+
 (defclass resizable-fake-interface (fake-interface)
   ((rows :initform 24
          :accessor resizable-fake-interface-rows))
@@ -732,3 +738,49 @@ accessors for its size, so its slots are set)."
             (setf (fdefinition 'lem-core::%free-window) original)))
         (ok ready-while-freeing)
         (ok (notany #'identity ready-while-freeing))))))
+
+(deftest no-modeline-per-window/split-leaves-a-margin-row
+  (lem:with-current-buffers ()
+    (lem:with-implementation (make-instance 'modeless-fake-interface)
+      (lem:setup-first-frame)
+      (ng (lem:frame-enable-window-modeline-per-window (lem:current-frame)))
+      (let ((total (lem:window-height (lem:current-window))))
+        (lem:split-window-vertically (lem:current-window))
+        (destructuring-bind (upper lower) (lem:window-list)
+          (ng (lem:window-use-modeline-p upper))
+          (ok (= (lem:window-height upper) (lem:window-height-without-modeline upper))
+              "all of a window's rows show text")
+          (ok (= (lem:window-y lower) (+ (lem:window-y upper) (lem:window-height upper) 1))
+              "one margin row between them")
+          (ok (= total (+ (lem:window-height upper) 1 (lem:window-height lower)))))))))
+
+(deftest no-modeline-per-window/the-margin-row-is-a-separator
+  (lem:with-current-buffers ()
+    (lem:with-implementation (make-instance 'modeless-fake-interface)
+      (lem:setup-first-frame)
+      (lem:split-window-vertically (lem:current-window))
+      (destructuring-bind (upper lower) (lem:window-list)
+        (let ((margin (+ (lem:window-y upper) (lem:window-height upper))))
+          (multiple-value-bind (kind below above)
+              (lem:focus-separator-position (lem:current-frame) 3 margin)
+            (ok (eq :horizontal kind))
+            (ok (eq lower below))
+            (ok (eq upper above)))
+          (ng (lem:focus-separator-position (lem:current-frame) 3 (1- margin))
+              "the window's last row is text")
+          (ng (lem:focus-separator-position
+               (lem:current-frame) 3 (+ (lem:window-y lower) (lem:window-height lower)))
+              "nor is there one under the last window"))))))
+
+(deftest modeline-per-window/the-modeline-is-the-separator
+  (lem:with-current-buffers ()
+    (with-fake-interface ()
+      (ok (lem:frame-enable-window-modeline-per-window (lem:current-frame)))
+      (lem:split-window-vertically (lem:current-window))
+      (destructuring-bind (upper lower) (lem:window-list)
+        (ok (lem:window-use-modeline-p upper))
+        (ok (= (lem:window-y lower) (+ (lem:window-y upper) (lem:window-height upper))))
+        (ok (eq :horizontal
+                (lem:focus-separator-position
+                 (lem:current-frame) 3
+                 (+ (lem:window-y upper) (lem:window-height upper) -1))))))))

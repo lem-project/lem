@@ -343,6 +343,8 @@
    :window-leave-hook
    :window-use-modeline-p
    :window-height-without-modeline
+   :frame-enable-window-modeline-per-window
+   :focus-separator-position
    :window-redraw
    :current-window
    :last-focused-window
@@ -723,6 +725,7 @@
    :redraw-after-modifying-floating-window
    :support-floating-window
    :support-pixel-positioning-p
+   :implementation-modeline-per-window-p
    :support-proportional-text-p
    :html-support-p
    :underline-color-support-p

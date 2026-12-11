@@ -318,10 +318,26 @@ such as a popup menu, which is drawn over the windows' separators."
        (move-current-point-to-x-y-position window x y)
        (set-current-mark (window-last-mouse-button-down-point window))))))
 
+(defvar *window-under-mouse* nil
+  "The window the mouse was last over, or NIL.")
+
+(defun note-window-under-mouse (window)
+  "Note that the mouse is over WINDOW (NIL for none), and if it left another
+window for it, run the :mouse-leave-callback the left window's buffer keeps
+in its buffer-value, if any, with that window."
+  (let ((left *window-under-mouse*))
+    (setf *window-under-mouse* window)
+    (when (and left
+               (not (eq left window))
+               (not (deleted-window-p left)))
+      (alexandria:when-let ((callback (buffer-value (window-buffer left) :mouse-leave-callback)))
+        (funcall callback left)))))
+
 (defmethod handle-mouse-event ((mouse-event mouse-motion))
   (cond ((null *last-dragged-separator*)
          (multiple-value-bind (window x y)
              (focus-mouse-event-window mouse-event)
+           (note-window-under-mouse window)
            (when window
              (handle-mouse-hover (window-buffer window)
                                  mouse-event
@@ -554,6 +570,11 @@ such as a popup menu, which is drawn over the windows' separators."
                              :y y
                              :pixel-x pixel-x
                              :pixel-y pixel-y)))
+
+(defun receive-mouse-leave ()
+  "Tell the editor that the mouse left its windows, for the frontend's own
+UI or out of the frontend's window, where it sends no motion."
+  (send-event (lambda () (note-window-under-mouse nil))))
 
 (defun receive-mouse-wheel (x y pixel-x pixel-y wheel-x wheel-y)
   (send-event (make-instance 'mouse-wheel

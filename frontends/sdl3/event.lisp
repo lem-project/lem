@@ -19,6 +19,7 @@
    :+window-pixel-size-changed+
    :+window-display-changed+
    :+window-display-scale-changed+
+   :+window-mouse-leave+
    :+window-focus-gained+
    :+window-focus-lost+
    ;; mouse buttons
@@ -96,6 +97,7 @@ too.")
 (defconstant +window-exposed+ #x204)
 (defconstant +window-resized+ #x206)
 (defconstant +window-pixel-size-changed+ #x207)
+(defconstant +window-mouse-leave+ #x20d)
 (defconstant +window-focus-gained+ #x20e)
 (defconstant +window-focus-lost+ #x20f)
 (defconstant +window-display-changed+ #x213)

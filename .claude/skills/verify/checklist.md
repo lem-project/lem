@@ -243,6 +243,8 @@ anything. Keep the list short enough to read before each commit.
   them where the popup covers a modeline or a window divider, and confirm
   the item is chosen and no divider is dragged.  Move the mouse over an
   item, right of its text too, and confirm it is highlighted and that
-  Return then chooses it.
+  Return then chooses it.  Move the mouse off the menu, onto another
+  window and onto the SDL3 status bar, and confirm the highlight goes back
+  to the item the keyboard chose.
 - **Origin:** a press on a popup over a divider started a resize, because
   separators were looked up before floating windows.

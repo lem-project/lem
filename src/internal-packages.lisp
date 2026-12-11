@@ -253,6 +253,7 @@
    :receive-mouse-button-down
    :receive-mouse-button-up
    :receive-mouse-motion
+   :receive-mouse-leave
    :receive-mouse-wheel
    :set-hover-message
    :get-point-from-window-with-coordinates

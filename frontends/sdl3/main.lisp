@@ -72,6 +72,10 @@ the fingers, as in other macOS applications.")
   "A wheel event within this many milliseconds of a trackpad's is taken for
 a trackpad's too, when the platform cannot say (see trackpad-scroll-p).")
 
+(defvar *mouse-on-editor* nil
+  "True while the mouse is over the editor's windows rather than chrome or
+outside the window: the main thread's, set by on-mouse-motion.")
+
 (defvar *momentum* t
   "When true, a trackpad flick glides on after the fingers lift, where the
 platform does not supply the momentum itself.")
@@ -337,6 +341,13 @@ it is chrome's (see chrome:chrome-mouse-event), and return true if it was."
                                       (scrolled-char-y display char-x char-y pixel-y)
                                       pixel-x pixel-y button))))))
 
+(defun mouse-left-editor ()
+  "Tell the editor the mouse left it, for chrome or out of the window, if
+it was on it: the editor sees no motion there."
+  (when *mouse-on-editor*
+    (setf *mouse-on-editor* nil)
+    (lem:receive-mouse-leave)))
+
 (defun on-mouse-motion (display x y state)
   (show-cursor)
   (let ((button (if (logtest event:+button-lmask+ state)
@@ -346,12 +357,15 @@ it is chrome's (see chrome:chrome-mouse-event), and return true if it was."
           (char-y (display:scaled-char-height display y))
           (pixel-x (display:editor-pixel-x display x))
           (pixel-y (display:editor-pixel-y display y)))
-      (unless (chrome-mouse-event-p display :motion x y button)
-        (lem:send-event
-         (lambda ()
-           (lem:receive-mouse-motion char-x
-                                     (scrolled-char-y display char-x char-y pixel-y)
-                                     pixel-x pixel-y button)))))))
+      (if (chrome-mouse-event-p display :motion x y button)
+          (mouse-left-editor)
+          (progn
+            (setf *mouse-on-editor* t)
+            (lem:send-event
+           (lambda ()
+             (lem:receive-mouse-motion char-x
+                                       (scrolled-char-y display char-x char-y pixel-y)
+                                       pixel-x pixel-y button))))))))
 
 (defun trackpad-scroll-p (precision delta gap previous-trackpad-p)
   "True if a wheel event scrolls precisely, with a trackpad or its momentum,
@@ -469,6 +483,8 @@ updated once for all of them (see update-window)."
     ;; changed the OS scaling setting) without the window moving.
     (event:+window-display-scale-changed+
      (note-window-change display :display))
+    (event:+window-mouse-leave+
+     (mouse-left-editor))
     (event:+window-focus-gained+
      (setf (display:display-focus-p display) t)
      (lem:send-event #'restart-cursor-blink-and-redraw))

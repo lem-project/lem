@@ -263,3 +263,19 @@ anything. Keep the list short enough to read before each commit.
   the keys still stop on each item. No new incidents.
 - **Origin:** the dashboard as its own window (Zed's welcome page), which
   holds the editor's window back at startup.
+
+### SDL3 pane headers
+- **Trigger:** a change to `frontends/sdl3/ui-panes.lisp`,
+  `ui-tabbar.lisp` or `ui-toolbar.lisp`, or to how the core places a
+  window's view (`window-header-rows`, `window-text-y`).
+- **Check:** in the SDL3 Lem, split with `C-x 3` and `C-x 2` and open a
+  different file in each pane: each header shows only its pane's tabs, the
+  active one whole, brightest in the current pane. Click a tab in another
+  pane, its back and forward arrows, and the close button of a tab open in
+  two panes (the buffer stays) and of a pane's last tab (the pane closes).
+  Click a line of text under a header and see the cursor land on it; open
+  a completion and see it under the cursor. Change the font size and see
+  the headers keep whole rows. In ncurses, splits are unchanged. No new
+  incidents.
+- **Origin:** per-pane tab bars, which need rows the core keeps at the top
+  of each window.

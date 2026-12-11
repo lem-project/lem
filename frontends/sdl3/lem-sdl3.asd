@@ -80,6 +80,7 @@
                (:file "ui-statusbar")
                (:file "ui-titlebar")
                (:file "ui-tabbar")
+               (:file "ui-panes")
                (:file "ui-scrollbar")
                (:file "ui-gutter")
                (:file "ui-indent-guides")
@@ -93,6 +94,7 @@
 
 (defsystem "lem-sdl3/tests"
   :depends-on ("lem-sdl3"
+               "lem-fake-interface"
                "rove")
   :components ((:module "tests"
                 :components ((:file "ffi")
@@ -117,6 +119,7 @@
                              (:file "ui-git")
                              (:file "ui-titlebar")
                              (:file "ui-tabbar")
+                             (:file "ui-panes")
                              (:file "ui-scrollbar")
                              (:file "ui-gutter")
                              (:file "ui-indent-guides")

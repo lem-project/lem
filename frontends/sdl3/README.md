@@ -151,8 +151,8 @@ file:
 | Element | Command | Config key |
 |---|---|---|
 | Title bar | `sdl3-toggle-titlebar` | `:sdl3-titlebar` |
-| Tab bar | `sdl3-toggle-tabbar` | `:sdl3-tabbar` |
-| Toolbar | `sdl3-toggle-toolbar` | `:sdl3-toolbar` |
+| Pane tabs | `sdl3-toggle-tabbar` | `:sdl3-tabbar` |
+| Pane toolbar | `sdl3-toggle-toolbar` | `:sdl3-toolbar` |
 | Diff gutter | `sdl3-toggle-gutter` | `:sdl3-gutter` |
 | Scrollbars | `sdl3-toggle-scrollbars` | `:sdl3-scrollbars` |
 | Minimap | `sdl3-toggle-minimap` | `:sdl3-minimap` |
@@ -174,13 +174,20 @@ Line numbers and the current line's band are styled after the theme
 unless you set `highlight-line-color` yourself; Lem's frame tab bar
 (frame-multiplexer) is hidden while there is only one frame.
 
+### Pane headers
+
+Each pane (each window you split the editor into) has a header of its own,
+as in Zed: its tabs, and under them its toolbar. The header takes whole
+rows of text at the top of the pane.
+
 ### Toolbar
 
-`M-x sdl3-toggle-toolbar` shows or hides a toolbar over the editor, after
-Zed's: breadcrumbs at the left, the current file's path in its project
-(click it to find a file in the project) and the definition the cursor is
-in (click it to go to another), and quick-action buttons at the right.
-Resting the pointer on a button shows its name and key binding.
+`M-x sdl3-toggle-toolbar` shows or hides the toolbar in each pane's header,
+after Zed's: breadcrumbs at the left, the path of the pane's file in its
+project (click it to find a file in the project) and the definition its
+cursor is in (click it to go to another), and quick-action buttons at the
+right, which act on that pane. Resting the pointer on a button shows its
+name and key binding.
 
 The quick actions are `lem-sdl3/ui-toolbar:*toolbar-items*`: each is a
 [Font Awesome 4](https://fontawesome.com/v4/icons/) code point, a label (its
@@ -194,14 +201,21 @@ chrome, after Zed's: the current project's name (click it to switch
 projects), its Git branch (click it for `legit-status`) and your avatar.
 The window's own title bar keeps the window controls.
 
-### Tab bar
+### Tabs
 
-`M-x sdl3-toggle-tabbar` shows or hides a tab bar, after Zed's: a tab for
-each file you open, in the order you opened them, with its icon, its name
-colored by its Git status, and a close button (a dot while it's modified).
-The current buffer's tab joins the editor below it. The wheel scrolls the
-tabs when they don't fit. The arrows go back (`go-back-global`) and forward
-(`sdl3-go-forward`) through the places you jumped from.
+`M-x sdl3-toggle-tabbar` shows or hides the tabs in each pane's header,
+after Zed's: a tab for each file you open in that pane, in the order you
+opened them there, with its icon, its name colored by its Git status, and a
+close button (a dot while it's modified). A new split starts with the tab
+it was split from. The tab the pane shows joins the editor below it, and is
+brightest in the pane you're in; it's scrolled into view when the tabs
+don't fit, and the wheel scrolls them.
+
+Closing a tab closes it in its pane, which shows the tab next to it, or
+closes if it was the pane's last. The buffer is killed once no pane has a
+tab for it. The arrows go back (`sdl3-go-back`) and forward
+(`sdl3-go-forward`) through the pane's own history: the files it showed and
+the places you jumped from in it.
 
 ### Diff gutter
 

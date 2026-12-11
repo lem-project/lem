@@ -301,8 +301,9 @@ position SDL's coordinates give; other windows keep CHAR-Y."
                              (display:display-inset-top display))
                           (view:view-body-height view display)))
                 (let ((char-height (display:display-char-height display))
-                      (window-y (lem:window-y window))
-                      (body-rows (1- (lem:window-height window))))
+                      ;; Below the pane's header rows, if it has any.
+                      (window-y (lem:window-text-y window))
+                      (body-rows (lem:window-height-without-modeline window)))
                   (if (< pixel-y (+ view-y body-height))
                       (+ window-y
                          (min (floor (+ (- pixel-y view-y) (view:view-scroll-offset view))

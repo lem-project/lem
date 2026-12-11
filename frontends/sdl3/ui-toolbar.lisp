@@ -1,26 +1,25 @@
 (defpackage :lem-sdl3/ui-toolbar
   (:use :cl)
-  (:local-nicknames (:chrome :lem-sdl3/chrome)
-                    (:display :lem-sdl3/display)
+  (:local-nicknames (:display :lem-sdl3/display)
                     (:git :lem-sdl3/ui-git)
                     (:theme :lem-sdl3/ui-theme)
                     (:tooltip :lem-sdl3/ui-tooltip)
-                    (:ui :lem-sdl3/ui-layout)
-                    (:ui-surface :lem-sdl3/ui-surface))
+                    (:ui :lem-sdl3/ui-layout))
   (:export :*toolbar-items*
-           :show-toolbar
-           :hide-toolbar
-           :toolbar-shown-p
+           :*show-toolbar*
+           :breadcrumb-row
+           :toolbar-tooltip
            :breadcrumb-path
            :current-definition
            :buffer-definitions
            :sdl3-toggle-toolbar)
-  (:documentation "A toolbar along the top of the SDL3 window, after Zed's
-toolbar over the editor: breadcrumbs at the left, the current file's path
-in its project and the definition the cursor is in, and quick-action icon
-buttons at the right, with no frame until the pointer is over them and a
-tooltip with the command's name and key after a moment's hover.  Its
-colours follow the editor's theme."))
+  (:documentation "Each pane's toolbar, after Zed's toolbar over the
+editor: breadcrumbs at the left, the path of the pane's file in its project
+and the definition its cursor is in, and quick-action icon buttons at the
+right, with no frame until the pointer is over them and a tooltip with the
+command's name and key after a moment's hover.  Its colours follow the
+editor's theme.  The row is drawn in each pane's header, under its tabs
+(see lem-sdl3/ui-panes)."))
 (in-package :lem-sdl3/ui-toolbar)
 
 (defvar *toolbar-items*
@@ -37,45 +36,39 @@ every frame.")
 (defparameter *chevron* "›"
   "What separates the breadcrumbs.")
 
-(defvar *toolbar* nil
-  "The toolbar's surface while it is shown, or NIL.")
-
-(defparameter *toolbar-height* 32
-  "The toolbar's height in window coordinates (points on macOS).")
+(defvar *show-toolbar* t
+  "True to show each pane's toolbar in its header.")
 
 (defparameter *button-size* 24
   "The side of a toolbar button's square, in window coordinates.")
 
-(defclass toolbar (tooltip:tooltip-surface) ()
-  (:default-initargs :side :top :inner t :order -10)
-  (:documentation "The toolbar's surface."))
+(defun run-command (window command)
+  "Run COMMAND in WINDOW, which becomes current, as the toolbar's button
+does."
+  (unless (lem:deleted-window-p window)
+    (setf (lem:current-window) window)
+    (lem:call-command command nil)
+    (lem:redraw-display)))
 
-(defun run-command (command)
-  "Run COMMAND as the toolbar's button does: on the editor thread, as a
-dropped file is opened."
-  (lem:call-command command nil)
-  (lem:redraw-display))
+(defun button-id (window item)
+  (list :toolbar window (second item)))
 
-(defun button-id (item)
-  (list :toolbar (second item)))
+(defun toolbar-tooltip (id)
+  "The tooltip of a toolbar row's element ID, as values, or NIL."
+  (when (consp id)
+    (case (first id)
+      (:path (values "Find File in Project"
+                     (tooltip:command-keys 'lem-core/commands/project:project-find-file)))
+      (:definition (values "Go to Definition in File"
+                           (tooltip:command-keys 'lem/detective:detective-all)))
+      (:toolbar (alexandria:when-let ((item (find (third id) (remove :separator *toolbar-items*)
+                                                  :key #'second :test #'equal)))
+                  (values (second item) (tooltip:command-keys (third item))))))))
 
-(defun find-item (id)
-  "The item of *toolbar-items* whose button is ID, or NIL."
-  (find id (remove :separator *toolbar-items*) :key #'button-id :test #'equal))
-
-(defmethod tooltip:element-tooltip ((toolbar toolbar) id)
-  (case id
-    (:path (values "Find File in Project"
-                   (tooltip:command-keys 'lem-core/commands/project:project-find-file)))
-    (:definition (values "Go to Definition in File"
-                         (tooltip:command-keys 'lem/detective:detective-all)))
-    (t (alexandria:when-let ((item (find-item id)))
-         (values (second item) (tooltip:command-keys (third item)))))))
-
-(defun toolbar-button (surface item scale colors)
-  "A ghost icon button running ITEM's command."
-  (theme:icon-button surface (button-id item) colors (first item) *button-size* scale
-                     :on-click (lambda () (run-command (third item)))))
+(defun toolbar-button (surface window item scale colors)
+  "A ghost icon button running ITEM's command in WINDOW."
+  (theme:icon-button surface (button-id window item) colors (first item) *button-size* scale
+                     :on-click (lambda () (run-command window (third item)))))
 
 (defun breadcrumb-path (buffer)
   "The parts of BUFFER's file's path from its project's root, or its name if
@@ -148,72 +141,54 @@ the detective's: \"functions\", \"classes\", \"packages\", \"variables\",
                 references))
      (sort definitions #'< :key #'second))))
 
-(defun breadcrumbs (surface colors scale)
-  "The current file's path and definition, each a ghost button: the path
-finds a file in the project, the definition goes to another."
-  (let* ((buffer (lem:current-buffer))
+(defun breadcrumbs (surface window colors scale)
+  "The path of WINDOW's file and its definition, each a ghost button: the
+path finds a file in the project, the definition goes to another."
+  (let* ((buffer (lem:window-buffer window))
          (path (breadcrumb-path buffer))
-         (definition (current-definition (lem:current-point))))
+         (definition (current-definition (lem:window-point window))))
     (flet ((crumbs (parts)
              (loop :for (part . more) :on parts
                    :collect (ui:text-element part :color (theme:color colors (if more :muted :text)))
                    :when more
                      :collect (ui:text-element *chevron* :color (theme:color colors :faint)))))
-      (list (theme:ghost-button surface :path colors (crumbs path)
+      (list (theme:ghost-button surface (list :path window) colors (crumbs path)
                                 :padding (list (* 2 scale) (* 6 scale)) :radius (* 4 scale)
-                                :on-click (lambda () (run-command 'lem-core/commands/project:project-find-file)))
+                                :on-click (lambda ()
+                                            (run-command window
+                                                         'lem-core/commands/project:project-find-file)))
             (when definition
               (ui:text-element *chevron* :color (theme:color colors :faint)))
             (when definition
-              (theme:ghost-button surface :definition colors
+              (theme:ghost-button surface (list :definition window) colors
                                   (list (ui:text-element definition :color (theme:color colors :text)))
                                   :padding (list (* 2 scale) (* 6 scale)) :radius (* 4 scale)
-                                  :on-click (lambda () (run-command 'lem/detective:detective-all))))))))
+                                  :on-click (lambda () (run-command window 'lem/detective:detective-all))))))))
 
-(defun build-toolbar (surface width height scale)
-  "The toolbar's elements, in the colours of the editor's theme: the
-breadcrumbs and the quick actions over a one-point rule along its bottom."
-  (declare (ignore width height))
-  (let ((colors (theme:theme-colors (display:current-display))))
-    (ui:element :direction :column :width :grow :height :grow
-                :background (theme:color colors :editor)
-                :children
-                (list (ui:element :width :grow :height :grow :align-y :center
-                                  :padding (list 0 (* 6 scale)) :gap (* 2 scale)
-                                  :children (append
-                                             (breadcrumbs surface colors scale)
-                                             (list (ui:element :width :grow))
-                                             (loop :for item :in *toolbar-items*
-                                                   :collect (if (eq item :separator)
-                                                                (theme:divider colors scale)
-                                                                (toolbar-button surface item scale
-                                                                                colors)))))
-                      (theme:hairline colors scale)))))
-
-(defun toolbar-shown-p ()
-  "True if the toolbar is shown."
-  (not (null *toolbar*)))
-
-(defun show-toolbar ()
-  "Show the toolbar along the top of the window."
-  (unless *toolbar*
-    (setf *toolbar* (make-instance 'toolbar :size *toolbar-height* :build #'build-toolbar))
-    (chrome:register-surface *toolbar*)))
-
-(defun hide-toolbar ()
-  "Hide the toolbar, giving its room back to the editor."
-  (alexandria:when-let ((toolbar *toolbar*))
-    (tooltip:forget-surface toolbar)
-    (setf *toolbar* nil)
-    (chrome:unregister-surface toolbar)))
+(defun breadcrumb-row (surface window colors scale height)
+  "WINDOW's toolbar, HEIGHT pixels high, in the colours of the editor's
+theme: the breadcrumbs and the quick actions over a one-point rule along
+its bottom."
+  (ui:element :direction :column :width :grow :height height
+              :background (theme:color colors :editor)
+              :children
+              (list (ui:element :width :grow :height :grow :align-y :center :clip t
+                                :padding (list 0 (* 6 scale)) :gap (* 2 scale)
+                                :children (append
+                                           (breadcrumbs surface window colors scale)
+                                           (list (ui:element :width :grow))
+                                           (loop :for item :in *toolbar-items*
+                                                 :collect (if (eq item :separator)
+                                                              (theme:divider colors scale)
+                                                              (toolbar-button surface window item scale
+                                                                              colors)))))
+                    (theme:hairline colors scale))))
 
 (lem:define-command sdl3-toggle-toolbar () ()
-  "Show or hide the SDL3 frontend's toolbar."
-  (if (toolbar-shown-p)
-      (hide-toolbar)
-      (show-toolbar)))
+  "Show or hide the toolbar in the SDL3 frontend's pane headers."
+  (setf *show-toolbar* (not *show-toolbar*))
+  (lem:redraw-display))
 
 (lem:add-hook lem:*after-init-hook*
               (lambda ()
-                (when (and (lem:config :sdl3-toolbar t) (display:current-display))
-                  (show-toolbar))))
+                (setf *show-toolbar* (and (lem:config :sdl3-toolbar t) t))))

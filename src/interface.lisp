@@ -150,6 +150,13 @@ PIXEL-X, PIXEL-Y, PIXEL-WIDTH, PIXEL-HEIGHT are in pixels (may be nil for auto-c
   (:method (implementation view width height pixel-width pixel-height)
     (declare (ignore pixel-width pixel-height))
     (lem-if:set-view-size implementation view width height)))
+(defgeneric lem-if:window-header-rows (implementation)
+  (:documentation "How many rows at the top of each window of the frame's
+window tree (not a floating, side, header or attached window) the frontend
+keeps for a header of its own, such as a tab bar: the window's view starts
+below them, and its text has that many rows fewer.  When the number
+changes, the frontend calls lem-core:window-header-rows-changed.")
+  (:method (implementation) 0))
 (defgeneric lem-if:redraw-view-before (implementation view)
   (:method (implementation view)))
 (defgeneric lem-if:redraw-view-after (implementation view)

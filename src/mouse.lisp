@@ -70,7 +70,7 @@
                    (* (window-x window)
                       (lem-if:get-char-width (implementation))))
                 (- y
-                   (* (window-y window)
+                   (* (window-text-y window)
                       (lem-if:get-char-height (implementation))))))))
 
 (defun focus-mouse-event-window (mouse-event)

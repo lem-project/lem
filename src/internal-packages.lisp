@@ -344,6 +344,9 @@
    :window-leave-hook
    :window-use-modeline-p
    :window-height-without-modeline
+   :window-header-rows
+   :window-text-y
+   :window-header-rows-changed
    :frame-enable-window-modeline-per-window
    :focus-separator-position
    :window-redraw
@@ -820,6 +823,7 @@
   (:use)
   (:export
    :*background-color-of-drawing-window*
+   :window-header-rows
    :floating-window-background-color
    :invoke
    :get-background-color

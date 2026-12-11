@@ -348,9 +348,11 @@ when they are given."
             (when (within-window-p target x y)
               (let ((overlay-x-offset (window-left-width target)))
                 (return-from focus-window-position
-                  (values target
-                          (- x (window-x target) overlay-x-offset)
-                          (- y (window-y target)))))))))))
+                  ;; Not in the header rows: the frontend's, not text.
+                  (when (<= (window-text-y target) y)
+                    (values target
+                            (- x (window-x target) overlay-x-offset)
+                            (- y (window-text-y target))))))))))))
 
 (defun focus-separator-position (frame x y)
   "Return the separator of FRAME's windows at cell X, Y, if there is one,

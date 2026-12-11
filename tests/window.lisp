@@ -784,3 +784,60 @@ accessors for its size, so its slots are set)."
                 (lem:focus-separator-position
                  (lem:current-frame) 3
                  (+ (lem:window-y upper) (lem:window-height upper) -1))))))))
+
+(defclass headed-fake-interface (fake-interface)
+  ((header-rows :initform 2 :accessor headed-fake-interface-header-rows))
+  (:documentation "A fake interface that keeps rows at the top of each
+window for a header of its own."))
+
+(defmethod lem-if:window-header-rows ((implementation headed-fake-interface))
+  (headed-fake-interface-header-rows implementation))
+
+(deftest window-header-rows/the-view-starts-below-the-header
+  (lem:with-current-buffers ()
+    (lem:with-implementation (make-instance 'headed-fake-interface)
+      (lem:setup-first-frame)
+      (lem:split-window-vertically (lem:current-window))
+      (dolist (window (lem:window-list))
+        (let ((view (lem:window-view window)))
+          (ok (= (lem:window-text-y window) (+ (lem:window-y window) 2)))
+          (ok (= (lem-fake-interface::view-y view) (lem:window-text-y window))
+              "the view starts at the text")
+          (ok (= (lem-fake-interface::view-height view)
+                 (lem:window-height-without-modeline window)
+                 (- (lem:window-height window) 1 2))
+              "and has the header's rows fewer"))))))
+
+(deftest window-header-rows/the-header-is-not-text
+  (lem:with-current-buffers ()
+    (lem:with-implementation (make-instance 'headed-fake-interface)
+      (lem:setup-first-frame)
+      (let ((window (lem:current-window)))
+        (ng (lem::focus-window-position (lem:current-frame) 3 (+ (lem:window-y window) 1))
+            "a header row has no window's text")
+        (multiple-value-bind (target x y)
+            (lem::focus-window-position (lem:current-frame) 3 (+ (lem:window-y window) 2))
+          (ok (eq window target))
+          (ok (= 3 x))
+          (ok (= 0 y) "the first row of text is the window's row 0"))))))
+
+(deftest window-header-rows/a-change-moves-the-views
+  (lem:with-current-buffers ()
+    (let ((implementation (make-instance 'headed-fake-interface)))
+      (lem:with-implementation implementation
+        (lem:setup-first-frame)
+        (setf (headed-fake-interface-header-rows implementation) 0)
+        (lem:window-header-rows-changed)
+        (let ((window (lem:current-window)))
+          (ok (= (lem-fake-interface::view-y (lem:window-view window)) (lem:window-y window)))
+          (ok (= (lem-fake-interface::view-height (lem:window-view window))
+                 (1- (lem:window-height window)))))))))
+
+(deftest window-header-rows/none-for-a-floating-window
+  (lem:with-current-buffers ()
+    (lem:with-implementation (make-instance 'headed-fake-interface)
+      (lem:setup-first-frame)
+      (let ((floating (lem:make-floating-window :buffer (lem:current-buffer) :x 1 :y 1
+                                                :width 10 :height 3)))
+        (ok (= 0 (lem:window-header-rows floating)))
+        (ok (= (lem:window-y floating) (lem:window-text-y floating)))))))

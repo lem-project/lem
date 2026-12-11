@@ -261,7 +261,8 @@ below where it grabbed it."
                         track-height (fourth (getf bar :thumb))))))
 
 (defmethod chrome:surface-mouse-event ((scrollbars scrollbars) kind x y button)
-  (multiple-value-bind (bar what) (bar-at scrollbars x y)
+  ;; :leave has no position: the pointer is over no bar.
+  (multiple-value-bind (bar what) (and x y (bar-at scrollbars x y))
     (let ((before (scrollbars-hovered scrollbars)))
       (setf (scrollbars-hovered scrollbars) (and bar (getf bar :window)))
       (case kind

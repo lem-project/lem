@@ -27,3 +27,14 @@
 (deftest git-diff-hunks
   (ok (equal (git:parse-hunks (format nil "diff --git a/x b/x~%@@ -3,0 +4,2 @@ foo~%+a~%+b~%@@ -10 +12 @@~%-c~%+d~%@@ -20,3 +21,0 @@~%"))
              '((:added 4 2) (:modified 12 1) (:deleted 21 0)))))
+
+(deftest the-pointer-leaving-the-scrollbars
+  ;; :leave comes with no position, when the pointer moves off a scrollbar
+  ;; onto the editor.
+  (let ((scrollbars (make-instance 'lem-sdl3/ui-scrollbar::scrollbars)))
+    (setf (lem-sdl3/ui-scrollbar::scrollbars-bars scrollbars)
+          (list (list :window nil :track '(1832 117 10 1207) :thumb '(1832 117 10 100))))
+    (ok (null (lem-sdl3/chrome:surface-mouse-event scrollbars :leave nil nil nil))
+        "is handled")
+    (ok (null (lem-sdl3/ui-scrollbar::scrollbars-hovered scrollbars))
+        "and hovers no bar")))

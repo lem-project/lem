@@ -189,3 +189,13 @@ anything. Keep the list short enough to read before each commit.
   size on both, not the previous screen's.
 - **Origin:** the chrome's text cache was keyed by font name, so text drawn
   on the Retina screen kept its size, twice too big, on the other monitor.
+
+### The pointer leaving SDL3 chrome
+- **Trigger:** a new or changed `surface-mouse-event` method in
+  `frontends/sdl3/`.
+- **Check:** rest the pointer on the surface, then move it off onto the
+  editor, and confirm no error is recorded: `:leave` comes with X, Y and
+  BUTTON all NIL, so a method must not read the position before it checks
+  the kind.
+- **Origin:** moving off the scrollbar or minimap signalled "The value NIL
+  is not of type REAL" from `bar-at`.

@@ -10,11 +10,13 @@
            :hide-indent-guides
            :indent-guides-shown-p
            :sdl3-toggle-indent-guides
-           :guide-columns)
+           :guide-columns
+           :guides-buffer-p)
   (:documentation "Indent guides, after Zed's: a faint vertical line at each
 level of indentation, every indent-size columns (4 unless the mode sets
 its own), down the lines indented past it.  A blank line takes the guides of the lines around it, so a guide
-runs on through it."))
+runs on through it.  They are drawn only in a buffer of code or of a file,
+not in one such as the dashboard, whose text is indented to center it."))
 (in-package :lem-sdl3/ui-indent-guides)
 
 (defvar *indent-guides* nil
@@ -78,6 +80,13 @@ wrapped from the row above."
   (or (lem:variable-value 'lem/language-mode:indent-size :buffer buffer)
       *default-indent-size*))
 
+(defun guides-buffer-p (buffer)
+  "True if BUFFER gets indent guides: its major mode is a language mode, or
+it visits a file.  A buffer such as the dashboard, which pads its lines to
+center them, has neither, and would get a guide in the padding."
+  (or (subtypep (lem:buffer-major-mode buffer) 'lem/language-mode:language-mode)
+      (not (null (lem:buffer-filename buffer)))))
+
 (defun draw-window-guides (display color window scale)
   (multiple-value-bind (x y width) (view:view-pixel-rect (lem:window-view window) display)
     (let ((char-width (display:display-char-width display))
@@ -100,7 +109,8 @@ wrapped from the row above."
         (color (ui-render:translucent
                 (theme:color (theme:theme-colors display) :border) 0.6)))
     (dolist (window (lem:window-list))
-      (draw-window-guides display color window scale))))
+      (when (guides-buffer-p (lem:window-buffer window))
+        (draw-window-guides display color window scale)))))
 
 (defun indent-guides-shown-p ()
   "True if the indent guides are shown."

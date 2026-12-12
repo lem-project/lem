@@ -95,15 +95,15 @@ sequenceDiagram
 
 ### Startup Sequence
 
-1. Entry point: `lem:main` or `lem:lem` (`src/lem.lisp:148-149`)
-2. Parse command-line arguments
-3. Select implementation (frontend) based on args or environment (`src/lem.lisp:131-137`)
-4. Call `invoke-frontend` with selected implementation (`src/lem.lisp:140-143`)
+1. Entry point: `main` or `lem` (both in `src/lem.lisp`); `lem` parses the command-line arguments and calls `launch`
+2. `launch` configures logging and handles `--help` and `--version`
+3. If an editor is already running (`*in-the-editor*`), `launch` only applies the arguments to it. Otherwise `get-default-implementation` (`src/interface.lisp`) selects the frontend, trying the one named by `--interface` first
+4. Call `invoke-frontend` with the selected implementation
 5. Frontend creates display and starts event loop
-6. `run-editor-thread` spawns editor thread (`src/lem.lisp:75-89`)
-7. `setup` initializes first frame and syntax scanner (`src/lem.lisp:22-31`)
-8. `toplevel-command-loop` begins processing commands (`src/interp.lisp:139-147`)
-9. `init` loads user configuration from `init.lisp` in the config directory or `~/.lemrc` (`src/lem.lisp:67-72`)
+6. `run-editor-thread` spawns the editor thread
+7. In the editor thread, `setup` initializes the first frame and syntax scanner
+8. `toplevel-command-loop` (`src/interp.lisp`) first calls `init`, then starts `command-loop` to process commands
+9. `init` runs `*before-init-hook*`, loads user configuration (unless `--without-init-file` is given) from `init.lisp` in the config directory or `~/.lemrc`, runs `*after-init-hook*`, and applies the remaining command-line arguments
 
 ## 4. Modules & Dependencies
 
@@ -129,7 +129,7 @@ sequenceDiagram
 | `interface` | Frontend abstraction layer | `src/interface.lisp` |
 | `event-queue` | Async event handling | `src/event-queue.lisp` |
 
-### External Dependencies (from lem.asd:18-43)
+### External Dependencies (`lem/core` in `lem.asd`)
 
 - `bordeaux-threads` - Threading primitives
 - `cl-ppcre` - Regex support
@@ -137,8 +137,8 @@ sequenceDiagram
 - `trivia` - Pattern matching
 - `yason` - JSON parsing
 - `log4cl` - Logging
-- `dexador` - HTTP client
-- `micros` - SLIME/Swank integration
+
+The list is not exhaustive; see the `:depends-on` of `lem/core`. `lem/core` does not depend on `dexador` (HTTP client; used by the optional `lem/deepl` system and by extensions such as `lem-lisp-mode`) or on `micros` (SLIME/Swank integration; used by extensions such as `lem-lisp-mode`, `lem-language-server` and `lem-coalton-mode`).
 
 ### Frontend Implementations
 
@@ -171,7 +171,7 @@ Buffer
 ├── encoding: encoding specification
 └── edit-history / redo-stack: undo/redo support
 ```
-- Reference: `src/buffer/internal/buffer.lisp:5-94`
+- Reference: the `buffer` class in `src/buffer/internal/buffer.lisp`
 
 ### Point
 
@@ -183,8 +183,8 @@ Windows display buffers and are organized in a tree structure for splitting.
 
 ### Keymap
 
-Hash-table based key binding storage with hierarchical lookup through mode keymaps.
-- Reference: `src/keymap.lisp:14-19`
+A keymap holds prefix bindings (a key mapped to a command, another prefix or another keymap) and a list of child keymaps. `lookup-keybind` searches from the root keymap, falling back to the `undef-hook` of a keymap (e.g. self-insert).
+- Reference: the `prefix` and `keymap` classes and `lookup-keybind` in `src/keymap.lisp`
 
 ## 6. External Integrations
 
@@ -210,7 +210,7 @@ Hash-table based key binding storage with hierarchical lookup through mode keyma
 |----------|---------|
 | `LEM_HOME` | Override default config directory |
 
-### Config Locations (src/config.lisp:6-11, src/lem.lisp:43-65)
+### Config Locations (`lem-home` in `src/config.lisp`, `load-init-file` in `src/lem.lisp`)
 - Config directory (`lem-home`), first match wins:
   1. `$LEM_HOME`
   2. `~/.lem/`, if it exists
@@ -223,7 +223,7 @@ Hash-table based key binding storage with hierarchical lookup through mode keyma
 ### Config File Format
 - Plist of editor settings stored in `settings.sexp` in the config directory; it is read, not evaluated
 - A legacy `config.lisp` in the config directory is used instead when it exists
-- Reference: `src/config.lisp:57-65`
+- Reference: `config-plist` in `src/config.lisp`
 
 ## 8. Build & Release
 
@@ -254,7 +254,7 @@ Hash-table based key binding storage with hierarchical lookup through mode keyma
 
 ### Logging
 - Framework: log4cl
-- Default log file: `logs/debug.log` in the Lem home directory, e.g. `~/.lem/logs/debug.log` (`src/lem.lisp:114`)
+- Default log file: `logs/debug.log` in the Lem home directory, e.g. `~/.lem/logs/debug.log` (`launch` in `src/lem.lisp`, `lem-logdir-pathname` in `src/config.lisp`)
 - Configurable via `--log-filename` command-line argument
 
 ## 10. Risks & Improvements
@@ -262,16 +262,16 @@ Hash-table based key binding storage with hierarchical lookup through mode keyma
 ### Identified Risks
 
 1. **Thread Safety**: Event queue and buffer modifications may have race conditions in complex scenarios
-   - Evidence: `src/event-queue.lisp:3` uses `make-concurrent-queue`
+   - Evidence: `*editor-event-queue*` in `src/event-queue.lisp` is created with `make-concurrent-queue`
 
 2. **Memory Management**: Large file editing may accumulate undo history
-   - Evidence: `src/buffer/internal/buffer.lisp:81-82` uses adjustable arrays for edit history
+   - Evidence: the `edit-history` slot of `buffer` in `src/buffer/internal/buffer.lisp` is an adjustable array
 
 3. **Frontend Coupling**: Interface abstraction requires all frontends to implement many methods
-   - Evidence: `src/interface.lisp:62-145` defines ~40+ generic functions
+   - Evidence: `src/interface.lisp` defines ~40+ generic functions
 
 4. **LSP Error Handling**: Network failures with language servers may not be gracefully handled
-   - Evidence: `extensions/lsp-mode/lsp-mode.lisp:95-99` has basic error handling
+   - Evidence: `with-jsonrpc-error` in `extensions/lsp-mode/lsp-mode.lisp` only turns JSON-RPC callback errors into editor errors
 
 ### Improvement Suggestions
 
@@ -291,19 +291,19 @@ Hash-table based key binding storage with hierarchical lookup through mode keyma
 
 ## 12. References
 
-| File | Lines | Description |
-|------|-------|-------------|
-| `src/lem.lisp` | 1-168 | Main entry point, initialization |
-| `src/interface.lisp` | 1-244 | Frontend abstraction layer |
-| `src/interp.lisp` | 1-177 | Command loop, error handling |
-| `src/event-queue.lisp` | 1-33 | Event queue implementation |
-| `src/keymap.lisp` | 1-238 | Key binding system |
-| `src/mode.lisp` | 1-336 | Mode system (major/minor) |
-| `src/input.lisp` | 1-114 | Input handling |
-| `src/config.lisp` | 1-41 | Configuration system |
-| `src/buffer/internal/buffer.lisp` | 1-411 | Buffer implementation |
-| `frontends/sdl2/main.lisp` | 1-502 | SDL2 frontend |
-| `frontends/webview/main.lisp` | 1-52 | Webview frontend |
-| `extensions/lsp-mode/lsp-mode.lisp` | 1-1926 | LSP integration |
-| `lem.asd` | 1-306 | System definition |
-| `.github/workflows/test.yml` | 1-83 | CI configuration |
+| File | Description |
+|------|-------------|
+| `src/lem.lisp` | Main entry point, initialization |
+| `src/interface.lisp` | Frontend abstraction layer |
+| `src/interp.lisp` | Command loop, error handling |
+| `src/event-queue.lisp` | Event queue implementation |
+| `src/keymap.lisp` | Key binding system |
+| `src/mode.lisp` | Mode system (major/minor) |
+| `src/input.lisp` | Input handling |
+| `src/config.lisp` | Configuration system |
+| `src/buffer/internal/buffer.lisp` | Buffer implementation |
+| `frontends/sdl2/main.lisp` | SDL2 frontend |
+| `frontends/webview/main.lisp` | Webview frontend |
+| `extensions/lsp-mode/lsp-mode.lisp` | LSP integration |
+| `lem.asd` | System definition |
+| `.github/workflows/test.yml` | CI configuration |

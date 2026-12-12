@@ -12,3 +12,13 @@
       "rows that are all blank have none")
   (ok (equal '((0 2) () (0 2)) (guides:guide-columns '(4 4 4) 2 '(nil t nil)))
       "a row wrapped from the one above has none, its text starting at the edge"))
+
+(deftest guides-only-in-code-and-files
+  (let ((code (lem:make-buffer "*indent-guides-code*" :temporary t))
+        (dashboard (lem:make-buffer "*indent-guides-dashboard*" :temporary t)))
+    (lem:change-buffer-mode code 'lem/language-mode:language-mode)
+    (lem:change-buffer-mode dashboard 'lem-dashboard::dashboard-mode)
+    (ok (guides:guides-buffer-p code)
+        "a buffer in a language mode has guides")
+    (ng (guides:guides-buffer-p dashboard)
+        "the dashboard, which pads its lines to center them, has none")))

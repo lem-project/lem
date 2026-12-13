@@ -903,5 +903,6 @@ creating zero temporary letter-objects."
 (defmethod redraw-buffer (implementation (buffer text-buffer) window force)
   (assert (eq buffer (window-buffer window)))
   (clear-cache-if-screen-modified window force)
-  (redraw-lines window)
+  (let ((*literal-private-use* (buffer-value buffer :literal-private-use)))
+    (redraw-lines window))
   (finish-redraw window))

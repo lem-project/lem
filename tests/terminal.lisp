@@ -376,6 +376,18 @@ internal RENDER-TICK, which MANUAL-TIMER-MANAGER keeps from running)."
                 (lem-terminal/terminal:destroy (buffer-terminal buffer)))))))
       (skip "terminal.so is not built")))
 
+(deftest powerline-prompt-uses-one-column-per-glyph
+  (call-with-wheel-terminal
+   (lambda (buffer window rows)
+     (declare (ignore window rows))
+     (ok (wait-for-output buffer "main"))
+     (let ((point (lem:buffer-point buffer)))
+       (ok (= 6 (lem:point-charpos point)) "the cursor follows the separator")
+       (ok (= 6 (lem:point-column point)))
+       (lem:move-to-column point 1)
+       (ok (= 1 (lem:point-charpos point)) "one column past the branch glyph")))
+   :script "printf '\\033[32mmain\\033[0m'; exec sleep 10"))
+
 (deftest wheel-scrolls-the-scrollback-while-output-goes-on
   (call-with-wheel-terminal
    (lambda (buffer window rows)

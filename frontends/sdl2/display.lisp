@@ -199,22 +199,17 @@ e.g. -3 for NotoSansMono at 12pt). |descent| pixels sit below the baseline."
   (and character
        (<= #x2500 (char-code character) #x259f)))
 
-(defun font-has-glyph-p (font character)
-  "Return true if FONT provides a glyph for CHARACTER."
-  (/= 0 (sdl2-ffi.functions:ttf-glyph-is-provided32 font (char-code character))))
-
 (defun narrow-char-font (display type bold character)
   "Return the monospace font to draw CHARACTER, of char-type TYPE, with, or
 NIL if TYPE is not :other or that font lacks the glyph.  :other characters
 (Greek, Cyrillic, arrows, math, box drawing) take one cell; the monospace
 font draws them to fit it, while the CJK font draws many of them full-width.
-SDL2_ttf has no fallback fonts, so a glyph the monospace font lacks is drawn
-with the CJK font instead."
+GET-DISPLAY-FONT selects a fallback when this font lacks the glyph."
   (when (and (eq type :other) character)
     (let ((font (if bold
                     (display-latin-bold-font display)
                     (display-latin-font display))))
-      (when (font-has-glyph-p font character)
+      (when (font:font-has-glyph-p font character)
         font))))
 
 (defun display-box-drawing-band (display character bold)
@@ -235,6 +230,9 @@ its baseline this many pixels below the top of the surface."
   (cond ((eq type :control)
          (display-latin-font display))
         ((narrow-char-font display type bold character))
+        ((and (eq type :other) character
+              (font:font-has-glyph-p (font:font-powerline-font (display-font display)) character))
+         (font:font-powerline-font (display-font display)))
         ((eq type :icon)
          (or (and character (icon-font:icon-font
                              character

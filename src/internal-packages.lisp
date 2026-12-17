@@ -223,6 +223,9 @@
    :frame-window-tree
    :frame-floating-windows
    :frame-header-windows
+   :add-header-window
+   :remove-header-window
+   :notify-header-window-modified
    :frame-floating-prompt-window
    :frame-prompt-window
    :frame-message-window
@@ -250,6 +253,7 @@
    :receive-mouse-button-down
    :receive-mouse-button-up
    :receive-mouse-motion
+   :receive-mouse-leave
    :receive-mouse-wheel
    :set-hover-message
    :get-point-from-window-with-coordinates
@@ -340,6 +344,11 @@
    :window-leave-hook
    :window-use-modeline-p
    :window-height-without-modeline
+   :window-header-rows
+   :window-text-y
+   :window-header-rows-changed
+   :frame-enable-window-modeline-per-window
+   :focus-separator-position
    :window-redraw
    :current-window
    :last-focused-window
@@ -468,7 +477,8 @@
    :modeline-version
    :modeline-version-attribute
    :inactive-modeline-version-attribute
-   :convert-modeline-element)
+   :convert-modeline-element
+   :modeline-elements)
   ;; command.lisp
   (:export
    :*pre-command-hook*
@@ -692,7 +702,8 @@
    :do-each-cursors)
   ;; highlight-line.lisp
   (:export
-   :highlight-line)
+   :highlight-line
+   :highlight-line-color)
   ;; display/base.lisp
   (:export
    :wrap-line-character
@@ -718,6 +729,7 @@
    :redraw-after-modifying-floating-window
    :support-floating-window
    :support-pixel-positioning-p
+   :implementation-modeline-per-window-p
    :support-proportional-text-p
    :html-support-p
    :underline-color-support-p
@@ -811,6 +823,8 @@
   (:use)
   (:export
    :*background-color-of-drawing-window*
+   :window-header-rows
+   :floating-window-background-color
    :invoke
    :get-background-color
    :get-foreground-color

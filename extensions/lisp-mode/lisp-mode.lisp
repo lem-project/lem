@@ -100,7 +100,8 @@
 (defmethod convert-modeline-element ((element (eql 'lisp-mode)) window)
   (format nil "  ~A~A" (buffer-package (window-buffer window) "CL-USER")
           (if (current-connection)
-              (format nil " ~A:~A"
+              ;; Two spaces part it from the package (in the SDL3 status bar too).
+              (format nil "  ~A:~A"
                       (connection-implementation-name (current-connection))
                       (if (self-connection-p (current-connection))
                           "SELF"

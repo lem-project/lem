@@ -15,6 +15,7 @@
            :display-cjk-normal-font
            :display-redraw-at-least-once-p
            :display-font-config
+           :display-font
            :display-scale
            :display-window
            :display-char-width
@@ -31,6 +32,7 @@
            :display-text-engine
            :display-text-shaper
            :display-variable-pitch-font
+           :close-variable-pitch-font
            :variable-pitch-advance
            :set-render-color
            :display-background-color
@@ -53,10 +55,21 @@
            :clear
            :get-display-font
            :render-margin-line
+           :render-bottom-margin-line
            :scaled-char-width
            :scaled-char-height
            :scaled-pixel-x
            :scaled-pixel-y
+           :display-insets
+           :display-inset-top
+           :display-inset-right
+           :display-inset-bottom
+           :display-inset-left
+           :display-editor-width
+           :display-editor-height
+           :editor-pixel-x
+           :editor-pixel-y
+           :editor-area-p
            :notify-required-redisplay
            :update-texture
            :update-display
@@ -210,6 +223,12 @@ proportional font, by character.")
    (scale :initform '(1 1)
           :initarg :scale
           :accessor display-scale)
+   (insets :initform (list 0 0 0 0)
+           :accessor display-insets
+           :documentation "The pixels UI chrome takes from each edge of the
+display, as (TOP RIGHT BOTTOM LEFT).  The editor's cells fill the rest (see
+display-editor-width), and its pixel coordinates start at the top-left corner
+of that rest.")
    (scratch-rect :initform (lem-sdl3/ffi:make-frect)
                  :reader display-scratch-rect
                  :documentation
@@ -342,26 +361,78 @@ box-drawing band, to be stretched to the cell height.  Otherwise NIL."
            ((:latin :other :zero-width) (display-latin-font display))
            (otherwise (display-cjk-normal-font display))))))
 
+(defmethod display-insets (display)
+  "A display with no insets slot, such as a test's stand-in, has no chrome."
+  (declare (ignore display))
+  (list 0 0 0 0))
+
+(defun display-inset-top (display)
+  "The pixels UI chrome takes from the top of DISPLAY."
+  (first (display-insets display)))
+
+(defun display-inset-right (display)
+  "The pixels UI chrome takes from the right of DISPLAY."
+  (second (display-insets display)))
+
+(defun display-inset-bottom (display)
+  "The pixels UI chrome takes from the bottom of DISPLAY."
+  (third (display-insets display)))
+
+(defun display-inset-left (display)
+  "The pixels UI chrome takes from the left of DISPLAY."
+  (fourth (display-insets display)))
+
+(defun display-editor-width (display)
+  "The width in pixels of the part of DISPLAY the editor's cells fill: all
+of it but the chrome at its left and right."
+  (max 0 (- (display-width display)
+            (display-inset-left display)
+            (display-inset-right display))))
+
+(defun display-editor-height (display)
+  "The height in pixels of the part of DISPLAY the editor's cells fill: all
+of it but the chrome at its top and bottom."
+  (max 0 (- (display-height display)
+            (display-inset-top display)
+            (display-inset-bottom display))))
+
 (defmethod scaled-char-width ((display display) x)
   "Return the cell column under window coordinate X.  The pixels past the
 last whole column count as the last column, since the views there reach
-the edge."
-  (let ((scale-x (round (first (display-scale display))))
-        (columns (floor (display-width display) (display-char-width display))))
-    (min (floor (* scale-x x) (display-char-width display))
-         (max 0 (1- columns)))))
+the edge; the chrome at either side counts as the nearest column."
+  (let ((columns (floor (display-editor-width display) (display-char-width display))))
+    (max 0 (min (floor (editor-pixel-x display x) (display-char-width display))
+                (1- columns)))))
 
 (defmethod scaled-char-height ((display display) y)
   "Return the cell row under window coordinate Y.  The pixels past the last
-whole row count as the last row."
-  (let ((scale-y (round (second (display-scale display))))
-        (rows (floor (display-height display) (display-char-height display))))
-    (min (floor (* scale-y y) (display-char-height display))
-         (max 0 (1- rows)))))
+whole row count as the last row; the chrome above and below counts as the
+nearest row."
+  (let ((rows (floor (display-editor-height display) (display-char-height display))))
+    (max 0 (min (floor (editor-pixel-y display y) (display-char-height display))
+                (1- rows)))))
+
+(defun editor-pixel-x (display x)
+  "Return window coordinate X in the editor's render pixels, counted from
+the left edge of the area its cells fill: the unit lem-core's pixel positions
+are in."
+  (- (scaled-pixel-x display x) (display-inset-left display)))
+
+(defun editor-pixel-y (display y)
+  "Return window coordinate Y in the editor's render pixels, counted from
+the top edge of the area its cells fill."
+  (- (scaled-pixel-y display y) (display-inset-top display)))
+
+(defun editor-area-p (display x y)
+  "True if window coordinates X, Y are on the editor's cells, not on chrome."
+  (let ((pixel-x (editor-pixel-x display x))
+        (pixel-y (editor-pixel-y display y)))
+    (and (<= 0 pixel-x) (< pixel-x (display-editor-width display))
+         (<= 0 pixel-y) (< pixel-y (display-editor-height display)))))
 
 (defmethod scaled-pixel-x ((display display) x)
-  "Return window coordinate X in the display's render pixels, the unit
-views and pixel-placed floating windows are in."
+  "Return window coordinate X in the display's render pixels, counted from
+its left edge (see editor-pixel-x for the editor's)."
   (* (round (first (display-scale display))) x))
 
 (defmethod scaled-pixel-y ((display display) y)
@@ -570,6 +641,19 @@ is at pixel X, from pixel Y down HEIGHT pixels."
                                 2
                                 height
                                 :color (lem-core:attribute-foreground-color attribute))))
+
+(defmethod render-bottom-margin-line ((display display) x y width)
+  "Draw the separator in the cell row under a window that has no modeline,
+whose bottom edge is at pixel Y, from pixel X across WIDTH pixels: a
+hairline in the inactive modeline's background colour across the middle of
+the row, which is otherwise the editor's background, as Zed divides panes."
+  (let ((line (max 1 (round (first (display-scale display)))))
+        (height (display-char-height display)))
+    (render-fill-rect-by-pixels display x y width height
+                                :color (display-background-color display))
+    (render-fill-rect-by-pixels display x (+ y (floor (- height line) 2)) width line
+                                :color (lem-core:attribute-background-color
+                                        (lem:ensure-attribute 'lem:modeline-inactive)))))
 
 (defun variable-pitch-font-file ()
   "Return the proportional font file to open: the :sdl3-variable-pitch-font

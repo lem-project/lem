@@ -19,6 +19,9 @@
    :+window-pixel-size-changed+
    :+window-display-changed+
    :+window-display-scale-changed+
+   :+window-mouse-leave+
+   :+window-close-requested+
+   :event-window-id
    :+window-focus-gained+
    :+window-focus-lost+
    ;; mouse buttons
@@ -96,7 +99,9 @@ too.")
 (defconstant +window-exposed+ #x204)
 (defconstant +window-resized+ #x206)
 (defconstant +window-pixel-size-changed+ #x207)
+(defconstant +window-mouse-leave+ #x20d)
 (defconstant +window-focus-gained+ #x20e)
+(defconstant +window-close-requested+ #x210)
 (defconstant +window-focus-lost+ #x20f)
 (defconstant +window-display-changed+ #x213)
 (defconstant +window-display-scale-changed+ #x214)
@@ -155,6 +160,7 @@ too.")
 
 ;;; Field offsets within SDL_Event
 (defconstant +offset-type+ 0)
+(defconstant +offset-window-id+ 16)     ; windowID of window, key, text and mouse events
 (defconstant +offset-key-key+ 28)       ; SDL_KeyboardEvent.key
 (defconstant +offset-key-mod+ 32)       ; SDL_KeyboardEvent.mod
 (defconstant +offset-text+ 24)          ; SDL_TextInputEvent/SDL_TextEditingEvent.text
@@ -205,6 +211,11 @@ already taken from the platform."
 (defun event-type (event)
   "Return EVENT's SDL_EventType as an integer."
   (cffi:mem-ref event :uint32 +offset-type+))
+
+(defun event-window-id (event)
+  "Return the id of the window EVENT is for, if it is a window, key, text
+or mouse event; 0 for none.  Only meaningful for those."
+  (cffi:mem-ref event :uint32 +offset-window-id+))
 
 (defun key-code (event)
   "Return the SDL_Keycode of a key event."

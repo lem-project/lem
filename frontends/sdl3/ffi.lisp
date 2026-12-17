@@ -27,12 +27,15 @@
    :open-font
    :close-font
    :font-ascent
+   :string-size
+   :set-render-clip-rect
    :font-descent
    :font-has-glyph-p
    :add-fallback-font
    :copy-font
    :glyph-metrics
    :render-text-blended
+   :call-with-blending
    :render-text-solid
    ;; text engine
    :create-text-engine
@@ -77,6 +80,12 @@
    :set-hint
    :create-window
    :destroy-window
+   :show-window
+   :raise-window
+   :set-window-size
+   :window-shown-p
+   :usable-screen-height
+   :window-id
    :create-renderer
    :destroy-renderer
    :set-render-viewport
@@ -371,6 +380,17 @@ of its fallback fonts.  Close it with CLOSE-FONT."
   "Return FONT's ascent in pixels (positive)."
   (sdl3-ttf:get-font-ascent font))
 
+(cffi:defcfun ("TTF_GetStringSize" %get-string-size) :bool
+  (font :pointer) (text :string) (length :size) (width :pointer) (height :pointer))
+
+(defun string-size (font string)
+  "Return the width and height in pixels STRING takes drawn in FONT on one
+line."
+  (cffi:with-foreign-objects ((width :int) (height :int))
+    (unless (%get-string-size font string 0 width height)
+      (sdl-error "TTF_GetStringSize failed"))
+    (values (cffi:mem-ref width :int) (cffi:mem-ref height :int))))
+
 (defun font-descent (font)
   "Return FONT's descent in pixels (negative, per SDL_ttf)."
   (sdl3-ttf:get-font-descent font))
@@ -477,6 +497,22 @@ sampling.  The texture keeps SDL's default blend mode, so alpha is honoured."
 
 (cffi:defcfun ("SDL_UpdateTexture" %update-texture) :bool
   (texture :pointer) (rect :pointer) (pixels :pointer) (pitch :int))
+
+(cffi:defcfun ("SDL_SetRenderDrawBlendMode" %set-render-draw-blend-mode) :bool
+  (renderer :pointer) (mode :uint32))
+
+(cffi:defcfun ("SDL_GetRenderDrawBlendMode" %get-render-draw-blend-mode) :bool
+  (renderer :pointer) (mode :pointer))
+
+(defun call-with-blending (renderer function)
+  "Call FUNCTION with RENDERER blending what it draws by its colours' alpha
+(SDL_BLENDMODE_BLEND), then put its blend mode back."
+  (cffi:with-foreign-object (previous :uint32)
+    (setf (cffi:mem-ref previous :uint32) 0)
+    (%get-render-draw-blend-mode renderer previous)
+    (%set-render-draw-blend-mode renderer 1)
+    (unwind-protect (funcall function)
+      (%set-render-draw-blend-mode renderer (cffi:mem-ref previous :uint32)))))
 
 (cffi:defcfun ("SDL_RenderGeometry" %render-geometry) :bool
   (renderer :pointer) (texture :pointer)
@@ -670,6 +706,17 @@ with Metal."
            (cffi:mem-aref ,var :int 3) (round ,h))
      ,@body))
 
+(cffi:defcfun ("SDL_SetRenderClipRect" %set-render-clip-rect) :bool
+  (renderer :pointer) (rect :pointer))
+
+(defun set-render-clip-rect (renderer &optional x y w h)
+  "Clip drawing to the rectangle X Y W H of the viewport, or stop clipping
+when called with no rectangle."
+  (if x
+      (with-int-rect (rect x y w h)
+        (%set-render-clip-rect renderer rect))
+      (%set-render-clip-rect renderer (cffi:null-pointer))))
+
 (defun init-video ()
   "Initialize SDL's video subsystem (and the events subsystem it implies)
 and SDL_ttf."
@@ -687,11 +734,10 @@ and SDL_ttf."
   "Set the SDL hint NAME to VALUE (a string)."
   (sdl3:set-hint name value))
 
-(defun create-window (title width height)
-  "Create a resizable, high-pixel-density window of WIDTH x HEIGHT (in window
-coordinates)."
-  (let ((window (sdl3:create-window title width height
-                                   '(:resizable :high-pixel-density))))
+(defun create-window (title width height &key (flags '(:resizable :high-pixel-density)))
+  "Create a window of WIDTH x HEIGHT (in window coordinates) with the SDL
+window FLAGS, by default resizable and high-pixel-density."
+  (let ((window (sdl3:create-window title width height flags)))
     (when (cffi:null-pointer-p window)
       (sdl-error "SDL_CreateWindow failed"))
     window))
@@ -699,6 +745,36 @@ coordinates)."
 (defun destroy-window (window)
   "Destroy WINDOW."
   (sdl3:destroy-window window))
+
+(defun show-window (window)
+  "Show WINDOW, if hidden."
+  (sdl3:show-window window))
+
+(defun raise-window (window)
+  "Bring WINDOW to the front, with the keyboard."
+  (sdl3:raise-window window))
+
+(defun set-window-size (window width height)
+  "Make WINDOW's content WIDTH x HEIGHT (in window coordinates)."
+  (sdl3:set-window-size window width height))
+
+(defun usable-screen-height ()
+  "The primary screen's height in points, without the menu bar and the
+dock, or NIL if SDL cannot tell."
+  (cffi:with-foreign-object (rect :int 4)
+    (let ((display (cffi:foreign-funcall "SDL_GetPrimaryDisplay" :uint32)))
+      (and (plusp display)
+           (cffi:foreign-funcall "SDL_GetDisplayUsableBounds" :uint32 display :pointer rect :bool)
+           (cffi:mem-aref rect :int 3)))))
+
+(defun window-shown-p (window)
+  "True if WINDOW is shown, not hidden."
+  (not (member :hidden (sdl3:get-window-flags window))))
+
+(defun window-id (window)
+  "WINDOW's id, which its events carry (see lem-sdl3/event:event-window-id)."
+  (sdl3:get-window-id window))
+
 
 (defun create-renderer (window)
   "Create a renderer for WINDOW using SDL's preferred driver."

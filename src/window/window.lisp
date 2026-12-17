@@ -151,17 +151,37 @@ is drawn in a proportional font and wrapped by its pixel width.")
 (defmethod set-window-buffer :before (buffer (window window))
   (need-to-redraw window))
 
+(defun window-header-rows (window)
+  "Return the number of rows at the top of WINDOW the frontend keeps for a
+header of its own (see lem-if:window-header-rows): none for a floating,
+side, header or attached window."
+  (if (or (header-window-p window)
+          (floating-window-p window)
+          (attached-window-p window))
+      0
+      (lem-if:window-header-rows (implementation))))
+
+(defun window-text-y (window)
+  "Return the row of the display where WINDOW's text starts: below its
+header rows (see window-header-rows)."
+  (+ (window-y window) (window-header-rows window)))
+
 (defun window-height-without-modeline (window)
   "Return the number of rows of WINDOW that show text: its height without the
-modeline, when it has one."
-  (- (window-height window)
-     (if (window-use-modeline-p window) 1 0)))
+modeline, when it has one, and without its header rows (see
+window-header-rows), of which it keeps at least one."
+  (let ((height (- (window-height window)
+                   (if (window-use-modeline-p window) 1 0)))
+        (header (window-header-rows window)))
+    (if (plusp header)
+        (max 1 (- height header))
+        height)))
 
 (defun make-view-from-window (window)
   "Create a view for a window. For floating windows with pixel coordinates,
 uses pixel-aware view creation if the implementation supports it."
   (let ((x (window-x window))
-        (y (window-y window))
+        (y (window-text-y window))
         (width (window-width window))
         (height (window-height-without-modeline window))
         (use-modeline (window-use-modeline-p window)))
@@ -470,7 +490,7 @@ height, or close to it."
   (when (attached-window-p window)
     (setf window (attached-window-parent-window window)))
   (let* ((use-modeline-p t)
-         (min (+ 1 (if use-modeline-p 1 0)))
+         (min (+ 1 (if use-modeline-p 1 0) (window-header-rows window)))
          (max (- (window-height window) min)))
     (cond ((null height)
            (setf height (floor (window-height window) 2)))
@@ -571,9 +591,9 @@ You can pass in the optional argument WINDOW-LIST to replace the default
   (when (floating-window-p window)
     (notify-floating-window-modified (current-frame)))
   (need-to-redraw window)
-  (lem-if:set-view-pos (implementation) (window-view window) x y)
   (set-window-x x window)
   (set-window-y y window)
+  (lem-if:set-view-pos (implementation) (window-view window) x (window-text-y window))
   (when (window-attached-window window)
     (multiple-value-bind (x y)
         (compute-attached-window-position window)
@@ -602,8 +622,7 @@ You can pass in the optional argument WINDOW-LIST to replace the default
   (lem-if:set-view-size (implementation)
                         (window-view window)
                         width
-                        (- height
-                           (if (window-use-modeline-p window) 1 0)))
+                        (window-height-without-modeline window))
   (when (window-attached-window window)
     (adjust-attached-window-size window))
   (unless (attached-window-p (current-window))
@@ -1150,9 +1169,19 @@ left as they are, and drawn clipped until it grows."
   (clear-screens-of-window-list)
   (redraw-display))
 
+(defun window-header-rows-changed ()
+  "Place and size every window's view again, after the frontend's
+lem-if:window-header-rows changed, and redraw."
+  (let ((*update-only-when-state-changed* t))
+    (dolist (window (window-list))
+      (window-set-pos window (window-x window) (window-y window))
+      (window-set-size window (window-width window) (window-height window))))
+  (clear-screens-of-window-list)
+  (redraw-display))
+
 (defun covered-with-floating-window-p (window x y)
   (let ((x (+ x (window-x window)))
-        (y (+ y (window-y window))))
+        (y (+ y (window-text-y window))))
     (dolist (w (frame-floating-windows (current-frame)))
       (when (and (not (eq w window))
                  (<= (window-x w) x (+ (window-x w) (window-width w) -1))

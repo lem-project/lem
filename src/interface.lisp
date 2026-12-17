@@ -23,6 +23,14 @@
     :initform 1
     :initarg :window-bottom-margin
     :reader window-bottom-margin)
+   (modeline-per-window
+    :initform t
+    :initarg :modeline-per-window
+    :reader implementation-modeline-per-window-p
+    :documentation "When true, each window has a modeline in its last row.
+When false, frames are made without one, as for a frontend that shows the
+current window's modeline elsewhere; windows one above the other are then
+separated by window-bottom-margin rows.")
    (html-support
     :initform nil
     :initarg :html-support
@@ -83,6 +91,14 @@ Available interfaces: ~A"
 
 (defvar lem-if:*background-color-of-drawing-window* nil)
 
+(defgeneric lem-if:floating-window-background-color (implementation window)
+  (:documentation "The background colour, a string such as \"#202020\", the
+frontend gives the floating WINDOW when it has none of its own, or NIL for
+the editor's.")
+  (:method (implementation window)
+    (declare (ignore implementation window))
+    nil))
+
 (deftype cursor-type ()
   '(member :box :bar :underline))
 
@@ -134,6 +150,13 @@ PIXEL-X, PIXEL-Y, PIXEL-WIDTH, PIXEL-HEIGHT are in pixels (may be nil for auto-c
   (:method (implementation view width height pixel-width pixel-height)
     (declare (ignore pixel-width pixel-height))
     (lem-if:set-view-size implementation view width height)))
+(defgeneric lem-if:window-header-rows (implementation)
+  (:documentation "How many rows at the top of each window of the frame's
+window tree (not a floating, side, header or attached window) the frontend
+keeps for a header of its own, such as a tab bar: the window's view starts
+below them, and its text has that many rows fewer.  When the number
+changes, the frontend calls lem-core:window-header-rows-changed.")
+  (:method (implementation) 0))
 (defgeneric lem-if:redraw-view-before (implementation view)
   (:method (implementation view)))
 (defgeneric lem-if:redraw-view-after (implementation view)

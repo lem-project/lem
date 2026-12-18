@@ -154,11 +154,13 @@ the global one, or NIL if it is unset."
 (defun perform-titlebar-double-click (nswindow)
   "Do to NSWINDOW what a double-click on its title bar does, as the user
 set it in System Settings (see double-click-action): zoom it, minimize it
-or nothing.  Must be called on the main thread.  Returns the action, or NIL
+or nothing.  Nothing in full screen, where the window has no title bar, as
+macOS does.  Must be called on the main thread.  Returns the action, or NIL
 if there is none, NSWINDOW is null or it fails."
   (unless (null-window-p nswindow)
     (handler-case
-        (let* ((action (double-click-action (user-default "AppleActionOnDoubleClick")))
+        (let* ((action (and (titlebar-metrics nswindow)
+                            (double-click-action (user-default "AppleActionOnDoubleClick"))))
                (selector-name (case action
                                 (:zoom "performZoom:")
                                 (:minimize "performMiniaturize:"))))

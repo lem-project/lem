@@ -37,6 +37,10 @@ with register-surface and unregister-surface.")
   "The surface a mouse button was pressed on, which gets the mouse's events
 until the button is released, or NIL.")
 
+(defvar *double-click-pending* nil
+  "True while the left button is down for the second press in a row on
+*captured-surface*, which is told of the double-click when it is released.")
+
 (defvar *hovered-surface* nil
   "The surface the pointer was last over, or NIL, told with a :leave event
 when the pointer leaves it.")
@@ -54,8 +58,10 @@ pointer has left SURFACE.  Called on the editor thread."))
 
 (defgeneric surface-double-click (surface x y)
   (:documentation "Handle a double-click of the left button at X, Y pixels
-from SURFACE's top-left corner, told after its :down surface-mouse-event.
-Called on the editor thread.  By default, nothing.")
+from SURFACE's top-left corner, where the second press was released, told
+after its :up surface-mouse-event.  The press is over by then, so the
+method may minimize the window or start a modal loop.  Called on the editor
+thread.  By default, nothing.")
   (:method (surface x y)
     (declare (ignore surface x y))))
 
@@ -264,8 +270,8 @@ a surface that gives the point to the editor."
 (defun chrome-mouse-event (display kind pixel-x pixel-y button &optional (clicks 1))
   "Give the mouse event KIND at PIXEL-X, PIXEL-Y (DISPLAY's pixels) to the
 chrome it belongs to, and return true if chrome took it.  CLICKS counts the
-presses in a row for :down; the second press of the left button is also
-told to the surface with surface-double-click.  A press on a
+presses in a row for :down; the release of the second press of the left
+button is also told to the surface with surface-double-click.  A press on a
 surface is that surface's until the button is released, as is everything the
 mouse does meanwhile; a press on the editor stays the editor's, even while it
 drags over chrome."
@@ -286,15 +292,18 @@ drags over chrome."
       (let ((left *hovered-surface*))
         (lem:send-event (lambda () (surface-mouse-event left :leave nil nil nil)))))
     (setf *hovered-surface* surface)
-    (case kind
-      (:down (setf *captured-surface* surface))
-      (:up (setf *captured-surface* nil)))
-    (when surface
-      (lem:send-event (lambda ()
-                        (surface-mouse-event surface kind x y button)
-                        (when (and (eq kind :down) (eq button :button-1) (eql clicks 2))
-                          (surface-double-click surface x y))))
-      t)))
+    (let ((double-click (and (eq kind :up) *double-click-pending*)))
+      (case kind
+        (:down (setf *captured-surface* surface
+                     *double-click-pending* (and surface (eq button :button-1) (eql clicks 2))))
+        (:up (setf *captured-surface* nil
+                   *double-click-pending* nil)))
+      (when surface
+        (lem:send-event (lambda ()
+                          (surface-mouse-event surface kind x y button)
+                          (when double-click
+                            (surface-double-click surface x y))))
+        t))))
 
 (defun scale-insets (display)
   "Size DISPLAY's insets for its new scale, before the editor lays its

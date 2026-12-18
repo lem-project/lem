@@ -57,16 +57,6 @@ surface's rectangle, so it draws from 0, 0."))
 wheel's notches for :wheel), or :leave (with X, Y and BUTTON NIL) when the
 pointer has left SURFACE.  Called on the editor thread."))
 
-(defgeneric surface-double-click (surface x y)
-  (:documentation "Handle a double-click of the left button whose second
-press was at X, Y pixels from SURFACE's top-left corner, told after the :up
-surface-mouse-event of its release, unless it dragged or the window moved
-meanwhile.  The press is over by then, so the method may minimize the
-window or start a modal loop.  Called on the editor thread.  By default,
-nothing.")
-  (:method (surface x y)
-    (declare (ignore surface x y))))
-
 (defgeneric release-surface (surface display)
   (:documentation "Free what SURFACE holds of DISPLAY's renderer, such as
 textures, once it is unregistered.  Called on the main thread with the
@@ -127,6 +117,16 @@ released.")
                    :documentation "Called with surface-mouse-event's KIND,
 X, Y and BUTTON by its default method, or NIL to ignore the mouse."))
   (:documentation "A band of UI chrome along one edge of the window."))
+
+(defgeneric surface-double-click (surface x y)
+  (:documentation "Handle a double-click of the left button whose second
+press was at X, Y pixels from SURFACE's top-left corner, told after the :up
+surface-mouse-event of its release, unless it dragged or the window moved
+meanwhile.  The press is over by then, so the method may minimize the
+window or start a modal loop.  Called on the editor thread.  By default,
+nothing.")
+  (:method (surface x y)
+    (declare (ignore surface x y))))
 
 (defmethod surface-hit-p ((surface surface) x y)
   (declare (ignore x y))

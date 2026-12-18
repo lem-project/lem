@@ -90,11 +90,11 @@ or NIL, as in full screen, where it has none.  Called on the main thread."
 (defmethod chrome:surface-double-click ((titlebar titlebar) x y)
   "Where TITLEBAR has no button, do what a double-click on the window's own
 title bar would, as the user set it in System Settings: macOS does not, as
-the bar is the window's content."
+the bar is the window's content.  Queued, not waited for, so that this
+thread is free to redraw each step of a zoom's animation."
   (unless (ui-surface:element-under titlebar x y)
     (alexandria:when-let ((display (display:current-display)))
-      (ffi:in-main-thread ()
-        (lem-darwin/titlebar:perform-titlebar-double-click (native-window display))))))
+      (lem-darwin/titlebar:dispatch-titlebar-double-click (native-window display)))))
 
 (defun set-native-titlebar (transparent)
   "Leave the window's own title bar transparent, its controls over this

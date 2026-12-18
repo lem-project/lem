@@ -217,8 +217,13 @@ anything. Keep the list short enough to read before each commit.
   window's style mask has NSWindowStyleMaskFullSizeContentView), double-click
   an empty part of it and confirm the window zooms (or minimizes, as System
   Settings says), and double-click its project name and confirm it does not.
+  With `lem-sdl3::*log-live-resize-timing*` true, confirm each step of the
+  zoom's animation is "drawn", as for an Option-click on the green button,
+  not shown as the last frame.
 - **Origin:** the bar is the window's content, so macOS does not act on a
   double-click there, and Lem did not either: double-clicking it did nothing.
+  The first fix zoomed from the editor thread and waited for it, so the
+  editor could not draw the animation's steps, which showed the stale frame.
 
 ### SDL3 windows without modelines
 - **Trigger:** a change to how windows are laid out or separated when

@@ -3,7 +3,8 @@
   (:export :set-transparent-titlebar
            :titlebar-metrics
            :double-click-action
-           :perform-titlebar-double-click))
+           :perform-titlebar-double-click
+           :dispatch-titlebar-double-click))
 (in-package :lem-darwin/titlebar)
 
 ;;; A Cocoa window whose title bar is drawn by the frontend, as Zed's is.
@@ -24,7 +25,10 @@
 ;;; A double-click on the window's own title bar zooms or minimizes it, as
 ;;; the user chose in System Settings.  The frontend's bar is the window's
 ;;; content, so macOS does not do that there: the frontend does it, with
-;;; perform-titlebar-double-click, as Zed does.
+;;; dispatch-titlebar-double-click, as Zed does.  It is queued on the main
+;;; dispatch queue, not run while the caller waits: macOS animates a zoom
+;;; in a loop of its own on the main thread, and the frontend redraws each
+;;; step of it with its editor thread, which must not be the one waiting.
 
 (defun double-click-action (setting)
   "Return what a double-click on a window's title bar does for SETTING,
@@ -169,6 +173,25 @@ if there is none, NSWINDOW is null or it fails."
         (log:error "Failed to act on a double-click on the title bar: ~A" e)
         nil))))
 
+(cffi:defcallback titlebar-double-click-on-main-thread :void ((nswindow :pointer))
+  ;; A dispatch_async_f work function; NSWINDOW was retained by
+  ;; dispatch-titlebar-double-click.
+  (unwind-protect (perform-titlebar-double-click nswindow)
+    (cffi:foreign-funcall "CFRelease" :pointer nswindow :void)))
+
+(defun dispatch-titlebar-double-click (nswindow)
+  "Queue perform-titlebar-double-click for NSWINDOW on the main dispatch
+queue and return at once.  Safe to call from any thread; NSWINDOW is
+retained until it runs.  Returns true, or NIL if NSWINDOW is null."
+  (unless (null-window-p nswindow)
+    (cffi:foreign-funcall "CFRetain" :pointer nswindow :pointer)
+    (cffi:foreign-funcall "dispatch_async_f"
+                          :pointer (cffi:foreign-symbol-pointer "_dispatch_main_q")
+                          :pointer nswindow
+                          :pointer (cffi:callback titlebar-double-click-on-main-thread)
+                          :void)
+    t))
+
 (defun titlebar-metrics (nswindow)
   "Return the height in points of NSWINDOW's title bar and how far its
 controls reach from the window's left edge, in points, or NIL if NSWINDOW
@@ -200,6 +223,10 @@ main thread."
   (declare (ignore nswindow))
   nil)
 (defun perform-titlebar-double-click (nswindow)
+  "No-op: a transparent title bar is only supported on macOS (arm64)."
+  (declare (ignore nswindow))
+  nil)
+(defun dispatch-titlebar-double-click (nswindow)
   "No-op: a transparent title bar is only supported on macOS (arm64)."
   (declare (ignore nswindow))
   nil)

@@ -37,10 +37,6 @@ with register-surface and unregister-surface.")
   "The surface a mouse button was pressed on, which gets the mouse's events
 until the button is released, or NIL.")
 
-(defvar *double-click-pending* nil
-  "True while the left button is down for the second press in a row on
-*captured-surface*, which is told of the double-click when it is released.")
-
 (defvar *hovered-surface* nil
   "The surface the pointer was last over, or NIL, told with a :leave event
 when the pointer leaves it.")
@@ -113,6 +109,11 @@ were registered.")
                :reader surface-hit-test-p
                :documentation "NIL for a surface the mouse passes through to
 what is under it, such as a tooltip.")
+   (double-click-pending :initform nil
+                         :accessor surface-double-click-pending
+                         :documentation "True while the left button is down
+on the surface for the second press in a row: the surface is told of the
+double-click when it is released.")
    (mouse-function :initarg :mouse-function
                    :initform nil
                    :reader surface-mouse-function
@@ -292,12 +293,17 @@ drags over chrome."
       (let ((left *hovered-surface*))
         (lem:send-event (lambda () (surface-mouse-event left :leave nil nil nil)))))
     (setf *hovered-surface* surface)
-    (let ((double-click (and (eq kind :up) *double-click-pending*)))
+    (let ((double-click (and (eq kind :up) surface (surface-double-click-pending surface))))
       (case kind
-        (:down (setf *captured-surface* surface
-                     *double-click-pending* (and surface (eq button :button-1) (eql clicks 2))))
-        (:up (setf *captured-surface* nil
-                   *double-click-pending* nil)))
+        (:down
+         (setf *captured-surface* surface)
+         (when surface
+           (setf (surface-double-click-pending surface)
+                 (and (eq button :button-1) (eql clicks 2)))))
+        (:up
+         (when surface
+           (setf (surface-double-click-pending surface) nil))
+         (setf *captured-surface* nil)))
       (when surface
         (lem:send-event (lambda ()
                           (surface-mouse-event surface kind x y button)

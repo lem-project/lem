@@ -2,6 +2,7 @@
   (:use :cl)
   (:export :set-transparent-titlebar
            :titlebar-metrics
+           :window-origin
            :double-click-action
            :perform-titlebar-double-click
            :dispatch-titlebar-double-click))
@@ -212,6 +213,19 @@ main thread."
         (log:error "Failed to measure the window's title bar: ~A" e)
         nil))))
 
+(defun window-origin (nswindow)
+  "Return where NSWINDOW is on the screen, as the list (X Y) of its frame's
+origin in points, or NIL if NSWINDOW is null.  Read from the window itself,
+so that it is right even before SDL has heard that the window moved.  Must
+be called on the main thread."
+  (unless (null-window-p nswindow)
+    (handler-case
+        (multiple-value-bind (x y) (send-rect nswindow "frame")
+          (list x y))
+      (error (e)
+        (log:error "Failed to read the window's frame: ~A" e)
+        nil))))
+
 ) ; end #+(and darwin arm64) progn
 
 #-(and darwin arm64)
@@ -230,6 +244,10 @@ main thread."
   nil)
 (defun dispatch-titlebar-double-click (nswindow)
   "No-op: a transparent title bar is only supported on macOS (arm64)."
+  (declare (ignore nswindow))
+  nil)
+(defun window-origin (nswindow)
+  "NIL: a Cocoa window's frame is only read on macOS (arm64)."
   (declare (ignore nswindow))
   nil)
 )

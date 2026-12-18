@@ -15,7 +15,6 @@
    :window-events-pending-p
    :+window-shown+
    :+window-exposed+
-   :+window-moved+
    :+window-resized+
    :+window-pixel-size-changed+
    :+window-display-changed+
@@ -98,7 +97,6 @@
 SDL_EVENT_WINDOW_LAST, so that window events newer SDL versions add count
 too.")
 (defconstant +window-exposed+ #x204)
-(defconstant +window-moved+ #x205)
 (defconstant +window-resized+ #x206)
 (defconstant +window-pixel-size-changed+ #x207)
 (defconstant +window-mouse-leave+ #x20d)

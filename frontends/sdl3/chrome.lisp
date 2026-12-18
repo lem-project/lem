@@ -20,7 +20,6 @@
            :render-surface
            :surface-mouse-event
            :surface-double-click
-           :cancel-double-click
            :release-surface
            :chrome-mouse-event)
   (:documentation "UI chrome for the SDL3 frontend: surfaces drawn in pixels
@@ -108,9 +107,9 @@ what is under it, such as a tooltip.")
    (double-click-point :initform nil
                        :accessor surface-double-click-point
                        :documentation "Where the left button was pressed on
-the surface for the second time in a row, as (X Y), while it is down and
-has not dragged: the surface is told of the double-click when it is
-released.")
+the surface for the second time in a row, as (X Y WINDOW-ORIGIN), while it
+is down and has not dragged: the surface is told of the double-click when
+it is released, unless the window is no longer at WINDOW-ORIGIN.")
    (mouse-function :initarg :mouse-function
                    :initform nil
                    :reader surface-mouse-function
@@ -275,12 +274,15 @@ a surface that gives the point to the editor."
   (let ((rect (rest (assoc surface (surface-rects *surfaces* display)))))
     (values (first rect) (second rect))))
 
-(defun chrome-mouse-event (display kind pixel-x pixel-y button &optional (clicks 1))
+(defun chrome-mouse-event (display kind pixel-x pixel-y button
+                           &key (clicks 1) window-origin)
   "Give the mouse event KIND at PIXEL-X, PIXEL-Y (DISPLAY's pixels) to the
 chrome it belongs to, and return true if chrome took it.  CLICKS counts the
 presses in a row for :down; the release of the second press of the left
 button is also told to the surface with surface-double-click, unless it
-dragged meanwhile (see cancel-double-click).  A press on a
+dragged meanwhile or the window moved: WINDOW-ORIGIN, where the window is
+on the screen at a :down or :up, in any unit, differs between the two, as
+when the press dragged the window by its title bar.  A press on a
 surface is that surface's until the button is released, as is everything the
 mouse does meanwhile; a press on the editor stays the editor's, even while it
 drags over chrome."
@@ -304,7 +306,7 @@ drags over chrome."
     (let ((double-click (and surface (eq kind :up) (eq button :button-1)
                              (surface-double-click-point surface))))
       (when surface
-        (note-double-click surface kind x y button clicks))
+        (note-double-click surface kind x y button clicks window-origin))
       (case kind
         (:down (setf *captured-surface* surface))
         (:up (setf *captured-surface* nil)))
@@ -312,17 +314,19 @@ drags over chrome."
         (lem:send-event (lambda ()
                           (surface-mouse-event surface kind x y button)
                           (when double-click
-                            (destructuring-bind (press-x press-y) double-click
-                              (surface-double-click surface press-x press-y)))))
+                            (destructuring-bind (press-x press-y press-origin) double-click
+                              (when (equal press-origin window-origin)
+                                (surface-double-click surface press-x press-y))))))
         t))))
 
-(defun note-double-click (surface kind x y button clicks)
+(defun note-double-click (surface kind x y button clicks window-origin)
   "Keep SURFACE's double-click point (see surface-double-click-point) up to
-date with the mouse event KIND at X, Y with BUTTON and CLICKS."
+date with the mouse event KIND at X, Y with BUTTON and CLICKS, the window
+being at WINDOW-ORIGIN."
   (case kind
     (:down
      (setf (surface-double-click-point surface)
-           (and (eq button :button-1) (eql clicks 2) (list x y))))
+           (and (eq button :button-1) (eql clicks 2) (list x y window-origin))))
     (:motion
      (alexandria:when-let ((point (surface-double-click-point surface)))
        (when (and button
@@ -332,13 +336,6 @@ date with the mouse event KIND at X, Y with BUTTON and CLICKS."
     (:up
      (when (eq button :button-1)
        (setf (surface-double-click-point surface) nil)))))
-
-(defun cancel-double-click ()
-  "Forget the double-click whose second press is down, if any, as when the
-window moves under it: the press is a drag of the window, not a
-double-click."
-  (alexandria:when-let ((surface *captured-surface*))
-    (setf (surface-double-click-point surface) nil)))
 
 (defun scale-insets (display)
   "Size DISPLAY's insets for its new scale, before the editor lays its

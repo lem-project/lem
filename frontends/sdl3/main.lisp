@@ -311,6 +311,14 @@ position SDL's coordinates give; other windows keep CHAR-Y."
                               (1- body-rows)))
                       (+ window-y body-rows)))))))))
 
+(defun window-origin (display)
+  "Return where DISPLAY's window is on the screen, as a list: read from the
+Cocoa window where there is one, as SDL may not have heard yet that it
+moved, else as SDL has it."
+  (let ((window (display:display-window display)))
+    (or (lem-darwin/titlebar:window-origin (ffi:cocoa-window window))
+        (ffi:window-position window))))
+
 (defun chrome-mouse-event-p (display kind x y button &optional (clicks 1))
   "Give the mouse event KIND at window coordinates X, Y to the UI chrome if
 it is chrome's (see chrome:chrome-mouse-event), and return true if it was."
@@ -318,7 +326,11 @@ it is chrome's (see chrome:chrome-mouse-event), and return true if it was."
                              (display:scaled-pixel-x display x)
                              (display:scaled-pixel-y display y)
                              button
-                             clicks))
+                             :clicks clicks
+                             ;; Only a press and a release need it: whether
+                             ;; the press dragged the window.
+                             :window-origin (and (member kind '(:down :up))
+                                                 (window-origin display))))
 
 (defun on-mouse-button-down (display button x y clicks)
   (show-cursor)
@@ -487,10 +499,6 @@ updated once for all of them (see update-window)."
      (note-window-change display :redisplay))
     (event:+window-resized+
      (note-window-change display :resize))
-    ;; A press that moves the window, such as a drag of the title bar, is
-    ;; no double-click.
-    (event:+window-moved+
-     (chrome:cancel-double-click))
     ;; SDL sends this with every resize, and also when the backing pixel
     ;; size changes without one: most notably when the window moves between
     ;; displays with different DPI (Retina <-> standard).

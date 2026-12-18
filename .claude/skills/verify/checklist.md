@@ -220,10 +220,16 @@ anything. Keep the list short enough to read before each commit.
   With `lem-sdl3::*log-live-resize-timing*` true, confirm each step of the
   zoom's animation is "drawn", as for an Option-click on the green button,
   not shown as the last frame.
+  Hold the second press of a double-click on the bar, move the window
+  meanwhile (drag it, or `setFrameOrigin:` from a probe on the main
+  thread), release, and confirm the window does not zoom.
 - **Origin:** the bar is the window's content, so macOS does not act on a
   double-click there, and Lem did not either: double-clicking it did nothing.
   The first fix zoomed from the editor thread and waited for it, so the
   editor could not draw the animation's steps, which showed the stale frame.
+  A review then found that a double-click whose second press drags the
+  window could still zoom: the mouse does not move in the window as it
+  drags it, and SDL may tell of the move after the release.
 
 ### SDL3 windows without modelines
 - **Trigger:** a change to how windows are laid out or separated when

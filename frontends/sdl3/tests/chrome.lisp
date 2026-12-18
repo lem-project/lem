@@ -162,10 +162,11 @@ at, last first."))
     (run-queued-events)
     (values (make-instance 'stub-display) recorder)))
 
-(defun mouse (display kind x &key (button :button-1) (clicks 1))
-  "Give DISPLAY's chrome the mouse event KIND at X, 10, and run what it
-sent to the editor thread."
-  (chrome:chrome-mouse-event display kind x 10 button clicks)
+(defun mouse (display kind x &key (button :button-1) (clicks 1) (window-origin '(0 0)))
+  "Give DISPLAY's chrome the mouse event KIND at X, 10, the window being at
+WINDOW-ORIGIN, and run what it sent to the editor thread."
+  (chrome:chrome-mouse-event display kind x 10 button
+                             :clicks clicks :window-origin window-origin)
   (run-queued-events))
 
 (deftest the-second-press-in-a-row-is-a-double-click
@@ -200,9 +201,9 @@ sent to the editor thread."
       (mouse display :up 100)
       (ok (null (recorder-double-clicks recorder)) "a drag on the surface, even back")
       (mouse display :down 100 :clicks 2)
-      (chrome:cancel-double-click)
-      (mouse display :up 100)
-      (ok (null (recorder-double-clicks recorder)) "the window moving under it")
+      (mouse display :up 100 :window-origin '(40 0))
+      (ok (null (recorder-double-clicks recorder))
+          "a drag of the window, which moves with the mouse")
       (mouse display :down 100 :clicks 2)
       (mouse display :up 100 :button :button-3)
       (ok (null (recorder-double-clicks recorder)) "another button's release"))))

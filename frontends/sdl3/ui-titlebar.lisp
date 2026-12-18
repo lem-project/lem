@@ -6,7 +6,8 @@
                     (:git :lem-sdl3/ui-git)
                     (:theme :lem-sdl3/ui-theme)
                     (:tooltip :lem-sdl3/ui-tooltip)
-                    (:ui :lem-sdl3/ui-layout))
+                    (:ui :lem-sdl3/ui-layout)
+                    (:ui-surface :lem-sdl3/ui-surface))
   (:export :show-titlebar
            :hide-titlebar
            :titlebar-shown-p
@@ -18,7 +19,8 @@ at the left, and the user's avatar at the right.  On macOS it takes the
 place of the window's own title bar, as Zed's does: that one is made
 transparent, leaving the window controls over this bar, which is made as
 high as it was, so that they are centred in it, and starts after them.
-Dragging it moves the window, as the window's own did."))
+Dragging it moves the window, and double-clicking it where it has no button
+zooms or minimizes the window, as the window's own did."))
 (in-package :lem-sdl3/ui-titlebar)
 
 (defvar *titlebar* nil
@@ -84,6 +86,15 @@ or NIL, as in full screen, where it has none.  Called on the main thread."
     ;; title bar back.
     (lem-darwin/titlebar:set-transparent-titlebar nswindow t)
     (lem-darwin/titlebar:titlebar-metrics nswindow)))
+
+(defmethod chrome:surface-double-click ((titlebar titlebar) x y)
+  "Where TITLEBAR has no button, do what a double-click on the window's own
+title bar would, as the user set it in System Settings: macOS does not, as
+the bar is the window's content."
+  (unless (ui-surface:element-under titlebar x y)
+    (alexandria:when-let ((display (display:current-display)))
+      (ffi:in-main-thread ()
+        (lem-darwin/titlebar:perform-titlebar-double-click (native-window display))))))
 
 (defun set-native-titlebar (transparent)
   "Leave the window's own title bar transparent, its controls over this

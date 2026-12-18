@@ -209,6 +209,17 @@ anything. Keep the list short enough to read before each commit.
 - **Origin:** macOS gives a window its title bar back when it leaves full
   screen, which left the chrome's title bar under a native one.
 
+### Double-clicking the SDL3 title bar on macOS
+- **Trigger:** a change to `frontends/darwin/titlebar.lisp`, to
+  `frontends/sdl3/ui-titlebar.lisp` or to how chrome gets mouse presses
+  (`chrome-mouse-event`).
+- **Check:** with the title bar shown in place of the native one (the
+  window's style mask has NSWindowStyleMaskFullSizeContentView), double-click
+  an empty part of it and confirm the window zooms (or minimizes, as System
+  Settings says), and double-click its project name and confirm it does not.
+- **Origin:** the bar is the window's content, so macOS does not act on a
+  double-click there, and Lem did not either: double-clicking it did nothing.
+
 ### SDL3 windows without modelines
 - **Trigger:** a change to how windows are laid out or separated when
   `implementation-modeline-per-window-p` is false (`src/frame.lisp`,

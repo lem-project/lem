@@ -4,6 +4,9 @@
                     (:display :lem-sdl3/display)))
 (in-package :lem-sdl3/tests/chrome)
 
+(defvar *double-clicks* '()
+  "The points a double-click-recorder was double-clicked at, last first.")
+
 (defclass stub-display ()
   ((width :initarg :width :initform 1000 :reader display:display-width)
    (height :initarg :height :initform 800 :reader display:display-height)
@@ -136,3 +139,35 @@ editor, as the floating windows' layer does over a popup."))
         "the dock reaches up to the title bar, the tabs are over the editor alone")
     (ok (equal (chrome:compute-insets surfaces (make-instance 'stub-display)) '(30 0 30 100))
         "and the editor is inside them all")))
+
+(defclass double-click-recorder (chrome:surface) ()
+  (:default-initargs :side :top :size 30 :render-function (constantly nil))
+  (:documentation "A surface that keeps the points it is double-clicked at."))
+
+(defmethod chrome:surface-double-click ((surface double-click-recorder) x y)
+  (push (list x y) *double-clicks*))
+
+(defun run-queued-events ()
+  "Run what chrome sent to the editor thread."
+  (loop :while (plusp (lem:event-queue-length))
+        :do (lem:receive-event 0)))
+
+(deftest the-second-press-in-a-row-is-a-double-click
+  (let* ((display (make-instance 'stub-display))
+         (chrome::*surfaces* (list (make-instance 'double-click-recorder)))
+         (chrome::*captured-surface* nil)
+         (chrome::*hovered-surface* nil)
+         (*double-clicks* '()))
+    (run-queued-events)
+    (flet ((press (clicks &optional (button :button-1))
+             (chrome:chrome-mouse-event display :down 100 10 button clicks)
+             (chrome:chrome-mouse-event display :up 100 10 button)
+             (run-queued-events)))
+      (press 1)
+      (ok (null *double-clicks*) "not the first")
+      (press 2)
+      (ok (equal *double-clicks* '((100 10))) "the second, where it was")
+      (press 3)
+      (ok (equal *double-clicks* '((100 10))) "not the third")
+      (press 2 :button-3)
+      (ok (equal *double-clicks* '((100 10))) "only of the left button"))))

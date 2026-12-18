@@ -8,6 +8,7 @@
            :hovered-p
            :pressed-p
            :lay-out-surface
+           :element-under
            :ui-surface-root
            :ui-surface-hovered
            :ui-surface-pressed)
@@ -70,6 +71,8 @@ commands."
   (ui-render:release-text-cache (ui-surface-text-cache surface)))
 
 (defun element-under (surface x y)
+  "Return the element with an id under X, Y pixels in SURFACE, as last laid
+out, or NIL."
   (alexandria:when-let ((root (ui-surface-root surface)))
     (ui:element-at root x y)))
 

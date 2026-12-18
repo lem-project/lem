@@ -311,13 +311,14 @@ position SDL's coordinates give; other windows keep CHAR-Y."
                               (1- body-rows)))
                       (+ window-y body-rows)))))))))
 
-(defun chrome-mouse-event-p (display kind x y button)
+(defun chrome-mouse-event-p (display kind x y button &optional (clicks 1))
   "Give the mouse event KIND at window coordinates X, Y to the UI chrome if
 it is chrome's (see chrome:chrome-mouse-event), and return true if it was."
   (chrome:chrome-mouse-event display kind
                              (display:scaled-pixel-x display x)
                              (display:scaled-pixel-y display y)
-                             button))
+                             button
+                             clicks))
 
 (defun on-mouse-button-down (display button x y clicks)
   (show-cursor)
@@ -326,7 +327,7 @@ it is chrome's (see chrome:chrome-mouse-event), and return true if it was."
                 ((eql button event:+button-right+) :button-3)
                 ((eql button event:+button-middle+) :button-2)
                 ((eql button event:+button-x1+) :button-4))))
-    (when (and button (not (chrome-mouse-event-p display :down x y button)))
+    (when (and button (not (chrome-mouse-event-p display :down x y button clicks)))
       (let ((char-x (display:scaled-char-width display x))
             (char-y (display:scaled-char-height display y))
             (pixel-x (display:editor-pixel-x display x))

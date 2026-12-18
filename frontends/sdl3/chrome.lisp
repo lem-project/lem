@@ -19,6 +19,7 @@
            :render-chrome
            :render-surface
            :surface-mouse-event
+           :surface-double-click
            :release-surface
            :chrome-mouse-event)
   (:documentation "UI chrome for the SDL3 frontend: surfaces drawn in pixels
@@ -50,6 +51,13 @@ surface's rectangle, so it draws from 0, 0."))
 :wheel) at X, Y pixels from SURFACE's top-left corner, with BUTTON (or the
 wheel's notches for :wheel), or :leave (with X, Y and BUTTON NIL) when the
 pointer has left SURFACE.  Called on the editor thread."))
+
+(defgeneric surface-double-click (surface x y)
+  (:documentation "Handle a double-click of the left button at X, Y pixels
+from SURFACE's top-left corner, told after its :down surface-mouse-event.
+Called on the editor thread.  By default, nothing.")
+  (:method (surface x y)
+    (declare (ignore surface x y))))
 
 (defgeneric release-surface (surface display)
   (:documentation "Free what SURFACE holds of DISPLAY's renderer, such as
@@ -253,9 +261,11 @@ a surface that gives the point to the editor."
   (let ((rect (rest (assoc surface (surface-rects *surfaces* display)))))
     (values (first rect) (second rect))))
 
-(defun chrome-mouse-event (display kind pixel-x pixel-y button)
+(defun chrome-mouse-event (display kind pixel-x pixel-y button &optional (clicks 1))
   "Give the mouse event KIND at PIXEL-X, PIXEL-Y (DISPLAY's pixels) to the
-chrome it belongs to, and return true if chrome took it.  A press on a
+chrome it belongs to, and return true if chrome took it.  CLICKS counts the
+presses in a row for :down; the second press of the left button is also
+told to the surface with surface-double-click.  A press on a
 surface is that surface's until the button is released, as is everything the
 mouse does meanwhile; a press on the editor stays the editor's, even while it
 drags over chrome."
@@ -280,7 +290,10 @@ drags over chrome."
       (:down (setf *captured-surface* surface))
       (:up (setf *captured-surface* nil)))
     (when surface
-      (lem:send-event (lambda () (surface-mouse-event surface kind x y button)))
+      (lem:send-event (lambda ()
+                        (surface-mouse-event surface kind x y button)
+                        (when (and (eq kind :down) (eq button :button-1) (eql clicks 2))
+                          (surface-double-click surface x y))))
       t)))
 
 (defun scale-insets (display)

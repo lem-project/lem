@@ -20,6 +20,7 @@
            :render-surface
            :surface-mouse-event
            :surface-double-click
+           :cancel-double-click
            :release-surface
            :chrome-mouse-event)
   (:documentation "UI chrome for the SDL3 frontend: surfaces drawn in pixels
@@ -32,6 +33,10 @@ lem-sdl3/display:display-insets)."))
   "The registered chrome surfaces, in the order they were registered: on each
 edge the first is outermost.  A registry, like Lem's hook variables; change it
 with register-surface and unregister-surface.")
+
+(defconstant +double-click-slop+ 8
+  "How far, in pixels, the pointer may move between the second press of a
+double-click and its release before it is a drag instead.")
 
 (defvar *captured-surface* nil
   "The surface a mouse button was pressed on, which gets the mouse's events
@@ -53,11 +58,12 @@ wheel's notches for :wheel), or :leave (with X, Y and BUTTON NIL) when the
 pointer has left SURFACE.  Called on the editor thread."))
 
 (defgeneric surface-double-click (surface x y)
-  (:documentation "Handle a double-click of the left button at X, Y pixels
-from SURFACE's top-left corner, where the second press was released, told
-after its :up surface-mouse-event.  The press is over by then, so the
-method may minimize the window or start a modal loop.  Called on the editor
-thread.  By default, nothing.")
+  (:documentation "Handle a double-click of the left button whose second
+press was at X, Y pixels from SURFACE's top-left corner, told after the :up
+surface-mouse-event of its release, unless it dragged or the window moved
+meanwhile.  The press is over by then, so the method may minimize the
+window or start a modal loop.  Called on the editor thread.  By default,
+nothing.")
   (:method (surface x y)
     (declare (ignore surface x y))))
 
@@ -109,11 +115,12 @@ were registered.")
                :reader surface-hit-test-p
                :documentation "NIL for a surface the mouse passes through to
 what is under it, such as a tooltip.")
-   (double-click-pending :initform nil
-                         :accessor surface-double-click-pending
-                         :documentation "True while the left button is down
-on the surface for the second press in a row: the surface is told of the
-double-click when it is released.")
+   (double-click-point :initform nil
+                       :accessor surface-double-click-point
+                       :documentation "Where the left button was pressed on
+the surface for the second time in a row, as (X Y), while it is down and
+has not dragged: the surface is told of the double-click when it is
+released.")
    (mouse-function :initarg :mouse-function
                    :initform nil
                    :reader surface-mouse-function
@@ -272,7 +279,8 @@ a surface that gives the point to the editor."
   "Give the mouse event KIND at PIXEL-X, PIXEL-Y (DISPLAY's pixels) to the
 chrome it belongs to, and return true if chrome took it.  CLICKS counts the
 presses in a row for :down; the release of the second press of the left
-button is also told to the surface with surface-double-click.  A press on a
+button is also told to the surface with surface-double-click, unless it
+dragged meanwhile (see cancel-double-click).  A press on a
 surface is that surface's until the button is released, as is everything the
 mouse does meanwhile; a press on the editor stays the editor's, even while it
 drags over chrome."
@@ -293,23 +301,44 @@ drags over chrome."
       (let ((left *hovered-surface*))
         (lem:send-event (lambda () (surface-mouse-event left :leave nil nil nil)))))
     (setf *hovered-surface* surface)
-    (let ((double-click (and (eq kind :up) surface (surface-double-click-pending surface))))
+    (let ((double-click (and surface (eq kind :up) (eq button :button-1)
+                             (surface-double-click-point surface))))
+      (when surface
+        (note-double-click surface kind x y button clicks))
       (case kind
-        (:down
-         (setf *captured-surface* surface)
-         (when surface
-           (setf (surface-double-click-pending surface)
-                 (and (eq button :button-1) (eql clicks 2)))))
-        (:up
-         (when surface
-           (setf (surface-double-click-pending surface) nil))
-         (setf *captured-surface* nil)))
+        (:down (setf *captured-surface* surface))
+        (:up (setf *captured-surface* nil)))
       (when surface
         (lem:send-event (lambda ()
                           (surface-mouse-event surface kind x y button)
                           (when double-click
-                            (surface-double-click surface x y))))
+                            (destructuring-bind (press-x press-y) double-click
+                              (surface-double-click surface press-x press-y)))))
         t))))
+
+(defun note-double-click (surface kind x y button clicks)
+  "Keep SURFACE's double-click point (see surface-double-click-point) up to
+date with the mouse event KIND at X, Y with BUTTON and CLICKS."
+  (case kind
+    (:down
+     (setf (surface-double-click-point surface)
+           (and (eq button :button-1) (eql clicks 2) (list x y))))
+    (:motion
+     (alexandria:when-let ((point (surface-double-click-point surface)))
+       (when (and button
+                  (< +double-click-slop+ (max (abs (- x (first point)))
+                                              (abs (- y (second point))))))
+         (setf (surface-double-click-point surface) nil))))
+    (:up
+     (when (eq button :button-1)
+       (setf (surface-double-click-point surface) nil)))))
+
+(defun cancel-double-click ()
+  "Forget the double-click whose second press is down, if any, as when the
+window moves under it: the press is a drag of the window, not a
+double-click."
+  (alexandria:when-let ((surface *captured-surface*))
+    (setf (surface-double-click-point surface) nil)))
 
 (defun scale-insets (display)
   "Size DISPLAY's insets for its new scale, before the editor lays its

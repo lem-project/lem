@@ -521,6 +521,7 @@ updated once for all of them (see update-window)."
      (lem:send-event #'restart-cursor-blink-and-redraw))
     (event:+window-focus-lost+
      (setf (display:display-focus-p display) nil)
+     (chrome:forget-clicks)
      (lem:send-event #'restart-cursor-blink-and-redraw))))
 
 (defun resize-window (display)

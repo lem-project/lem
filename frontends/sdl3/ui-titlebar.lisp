@@ -87,6 +87,13 @@ or NIL, as in full screen, where it has none.  Called on the main thread."
     (lem-darwin/titlebar:set-transparent-titlebar nswindow t)
     (lem-darwin/titlebar:titlebar-metrics nswindow)))
 
+(defun double-click-on-bar-p (titlebar first second)
+  "Return true if neither press of a double-click on TITLEBAR, at FIRST and
+SECOND, each (X Y) or FIRST NIL when it was not seen, was where it has a
+button: a click on a button then beside it is no double-click on the bar."
+  (not (or (and first (ui-surface:element-under titlebar (first first) (second first)))
+           (ui-surface:element-under titlebar (first second) (second second)))))
+
 (defmethod chrome:surface-double-click ((titlebar titlebar) first second window-origin)
   "When neither press was where TITLEBAR has a button, do what a
 double-click on the window's own title bar would, as the user set it in
@@ -94,8 +101,7 @@ System Settings: macOS does not, as the bar is the window's content.
 Queued, not waited for, so that this thread is free to redraw each step of
 a zoom's animation; not done if by then the window is no longer at
 WINDOW-ORIGIN, where it was at the second press."
-  (unless (or (ui-surface:element-under titlebar (first first) (second first))
-              (ui-surface:element-under titlebar (first second) (second second)))
+  (when (double-click-on-bar-p titlebar first second)
     (alexandria:when-let ((display (display:current-display)))
       (lem-darwin/titlebar:dispatch-titlebar-double-click (native-window display)
                                                           window-origin))))

@@ -21,6 +21,7 @@
            :surface-mouse-event
            :surface-double-click
            :cancel-double-click
+           :forget-clicks
            :release-surface
            :chrome-mouse-event)
   (:documentation "UI chrome for the SDL3 frontend: surfaces drawn in pixels
@@ -108,14 +109,17 @@ what is under it, such as a tooltip.")
    (press :initform nil
           :accessor surface-press
           :documentation "The left press on the surface that is down and has
-not dragged, as (X Y WINDOW-ORIGIN FIRST): where it was, where the window
-was, and, if it is the second press of a double-click, the first one's
-(X Y), else NIL.")
+not dragged, as (X Y WINDOW-ORIGIN DOUBLE-CLICK-P FIRST): where it was,
+where the window was, whether it is the second press of a double-click,
+and if so the first one's (X Y), or NIL if that press was not seen.")
    (last-click :initform nil
                :accessor surface-last-click
-               :documentation "The last press, as (X Y WINDOW-ORIGIN), if it
-was a left click on the surface that neither dragged nor moved the window,
-or NIL: a double-click's second press must follow one.")
+               :documentation "What the last press tells of the next: as
+(X Y WINDOW-ORIGIN), a left click on the surface that neither dragged nor
+moved the window, which a double-click may start with; :SPOILED, a press
+that no double-click may start with, such as a drag, a press elsewhere or
+the end of a double-click; or NIL, none seen, as when the press that
+activated the window was not passed on.")
    (mouse-function :initarg :mouse-function
                    :initform nil
                    :reader surface-mouse-function
@@ -126,9 +130,10 @@ X, Y and BUTTON by its default method, or NIL to ignore the mouse."))
 (defgeneric surface-double-click (surface first second window-origin)
   (:documentation "Handle a double-click of the left button on SURFACE whose
 presses were at FIRST and SECOND, each (X Y) pixels from SURFACE's top-left
-corner, the window being at WINDOW-ORIGIN (see chrome-mouse-event), told
-after the :up surface-mouse-event of the second's release.  Neither press
-dragged or moved the window.  The press is over by then, so the method may
+corner, or FIRST NIL if the first press was not seen, the window being at
+WINDOW-ORIGIN (see chrome-mouse-event), told after the :up
+surface-mouse-event of the second's release.  Neither press seen dragged or
+moved the window.  The press is over by then, so the method may
 minimize the window or start a modal loop; one that acts later should
 first check that the window is still at WINDOW-ORIGIN.  Called on the
 editor thread.  By default, nothing.")
@@ -317,7 +322,7 @@ drags over chrome."
       (dolist (other *surfaces*)
         (unless (eq other surface)
           (setf (surface-press other) nil
-                (surface-last-click other) nil))))
+                (surface-last-click other) :spoiled))))
     (let ((double-click
             (and surface (note-double-click surface kind x y button clicks window-origin))))
       (case kind
@@ -343,14 +348,19 @@ WINDOW-ORIGIN.  Return, for the release that ends a double-click, the
 arguments of surface-double-click after SURFACE, else NIL."
   (case kind
     (:down
-     (let ((last (surface-last-click surface)))
-       (setf (surface-last-click surface) nil
+     ;; CLICKS counts the presses in a row whatever they did, so a press
+     ;; after a drag can have any count: what the last press did decides.
+     (let* ((last (surface-last-click surface))
+            (double-click-p (and (integerp clicks) (<= 2 clicks)
+                                 (or (null last)
+                                     (and (consp last)
+                                          (near-point-p last x y)
+                                          (equal (third last) window-origin))))))
+       (setf (surface-last-click surface) (if (eq button :button-1) nil :spoiled)
              (surface-press surface)
              (and (eq button :button-1)
-                  (list x y window-origin
-                        (and (eql clicks 2) last
-                             (near-point-p last x y)
-                             (equal (third last) window-origin)
+                  (list x y window-origin double-click-p
+                        (and double-click-p (consp last)
                              (list (first last) (second last)))))))
      nil)
     (:motion
@@ -359,14 +369,17 @@ arguments of surface-double-click after SURFACE, else NIL."
          (setf (surface-press surface) nil)))
      nil)
     (:up
-     (alexandria:when-let ((press (and (eq button :button-1) (surface-press surface))))
-       (setf (surface-press surface) nil)
-       (when (equal (third press) window-origin)
-         (destructuring-bind (press-x press-y origin first) press
-           (if first
-               (list first (list press-x press-y) origin)
-               (progn (setf (surface-last-click surface) (list press-x press-y origin))
-                      nil))))))))
+     (when (eq button :button-1)
+       (let ((press (surface-press surface)))
+         (setf (surface-press surface) nil
+               (surface-last-click surface) :spoiled)
+         (when (and press (equal (third press) window-origin))
+           (destructuring-bind (press-x press-y origin double-click-p first) press
+             (if double-click-p
+                 ;; The next press, a third, starts no double-click.
+                 (list first (list press-x press-y) origin)
+                 (progn (setf (surface-last-click surface) (list press-x press-y origin))
+                        nil)))))))))
 
 (defun cancel-double-click ()
   "Make neither the left press that is down, if any, nor the clicks before
@@ -374,6 +387,14 @@ it a double-click or the click that may start one, as when SDL tells that
 the window moved: a press dragged the window.  The window's origin at a
 release does not always tell, as it may be read after the move ended (see
 chrome-mouse-event), and SDL may tell only after the release."
+  (dolist (surface *surfaces*)
+    (setf (surface-press surface) nil
+          (surface-last-click surface) :spoiled)))
+
+(defun forget-clicks ()
+  "Forget what the presses so far tell of a double-click, as when the window
+loses focus: macOS may not pass on the press that activates it again, so
+that a double-click there comes as its second press alone."
   (dolist (surface *surfaces*)
     (setf (surface-press surface) nil
           (surface-last-click surface) nil)))

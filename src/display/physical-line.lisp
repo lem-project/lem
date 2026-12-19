@@ -2,18 +2,6 @@
 
 (defvar *line-wrap* nil)
 
-(defun window-view-width (window)
-  (lem-if:view-width (implementation) (window-view window)))
-
-(defun window-view-height (window)
-  (lem-if:view-height (implementation) (window-view window)))
-
-(defun drawing-cache (window)
-  (window-parameter window 'redrawing-cache))
-
-(defun (setf drawing-cache) (value window)
-  (setf (window-parameter window 'redrawing-cache) value))
-
 (defclass drawing-object ()
   ;; where `object-width' caches its result. `width' is left free for subclasses like `image-object'.
   ((occupied-width :initform nil :accessor drawing-object-width)
@@ -32,13 +20,6 @@
    (attribute :initarg :attribute :reader text-object-attribute)
    (type :initarg :type :reader text-object-type)
    (within-cursor :initform nil :initarg :within-cursor :reader text-object-within-cursor-p)))
-
-(defmethod print-object ((drawing-object text-object) stream)
-  (print-unreadable-object (drawing-object stream :type t)
-    (format stream
-            "~S ~S"
-            (text-object-string drawing-object)
-            (text-object-attribute drawing-object))))
 
 (defclass control-character-object (text-object) ())
 
@@ -80,6 +61,65 @@ lem-if:char-pixel-width of its characters."))
    (visible-width :initarg :visible-width
                   :initform nil
                   :reader image-object-visible-width)))
+
+(defstruct (placement (:constructor make-placement (object x top)))
+  "Where one drawing object goes, top-left corner at (X, TOP), in the frontend's units.
+TOP is the row's baseline minus this object's ascent, so objects of different heights hang from one
+baseline instead of sharing a top edge."
+  object
+  x
+  top)
+
+(defstruct row
+  "One screen row, laid out by `layout-row' and ready for a frontend to draw.
+TOP/HEIGHT already account for every object on the row, including one taller than a line of text.
+A frontend should size the row from these fields rather than re-deriving its extent from any
+single object's own height."
+  top
+  height
+  ;; needed by a frontend that draws a text-object letter by letter, to put each letter on it.
+  baseline
+  ;; Original runs for frontends that position their own glyphs.
+  objects
+  right-objects
+  ;; where each object goes, its own x and top.
+  placements
+  ;; from an `extend-to-eol-object', if the row holds one. A frontend paints FILL-COLOR first,
+  ;; before any of the row's objects, over the rectangle from FILL-X to the right edge and down
+  ;; the row's full height. NIL FILL-COLOR means nothing to paint.
+  fill-x
+  fill-color)
+
+(defstruct screen-row
+  "One drawn row of a window, recorded as it was drawn."
+  ;; which buffer line this row's logical line starts on.
+  line-number
+  ;; this row's index within its line. a break in virtual text starts a row without advancing it.
+  wrap-index
+  ;; how much of the row's left edge the left area took
+  left-width
+  ;; as `layout-row' laid it out and the frontend drew it, so a pixel position can be read back
+  ;; against what is on screen rather than derived a second time.
+  row)
+
+(defun window-view-width (window)
+  (lem-if:view-width (implementation) (window-view window)))
+
+(defun window-view-height (window)
+  (lem-if:view-height (implementation) (window-view window)))
+
+(defun drawing-cache (window)
+  (window-parameter window 'redrawing-cache))
+
+(defun (setf drawing-cache) (value window)
+  (setf (window-parameter window 'redrawing-cache) value))
+
+(defmethod print-object ((drawing-object text-object) stream)
+  (print-unreadable-object (drawing-object stream :type t)
+    (format stream
+            "~S ~S"
+            (text-object-string drawing-object)
+            (text-object-attribute drawing-object))))
 
 (defun image-object-ascent (object height)
   "How much of OBJECT's image, drawn HEIGHT tall, sits above the text baseline.
@@ -737,34 +777,6 @@ exactly ASCENT below it. `layout-row' uses it that way to hang everything on the
             (setf descent (max descent (- (object-height object) object-ascent))))))
       (values ascent (+ ascent descent)))))
 
-(defstruct (placement (:constructor make-placement (object x top)))
-  "Where one drawing object goes, top-left corner at (X, TOP), in the frontend's units.
-TOP is the row's baseline minus this object's ascent, so objects of different heights hang from one
-baseline instead of sharing a top edge."
-  object
-  x
-  top)
-
-(defstruct row
-  "One screen row, laid out by `layout-row' and ready for a frontend to draw.
-TOP/HEIGHT already account for every object on the row, including one taller than a line of text.
-A frontend should size the row from these fields rather than re-deriving its extent from any
-single object's own height."
-  top
-  height
-  ;; needed by a frontend that draws a text-object letter by letter, to put each letter on it.
-  baseline
-  ;; Original runs for frontends that position their own glyphs.
-  objects
-  right-objects
-  ;; where each object goes, its own x and top.
-  placements
-  ;; from an `extend-to-eol-object', if the row holds one. A frontend paints FILL-COLOR first,
-  ;; before any of the row's objects, over the rectangle from FILL-X to the right edge and down
-  ;; the row's full height. NIL FILL-COLOR means nothing to paint.
-  fill-x
-  fill-color)
-
 (defun layout-row (top objects
                    &key
                      right-objects
@@ -957,18 +969,6 @@ over the top-level spine and tolerant of improper (dotted) lists."
    (logical-line-line-end-overlay logical-line)
    scroll-start
    left-side-width))
-
-(defstruct screen-row
-  "One drawn row of a window, recorded as it was drawn."
-  ;; which buffer line this row's logical line starts on.
-  line-number
-  ;; this row's index within its line. a break in virtual text starts a row without advancing it.
-  wrap-index
-  ;; how much of the row's left edge the left area took
-  left-width
-  ;; as `layout-row' laid it out and the frontend drew it, so a pixel position can be read back
-  ;; against what is on screen rather than derived a second time.
-  row)
 
 (defun screen-row-height (screen-row)
   (row-height (screen-row-row screen-row)))

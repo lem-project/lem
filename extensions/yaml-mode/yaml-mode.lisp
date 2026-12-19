@@ -22,7 +22,10 @@
 
 (defun key-regex ()
   "Return the regex of a plain mapping key, without its `:'."
-  "(?:[^\\s#'\"\\[\\]{},:?-]|[:?-]\\S)(?:[^:#]|:\\S)*?")
+  ;; Whitespace belongs to the key only when another key character follows.
+  ;; Otherwise the body and the rule's trailing \\s* can divide the same run
+  ;; of spaces in quadratically many ways when no separator follows it.
+  "(?:[^\\s#'\"\\[\\]{},:?-]|[:?-]\\S)(?:[^:#\\s]|\\s+(?=(?:[^\\s:#]|:\\S))|:\\S)*?")
 
 (defun make-tm-key-match ()
   "Return the rule of a mapping key at the start of a line, after its `-' entries."

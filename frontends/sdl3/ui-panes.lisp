@@ -8,7 +8,6 @@
                     (:toolbar :lem-sdl3/ui-toolbar)
                     (:tooltip :lem-sdl3/ui-tooltip)
                     (:ui :lem-sdl3/ui-layout)
-                    (:ui-surface :lem-sdl3/ui-surface)
                     (:view :lem-sdl3/view))
   (:export :header-heights
            :header-rows

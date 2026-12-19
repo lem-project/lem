@@ -1,7 +1,6 @@
 (uiop:define-package :lem-copilot/sign-in
   (:use :cl :lem)
-  (:local-nicknames (:lem-copilot :lem-copilot)
-                    (:client :lem-copilot/client)
+  (:local-nicknames (:client :lem-copilot/client)
                     (:copilot :lem-copilot))
   (:export :copilot-signin))
 (in-package :lem-copilot/sign-in)

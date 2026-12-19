@@ -1,7 +1,6 @@
 (uiop:define-package :lem-terminal/terminal
   (:use :cl :lem)
   (:local-nicknames (:ffi :lem-terminal/ffi)
-                    (:queue :lem/common/queue)
                     (:line :lem/buffer/line))
   (:export :find-terminal-buffer
            :create

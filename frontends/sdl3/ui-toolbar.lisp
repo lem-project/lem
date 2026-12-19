@@ -1,7 +1,6 @@
 (defpackage :lem-sdl3/ui-toolbar
   (:use :cl)
-  (:local-nicknames (:display :lem-sdl3/display)
-                    (:git :lem-sdl3/ui-git)
+  (:local-nicknames (:git :lem-sdl3/ui-git)
                     (:theme :lem-sdl3/ui-theme)
                     (:tooltip :lem-sdl3/ui-tooltip)
                     (:ui :lem-sdl3/ui-layout))

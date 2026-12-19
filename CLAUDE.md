@@ -12,6 +12,7 @@ make ncurses       # Terminal version
 # Development
 qlot install       # Install dependencies
 make test          # Run tests
+make mallet        # Lint with mallet (rules in .mallet.lisp)
 ```
 
 ## Project Structure

@@ -1,4 +1,7 @@
 LISP ?= sbcl --dynamic-space-size 4GiB --noinform --no-sysinit --no-userinit
+MALLET ?= mallet
+# The Lisp sources mallet checks (.qlot and other vendored code stay out).
+MALLET_TARGETS ?= src extensions frontends contrib tests scripts specs *.asd
 PREFIX ?= /usr/local
 VARIANT ?= webview
 
@@ -136,7 +139,11 @@ update:
 	git pull
 	qlot install
 
-lint:
+# Rules and their exceptions are in .mallet.lisp.
+mallet:
+	$(MALLET) $(MALLET_TARGETS)
+
+lint: mallet
 	.qlot/bin/sblint lem.asd
 	.qlot/bin/sblint extensions/asciidoc-mode/lem-asciidoc-mode.asd
 	.qlot/bin/sblint extensions/asm-mode/lem-asm-mode.asd

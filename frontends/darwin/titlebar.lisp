@@ -46,6 +46,12 @@ the AppleActionOnDoubleClick user default, or NIL if it is unset: :zoom,
 (cffi:defcstruct ns-point (x :double) (y :double))
 (cffi:defcstruct ns-size (width :double) (height :double))
 (cffi:defcstruct ns-rect (origin (:struct ns-point)) (size (:struct ns-size)))
+(cffi:defcstruct queued-double-click
+  "What dispatch-titlebar-double-click hands to the main dispatch queue."
+  (nswindow :pointer)
+  (has-origin :int)
+  (x :double)
+  (y :double))
 
 (defconstant +full-size-content-view+ (ash 1 15)
   "NSWindowStyleMaskFullSizeContentView.")
@@ -175,13 +181,6 @@ if there is none, NSWINDOW is null or it fails."
       (error (e)
         (log:error "Failed to act on a double-click on the title bar: ~A" e)
         nil))))
-
-(cffi:defcstruct queued-double-click
-  "What dispatch-titlebar-double-click hands to the main dispatch queue."
-  (nswindow :pointer)
-  (has-origin :int)
-  (x :double)
-  (y :double))
 
 (cffi:defcallback titlebar-double-click-on-main-thread :void ((queued :pointer))
   ;; A dispatch_async_f work function; QUEUED and the window it holds, which

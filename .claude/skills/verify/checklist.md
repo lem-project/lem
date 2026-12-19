@@ -223,6 +223,9 @@ anything. Keep the list short enough to read before each commit.
   Hold the second press of a double-click on the bar, move the window
   meanwhile (drag it, or `setFrameOrigin:` from a probe on the main
   thread), release, and confirm the window does not zoom.
+  Drag the window by the bar, release, and click the bar again at once:
+  confirm it does not zoom (SDL counts that click as the second only if
+  the drag took less than the double-click time).
 - **Origin:** the bar is the window's content, so macOS does not act on a
   double-click there, and Lem did not either: double-clicking it did nothing.
   The first fix zoomed from the editor thread and waited for it, so the
@@ -230,6 +233,10 @@ anything. Keep the list short enough to read before each commit.
   A review then found that a double-click whose second press drags the
   window could still zoom: the mouse does not move in the window as it
   drags it, and SDL may tell of the move after the release.
+  The next found that only the second press was looked at: a drag of the
+  window, or a click on a button, followed at once by a click zoomed it.
+  Known limit: if macOS tells Lem of a drag of the window only after Lem
+  queued the zoom, it still zooms.
 
 ### SDL3 windows without modelines
 - **Trigger:** a change to how windows are laid out or separated when

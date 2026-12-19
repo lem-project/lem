@@ -315,6 +315,9 @@ frontend can report one (`lem-if:image-natural-size'), otherwise one cell wide."
   (lem-if:object-height (implementation) drawing-object))
 
 (defun object-ascent (drawing-object)
+  "Return the distance from the top of DRAWING-OBJECT to the text baseline,
+in the same units as `object-height'. Row layout uses this distance to align
+objects of different heights on a shared baseline."
   (lem-if:object-ascent (implementation) drawing-object))
 
 (defgeneric object-columns (drawing-object)

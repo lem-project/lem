@@ -257,8 +257,9 @@ returns true when one of them changed, since nothing already measured survives a
             (notify (lem:implementation) "resize-display" size))))
       (lem:send-event (lambda ()
                         (when metrics-changed
-                          ;; the scroll position was recorded in the old cell size
                           (dolist (window (lem:window-list))
+                            ;; A forced redraw keeps the pixel offset measured with the old font.
+                            ;; Use lem-core's internal setter because no public API resets it.
                             (setf (lem-core::horizontal-scroll-start window) 0)))
                         (lem-core::adjust-all-window-size)
                         ;; :force clears the caches, whose widths are stale after a cell-size change

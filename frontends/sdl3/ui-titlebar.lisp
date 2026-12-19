@@ -89,9 +89,9 @@ or NIL, as in full screen, where it has none.  Called on the main thread."
 
 (defun double-click-on-bar-p (titlebar first second)
   "Return true if neither press of a double-click on TITLEBAR, at FIRST and
-SECOND, each (X Y) or FIRST NIL when it was not seen, was where it has a
+SECOND, each (X Y), was where it has a
 button: a click on a button then beside it is no double-click on the bar."
-  (not (or (and first (ui-surface:element-under titlebar (first first) (second first)))
+  (not (or (ui-surface:element-under titlebar (first first) (second first))
            (ui-surface:element-under titlebar (first second) (second second)))))
 
 (defmethod chrome:surface-double-click ((titlebar titlebar) first second window-origin)

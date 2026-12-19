@@ -31,8 +31,6 @@
                                            (declare (ignore font))
                                            (values (* 10 (length string)) 20)))
     (ok (titlebar::double-click-on-bar-p titlebar '(100 10) '(102 10)))
-    (ok (titlebar::double-click-on-bar-p titlebar nil '(100 10))
-        "nor the first, when it was not seen")
     (ok (not (titlebar::double-click-on-bar-p titlebar '(38 10) '(44 10)))
         "not a click on a button then beside it")
     (ok (not (titlebar::double-click-on-bar-p titlebar '(44 10) '(38 10)))

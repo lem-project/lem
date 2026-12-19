@@ -228,6 +228,7 @@ anything. Keep the list short enough to read before each commit.
   the drag took less than the double-click time).
   Then double-click the empty bar right after such a drag, and with
   another app frontmost: confirm both zoom.
+  Quadruple-click the empty bar: confirm it zooms once, not back again.
 - **Origin:** the bar is the window's content, so macOS does not act on a
   double-click there, and Lem did not either: double-clicking it did nothing.
   The first fix zoomed from the editor thread and waited for it, so the
@@ -240,6 +241,11 @@ anything. Keep the list short enough to read before each commit.
   Requiring a plain first click for that then broke double-clicks right
   after a drag, which SDL counts as a third press, and ones whose first
   press macOS kept to activate the window.
+  Arming that second press alone then zoomed after a click into the editor
+  and one on the bar, and the third press of a run, taken as a new first
+  click, made a quadruple-click zoom twice. macOS did pass both presses
+  with another app frontmost, so a press with none seen before is no
+  double-click.
   Known limit: if macOS tells Lem of a drag of the window only after Lem
   queued the zoom, it still zooms.
 

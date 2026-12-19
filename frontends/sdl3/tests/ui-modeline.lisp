@@ -1,6 +1,5 @@
 (defpackage :lem-sdl3/tests/ui-modeline
-  (:use :cl :rove)
-  (:local-nicknames (:modeline :lem-sdl3/ui-modeline)))
+  (:use :cl :rove))
 (in-package :lem-sdl3/tests/ui-modeline)
 
 (defun foreground (attribute)

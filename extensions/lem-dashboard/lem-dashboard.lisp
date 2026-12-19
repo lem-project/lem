@@ -36,10 +36,7 @@
            :messages
            :selected-message
            :split-display-text)
-  (:local-nicknames (:button :lem/button)
-                    (:history :lem/common/history)
-                    (:project :lem-core/commands/project)
-                    (:file :lem-core/commands/file))
+  (:local-nicknames (:button :lem/button))
   (:documentation "The dashboard is composed of multiple DASHBOARD-ITEM of different kinds (a list of files, a URL, a clickable link… see them in dashboard-items.lisp).
 
    The default dashboard is defined in default-dashboard.lisp.

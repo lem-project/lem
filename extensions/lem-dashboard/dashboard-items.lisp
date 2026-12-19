@@ -110,7 +110,7 @@
                     (project (text-property-at point :project-path)))
                (when project
                  (uiop:with-current-directory (project)
-                   (project:project-find-file project)))))))
+                   (lem-core/commands/project:project-find-file project)))))))
 
 (defgeneric dashboard-item-shown-entries (item)
   (:documentation "The entries ITEM lists, as it shows them: the paths of
@@ -119,7 +119,7 @@ the recent projects or files, up to its count.")
     '()))
 
 (defmethod dashboard-item-shown-entries ((item dashboard-recent-projects))
-  (let ((projects (reverse (project:saved-projects))))
+  (let ((projects (reverse (lem-core/commands/project:saved-projects))))
     (subseq projects 0 (min (project-count item) (length projects)))))
 
 (define-command dashboard-move-to-recent-projects () ()
@@ -152,7 +152,7 @@ the recent projects or files, up to its count.")
                           (let ((p project))
                             (lambda ()
                               (uiop:with-current-directory (p)
-                                (project:project-find-file p)))))))
+                                (lem-core/commands/project:project-find-file p)))))))
                      (insert-character point #\Newline))))))))
 (defun split-display-text (text)
   "Splits TEXT into three parts: a leading icon/glyph prefix, the main text,

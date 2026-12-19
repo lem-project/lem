@@ -2,8 +2,7 @@
   (:use :cl
         :lem
         :lem-copilot/utils)
-  (:local-nicknames (:client :lem-copilot/client)
-                    (:logger :lem-copilot/logger)))
+  (:local-nicknames (:client :lem-copilot/client)))
 (in-package :lem-copilot)
 
 (define-attribute suggestion-attribute

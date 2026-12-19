@@ -1,7 +1,6 @@
 (defpackage :lem-git-gutter
   (:use :cl :lem)
-  (:local-nicknames (:diff-parser :lem-git-gutter/diff-parser)
-                    (:dir-mode :lem/directory-mode))
+  (:local-nicknames (:diff-parser :lem-git-gutter/diff-parser))
   (:import-from :lem/directory-mode
                 :*file-entry-inserters*
                 :item-pathname

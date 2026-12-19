@@ -88,11 +88,14 @@ jobs:
       # install the newest npm packages, gopls and grammars, which a cached
       # layer would keep forever, so the cache key changes every week.  This
       # workflow runs on push only for main, so a pull request reads main's
-      # cache (or its base branch's, if a manual run made one there), and
-      # writes its own that no other pull request can read: in a new week,
-      # until a run on main fills main's cache (a push not covered by
-      # paths-ignore, or a manual run), the first run of each pull request
-      # builds the layers again.
+      # cache (or its base branch's, if a manual run made one there).  A pull
+      # request does not write one: no other pull request could read it, and
+      # these caches (about 1 GB each) took the repository over GitHub's
+      # 10 GB, which evicted the Nix store paths of ci.yml and made its build
+      # upload them again for 13 minutes.  In a new week, until a run on main
+      # fills main's cache (a push not covered by paths-ignore, or a manual
+      # run), pull requests build the layers again, as does every run of a
+      # pull request that changes them.
       - name: Cache key of the test image
         id: image-cache
         run: echo "scope=lem-tests-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
@@ -107,7 +110,7 @@ jobs:
           tags: lem-tests
           load: true
           cache-from: type=gha,scope=${{ steps.image-cache.outputs.scope }}
-          cache-to: type=gha,scope=${{ steps.image-cache.outputs.scope }},mode=max,ignore-error=true
+          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,scope={0},mode=max,ignore-error=true', steps.image-cache.outputs.scope) || '' }}
 
       - name: Run tests
         run: docker run --rm lem-tests

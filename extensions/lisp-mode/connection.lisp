@@ -1,9 +1,7 @@
 (uiop:define-package :lem-lisp-mode/connection
   (:use :cl
         :lem-lisp-mode/errors)
-  (:import-from :trivial-types
-                :association-list
-                :proper-list)
+  (:import-from :trivial-types)
   (:import-from :lem-lisp-mode/rpc
                 :write-message-to-stream
                 :read-message-from-stream)

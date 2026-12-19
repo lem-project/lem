@@ -2,12 +2,9 @@
   (:use :cl :lem :lem-lisp-mode/internal)
   (:import-from :lem/multi-column-list
                 :multi-column-list
-                :multi-column-list-of-window
                 :display
                 :quit
-                :update
-                :collect-checked-items
-                :delete-checked-items))
+                :update))
 (in-package :lem-lisp-mode/trace)
 
 (define-key *lisp-mode-keymap* "C-c T" 'lisp-trace-list)

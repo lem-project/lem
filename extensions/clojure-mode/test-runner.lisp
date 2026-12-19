@@ -2,7 +2,6 @@
   (:use :cl :lem)
   (:import-from :lem-clojure-mode/nrepl-client
                 :check-nrepl-connection
-                :nrepl-eval
                 :nrepl-eval-sync
                 :nrepl-response-value
                 :nrepl-response-out

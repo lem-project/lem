@@ -9,7 +9,6 @@
                 :get-named-register
                 :set-named-register
                 :get-numbered-register
-                :set-numbered-register
                 :make-yank
                 :yank-region
                 :yank-text

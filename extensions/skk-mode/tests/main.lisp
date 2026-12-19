@@ -9,7 +9,6 @@
                 :parse-dictionary-line)
   (:import-from :lem-skk-mode/state
                 :skk-state
-                :skk-input-mode
                 :skk-preedit
                 :skk-henkan-mode-p
                 :skk-henkan-start

@@ -3,8 +3,7 @@
         :rove
         :lem-language-server
         :lem-tests/language-server/utils)
-  (:import-from :lem-lsp-base/yason-utils
-                :parse-json)
+  (:import-from :lem-lsp-base/yason-utils)
   (:import-from :lem-lsp-base/type
                 :make-lsp-map)
   (:import-from :lem-lsp-base/converter

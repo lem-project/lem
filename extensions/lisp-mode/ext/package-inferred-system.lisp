@@ -5,8 +5,7 @@
   (:import-from :alexandria
                 :make-keyword
                 :if-let
-                :when-let
-                :lastcar))
+                :when-let))
 (in-package :lem-lisp-mode/package-inferred-system)
 
 (defstruct project-root

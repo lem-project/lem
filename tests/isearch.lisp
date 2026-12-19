@@ -2,12 +2,8 @@
   (:use :cl :rove :lem)
   (:import-from :lem
                 :with-current-buffers)
-  (:import-from :lem-tests/utilities
-                :lines
-                :make-text-buffer)
-  (:import-from :lem-tests/cursors
-                :all-positions
-                :positions-set-equal))
+  (:import-from :lem-tests/utilities)
+  (:import-from :lem-tests/cursors))
 (in-package :lem-tests/isearch)
 
 (defparameter *text* "

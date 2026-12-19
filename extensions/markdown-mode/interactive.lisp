@@ -1,6 +1,6 @@
 (defpackage :lem-markdown-mode/interactive
   (:use :cl :lem)
-  (:import-from #:alexandria :if-let :when-let #:once-only #:with-unique-names)
+  (:import-from #:alexandria :if-let :when-let)
   (:export :register-block-evaluator))
 (in-package :lem-markdown-mode/interactive)
 

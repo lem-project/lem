@@ -3,7 +3,6 @@
         :lem
         :lem-lsp-mode)
   (:import-from :lem-tests/lsp-mode/mock-client
-                :mock-client
                 :make-mock-client
                 :set-mock-client-response
                 :mock-client-request-history)

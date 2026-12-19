@@ -1,7 +1,6 @@
 (defpackage :lem-clojure-mode/detective
   (:use :cl :lem :lem/detective)
-  (:import-from :lem-clojure-mode
-                :clojure-mode)
+  (:import-from :lem-clojure-mode)
   (:export :capture-reference
            :clojure-detective-search))
 

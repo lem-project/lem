@@ -2,7 +2,6 @@
   (:use :cl
         :lem-core)
   (:import-from :alexandria
-                :if-let
                 :when-let)
   (:export :set-named-point
            :get-named-point

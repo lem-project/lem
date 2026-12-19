@@ -2,8 +2,7 @@
   (:use :cl :lem)
   (:import-from :lem-clojure-mode/bencode
                 :bencode-encode
-                :bencode-decode
-                :bencode-decode-from-stream)
+                :bencode-decode)
   (:export :*nrepl-connection*
            :nrepl-connection
            :nrepl-connection-p

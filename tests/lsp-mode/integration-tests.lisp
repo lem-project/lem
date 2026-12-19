@@ -3,8 +3,7 @@
         :rove
         :lem
         :lem-lsp-mode)
-  (:import-from :lem-fake-interface
-                :with-fake-interface)
+  (:import-from :lem-fake-interface)
   (:export :run-integration-tests
            :*integration-test-timeout*))
 (in-package :lem-tests/lsp-mode/integration-tests)

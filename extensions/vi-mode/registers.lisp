@@ -157,7 +157,7 @@
     (otherwise
      (if (ring-empty-p *deletion-history*)
          nil
-         (let ((n (- (char-code name) #.(char-code #\1))))
+         (let ((n (- (char-code name) (char-code #\1))))
            (handler-case (ring-ref *deletion-history* n)
              (invalid-index-error ()
                nil)))))))
@@ -172,7 +172,7 @@
                (append-register-item *yank-text* item)
                item)))
     (otherwise
-     (let ((n (- (char-code name) #.(char-code #\1))))
+     (let ((n (- (char-code name) (char-code #\1))))
        (setf (ring-ref *deletion-history* n)
              (if append
                  (let ((existing-item (ring-ref *deletion-history* n)))

@@ -1,11 +1,9 @@
 (defpackage :lem-tests/language-server/utils
   (:use :cl
         :lem-language-server)
-  (:import-from :lem-lsp-base/type
-                :make-lsp-map)
+  (:import-from :lem-lsp-base/type)
   (:import-from :lem-lsp-base/converter
-                :convert-to-json
-                :convert-from-json)
+                :convert-to-json)
   (:export :lines
            ;; request helpers
            :call-completion-request

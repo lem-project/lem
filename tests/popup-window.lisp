@@ -1,10 +1,7 @@
 (defpackage :lem-tests/popup-window
   (:use :cl :lem :rove)
-  (:import-from :lem
-                :with-current-buffers)
-  (:import-from :lem-fake-interface
-                :fake-interface
-                :with-fake-interface))
+  (:import-from :lem)
+  (:import-from :lem-fake-interface))
 (in-package :lem-tests/popup-window)
 
 (defun find-popup-window ()

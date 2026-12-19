@@ -1,8 +1,7 @@
 (defpackage :lem-tests/lsp-mode/mock-client
   (:use :cl)
   (:import-from :lem-language-client/client
-                :client
-                :client-connection)
+                :client)
   (:import-from :lem-language-client/request
                 :request-async)
   (:import-from :lem-lsp-base/type

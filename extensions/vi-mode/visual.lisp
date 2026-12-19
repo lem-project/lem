@@ -11,11 +11,8 @@
                 :normal)
   (:import-from :lem-vi-mode/modeline
                 :state-modeline-orange)
-  (:import-from :lem
-                :alive-point-p)
-  (:import-from :alexandria
-                :when-let
-                :last-elt)
+  (:import-from :lem)
+  (:import-from :alexandria)
   (:export :*visual-keymap*
            :vi-visual-end
            :vi-visual-char

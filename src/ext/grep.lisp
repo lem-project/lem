@@ -174,7 +174,7 @@
     (format s "- Enter: visit the file of the result at point~&")
     (format s "- Escape or C-x 0: quit~&")
     (format s "- Bring this help: Alt-x grep-help (~{~A~^, ~})~&"
-            (or (lem/prompt-window::find-command-keybindings-in-keymap "grep-help") 
+            (or (lem/prompt-window::find-command-keybindings-in-keymap "grep-help")
                 (list "unbound")))
     (format s "~%")
     (format s "The results buffer on the left is editable. Any change is written to file and is reflected immediately on the right.~&")

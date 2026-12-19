@@ -69,7 +69,7 @@
 ;; (define-command tutorial-rescan () ()
   ;; "Force a syntax rescan of the tutorial buffer"
   ;; (let ((buffer (find-file-buffer (tutorial-save-file))))
-    ;; (lem-tutor/syntax-parser:scan-region 
+    ;; (lem-tutor/syntax-parser:scan-region
      ;; (buffer-start-point buffer)
      ;; (buffer-end-point buffer))))
 

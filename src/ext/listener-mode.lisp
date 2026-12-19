@@ -190,7 +190,7 @@
          (start (input-start-point buffer))
          (prefix (points-to-string (input-start-point buffer) point))
          (prefix-len (length prefix))
-         (step-fn (case direction 
+         (step-fn (case direction
                     (:previous #'lem/common/history:previous-history)
                     (:next #'lem/common/history:next-history))))
     (backup-edit-string (current-buffer))
@@ -205,10 +205,10 @@
                    (return))
                   ((not found)
                    (ecase direction
-                     (:previous 
+                     (:previous
                       (dotimes (i steps)
                         (lem/common/history:next-history (current-listener-history))))
-                     (:next 
+                     (:next
                       (restore-edit-string buffer)
                       (move-point point start)
                       (character-offset point prefix-len)))

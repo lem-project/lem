@@ -42,21 +42,21 @@
 
 (let ((cache ()))
   (defun exec-path (&optional refresh)
-    "Return a list pathname of executable search path. 
+    "Return a list pathname of executable search path.
 
 Parameters:
 + REFRESH: the return value of `exec-path' is by default
   cached, if needed to refresh it, set REFRESH to non-nil
 
 Note:
-+ For macOS, it should be composed from: 
++ For macOS, it should be composed from:
   + /etc/paths
   + /etc/paths.d/*
 + For linux, it should be $PATH variable directly. "
     (if (and (not refresh) cache)
         cache
         (setf cache
-              (mapcar 
+              (mapcar
                #'uiop:ensure-directory-pathname
                #+darwin
                (append (reduce #'append

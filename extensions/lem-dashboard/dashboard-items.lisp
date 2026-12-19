@@ -2,7 +2,7 @@
 
 ;; Splash
 (defclass dashboard-splash (dashboard-item)
-  ((splash-texts :initarg :splash-texts :accessor splash-texts 
+  ((splash-texts :initarg :splash-texts :accessor splash-texts
                  :initform '("Welcome!"))
    (selected-splash :initarg :selected-splash :accessor selected-splash
                     :initform nil))
@@ -12,7 +12,7 @@
 
 (defmethod draw-dashboard-item ((item dashboard-splash) point)
   (unless (selected-splash item)
-    (setf (selected-splash item) 
+    (setf (selected-splash item)
           (nth (random (length (splash-texts item))) (splash-texts item))))
   (dolist (line (str:lines (selected-splash item)))
     (insert-string point (create-centered-string line) :attribute (item-attribute item))
@@ -67,10 +67,10 @@
 
 (defmethod draw-dashboard-item ((item dashboard-footer-message) point)
   (unless (selected-message item)
-    (setf (selected-message item) 
+    (setf (selected-message item)
           (nth (random (length (messages item))) (messages item))))
-  (insert-string point 
-                 (create-centered-string (format nil "> ~A" (selected-message item))) 
+  (insert-string point
+                 (create-centered-string (format nil "> ~A" (selected-message item)))
                  :attribute (item-attribute item)))
 
 ;; Command

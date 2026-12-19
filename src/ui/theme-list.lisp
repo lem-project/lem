@@ -27,9 +27,9 @@
       (loop :for (name . theme) :in (append dark-themes light-themes)
             :do (let ((button-start (copy-point point :temporary))
                       (theme-name name))
-                  (lem/button:insert-button  
+                  (lem/button:insert-button
                    point
-                   theme-name 
+                   theme-name
                    (lambda () (load-theme theme-name))
                    :attribute (make-attribute
                                :foreground (get-color-theme-color theme :foreground)

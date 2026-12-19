@@ -330,7 +330,7 @@
                   (name (micros/lsp-api::symbol-information-name symbol-information))
                   ;; (detail (micros/lsp-api::symbol-information-detail symbol-information))
                   (kind (micros/lsp-api::symbol-information-kind symbol-information)))
-              
+
               ;; Doesn't account for symbols having multiple bindings (variable, function, ..)
               (make-instance 'lsp:document-symbol
                              :name name

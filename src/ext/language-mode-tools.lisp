@@ -11,7 +11,7 @@
                                              (patterns (make-tm-patterns (make-tm-match "\\\\."))))
   (make-tm-region `(:sequence ,sepalator)
                   `(:sequence ,sepalator)
-                  :name name 
+                  :name name
                   :patterns patterns))
 
 (defun make-tm-line-comment-region (start)

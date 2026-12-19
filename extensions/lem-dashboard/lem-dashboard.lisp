@@ -67,24 +67,24 @@ buffer, as when this is NIL.")
     (concatenate 'string spaces str)))
 
 (defclass dashboard-item ()
-  ((item-attribute 
-    :initarg :item-attribute 
-    :accessor item-attribute 
+  ((item-attribute
+    :initarg :item-attribute
+    :accessor item-attribute
     :initform 'document-text-attribute
     :documentation "Attribute to use when drawing this item.")
    (top-margin
-    :initarg :top-margin 
+    :initarg :top-margin
     :accessor top-margin
     :initform 0
     :documentation "The amount of vertical space (lines) to apply before the item.")
    (bottom-margin
-    :initarg :bottom-margin 
+    :initarg :bottom-margin
     :accessor bottom-margin
     :initform 1
     :documentation "The amount of vertical space (lines) to apply after the item.")
-   (action 
-    :initarg :action 
-    :accessor action 
+   (action
+    :initarg :action
+    :accessor action
     :initform nil
     :documentation "Function to execute when <return> is pressed over this item."))
   (:documentation "Base class for all dashboard items."))

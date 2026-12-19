@@ -77,6 +77,7 @@
         (ok (eq :my-id (lem/transient::prefix-id found))))
       (ng (find-prefix-by-id km :missing)))))
 
+;; mallet:disable trailing-whitespace
 (deftest grid-buffer-text
   (let* ((km (lem/transient::parse-transient
               '(:display-style :row
@@ -95,3 +96,4 @@
 h left | d delete
 j down | y yank  
 k up   |         " text))))
+;; mallet:enable trailing-whitespace

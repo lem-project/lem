@@ -19,8 +19,8 @@
                  do (funcall fun c1 c2))))
 
 (defun generate-table (file code)
-  (with-open-file (out file 
-                       :direction :output 
+  (with-open-file (out file
+                       :direction :output
                        :if-exists :supersede)
     (map-bytes
      (lambda (&rest x)

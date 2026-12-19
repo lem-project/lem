@@ -39,7 +39,7 @@
 (defmethod test-assertions ((assertion rove:failed-assertion))
   (make-instance 'lem-documentation-mode/internal::table-item
 		 :values
-		 (list 
+		 (list
 		  (format nil "~a" (rove:assertion-labels assertion))
 		  (str:shorten 100
 			       (format nil "~a" (rove:assertion-description assertion)))
@@ -48,7 +48,7 @@
 (defmethod test-assertions ((assertion rove:passed-assertion))
   (make-instance 'lem-documentation-mode/internal::table-item
 		 :values
-		 (list 
+		 (list
 		  (format nil "~a" (rove:assertion-labels assertion))
 		  (str:shorten 100
 			       (format nil "~a" (rove:assertion-description assertion)))

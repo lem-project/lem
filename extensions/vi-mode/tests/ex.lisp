@@ -22,7 +22,7 @@
         (cmd "Vj")
         (ex-cmd "'<,'>s/apple/grape")
         (ok (text= #?"pen pinegrape apple pen\ngrape juice\npineapple cake\n")))
-      
+
       ;; Regexp Replacements
       (with-vi-buffer (#?"line 1\nl[i]ne 2\nline 3\nline 4\n")
         (cmd "Vj")

@@ -74,7 +74,7 @@
    :foreground "black" :background "dark gray" :bold t)
   (lem/frame-multiplexer:frame-multiplexer-background-attribute
    :foreground "white" :background "#262626")
-  
+
   (document-header1-attribute :foreground "#ffffff" :bold t)
   (document-header2-attribute :foreground "#90bee1" :bold t)
   (document-header3-attribute :foreground "#bed6ff" :bold t)

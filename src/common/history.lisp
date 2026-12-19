@@ -84,7 +84,7 @@
             ;; Shift by 1, overwriting the oldest
             (replace (history-data history)
                      (history-data history)
-                     :start1 0 
+                     :start1 0
                      :start2 1
                      :end2 limit)
             (setf (aref (history-data history) (1- limit)) input))

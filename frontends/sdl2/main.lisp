@@ -554,7 +554,7 @@ nothing. Can be called from any thread."
 
 (defgeneric lem-if::display-borderless-p (implementation)
   (:documentation
-   "Return `t' if FRAME is borderless, `nil' otherwise. 
+   "Return `t' if FRAME is borderless, `nil' otherwise.
 Default IMPLEMENTATION should return `t' as fallback. ")
   (:method (implementation) t)
   (:method ((implementation sdl2))
@@ -570,13 +570,13 @@ Default IMPLEMENTATION should return `t' as fallback. ")
   (with-debug ("(setf lem-if::display-borderless-p)")
     (sdl2:in-main-thread ()
       (display:with-display (display)
-        (sdl2-ffi.functions:sdl-set-window-bordered (display:display-window display) 
+        (sdl2-ffi.functions:sdl-set-window-bordered (display:display-window display)
                                                     (if boolean 0 1))))))
 
 (in-package :lem-core)
 
 (defun lem-core::display-borderless-p ()
-  "Get/Set current display if borderless. 
+  "Get/Set current display if borderless.
 Return `t' for borderless (no-titlebar), `nil' for otherwise. "
   (lem-if::display-borderless-p (implementation)))
 

@@ -1319,7 +1319,7 @@ keeping its cell size."
 
 (defgeneric lem-if::display-borderless-p (implementation)
   (:documentation
-   "Return `t' if FRAME is borderless, `nil' otherwise. 
+   "Return `t' if FRAME is borderless, `nil' otherwise.
 Default IMPLEMENTATION should return `t' as fallback. ")
   (:method (implementation) t)
   (:method ((implementation sdl3))
@@ -1340,7 +1340,7 @@ Default IMPLEMENTATION should return `t' as fallback. ")
 (in-package :lem-core)
 
 (defun lem-core::display-borderless-p ()
-  "Get/Set current display if borderless. 
+  "Get/Set current display if borderless.
 Return `t' for borderless (no-titlebar), `nil' for otherwise. "
   (lem-if::display-borderless-p (implementation)))
 

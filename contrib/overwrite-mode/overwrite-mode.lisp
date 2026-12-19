@@ -21,5 +21,5 @@
             'hook-function))
 
 (defun disable ()
-  (remove-hook (variable-value 'self-insert-before-hook) 
+  (remove-hook (variable-value 'self-insert-before-hook)
                'hook-function))

@@ -10,7 +10,7 @@
 (defvar *ruby-keywords*
   '("alias" "break"
     "defined\?" "fail"
-    "end" "next" 
+    "end" "next"
     "redo" "retry"
     "return" "self" "super"
     "undef" "yield" "private"
@@ -64,15 +64,15 @@
 
 (defun make-tmlanguage-ruby ()
   (let* ((patterns (make-tm-patterns
-                    (make-tm-match ":\\w+" 
-                                   :name 'syntax-constant-attribute) 
+                    (make-tm-match ":\\w+"
+                                   :name 'syntax-constant-attribute)
                     (make-tm-match "\\w+:"
                                    :name 'syntax-constant-attribute)
                     (make-tm-line-comment-region "#")
                     (make-tm-string-region "\"")
                     (make-tm-string-region "'")
                     (make-tm-string-region "\"\"\"")
-                    (make-tm-match (tokens :word-boundary 
+                    (make-tm-match (tokens :word-boundary
                                            (append *ruby-boolean-literals*
                                                    *ruby-null-literal*))
                                    :name 'syntax-constant-attribute)
@@ -83,7 +83,7 @@
                                                            *ruby-modifier-beg-keywords*
                                                            *ruby-block-beg-keywords*))
                                    :name 'syntax-keyword-attribute)
-                    (make-tm-match (tokens :word-boundary *ruby-operators*)  
+                    (make-tm-match (tokens :word-boundary *ruby-operators*)
                                    :name 'syntax-builtin-attribute))))
     (make-tmlanguage :patterns patterns)))
 
@@ -107,7 +107,7 @@
      :syntax-table *ruby-syntax-table*
      :mode-hook *ruby-mode-hook*)
   (setf (variable-value 'enable-syntax-highlight) t
-		(variable-value 'indent-tabs-mode) nil 
+		(variable-value 'indent-tabs-mode) nil
 		(variable-value 'calc-indent-function) 'ruby-calc-indent
 		(variable-value 'tab-width) 2
 		(variable-value 'line-comment) "#"
@@ -116,7 +116,7 @@
 
 (defun beginning-of-defun (point n)
   (loop :with regex = *ruby-block-start*
-        :repeat n 
+        :repeat n
         :do (search-backward-regexp point regex)))
 
 
@@ -160,7 +160,7 @@
                     (search-backward-regexp end *ruby-multiline-block-start* start)
                     (open-parens-bracket start end))
             (return-from ruby-calc-indent (incf column tab-width))))))
-    
+
       (with-point ((p point)
                  (start point)
                  (end point))

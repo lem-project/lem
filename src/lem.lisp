@@ -179,7 +179,7 @@ See scripts/build-ncurses.lisp or scripts/build-sdl2.lisp"
            (unless implementation
              (error "implementation ~A not found"
                     (command-line-arguments-interface args)))
-           
+
            (invoke-frontend
             (lambda (&optional initialize finalize)
               (run-editor-thread initialize args finalize))

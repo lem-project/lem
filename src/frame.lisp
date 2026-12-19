@@ -325,8 +325,8 @@ column and row it falls in, relative to WINDOW; otherwise NIL."
   (multiple-value-bind (x y width height) (floating-window-pixel-bounds window)
     (when (and (<= x pixel-x (+ x width -1))
                (<= y pixel-y (+ y height -1)))
-      (values (floor (- pixel-x x) (lem-if:get-char-width (implementation)))
-              (floor (- pixel-y y) (lem-if:get-char-height (implementation)))))))
+      (values (floor (- pixel-x x) (lem-if:cell-width (implementation)))
+              (floor (- pixel-y y) (lem-if:cell-height (implementation)))))))
 
 (defun focus-window-position (frame x y &key pixel-x pixel-y)
   "Return the window at cell X, Y of FRAME and the cell position relative to

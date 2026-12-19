@@ -13,7 +13,7 @@
 ;;; is a Stele application whose page has a widget for each of Lem's
 ;;; windows and for the bar of each modeline (screen.lisp), a native
 ;;; element that paints it cell by cell.
-;;; Lem lays the display out in cells, as for a terminal (get-char-width
+;;; Lem lays the display out in cells, as for a terminal (cell-width
 ;;; is 1); the screen turns cells into pixels with its font.
 
 (defparameter *css*
@@ -278,13 +278,13 @@ when it first knows its size, which the editor asks for at once."
 
 ;;; Drawing
 
-(defmethod lem-if:render-line ((implementation stele) view x y objects height)
-  (view:render-line view x y objects height))
+(defmethod lem-if:render-row ((implementation stele) view row)
+  (view:render-line view 0 (lem-core/display:row-top row)
+                    (lem-core/display:row-objects row) (lem-core/display:row-height row)))
 
-(defmethod lem-if:render-line-on-modeline ((implementation stele) view left-objects right-objects
-                                           default-attribute height)
-  (declare (ignore height))
-  (view:render-modeline view left-objects right-objects default-attribute))
+(defmethod lem-if:render-modeline-row ((implementation stele) view row default-attribute)
+  (view:render-modeline view (lem-core/display:row-objects row)
+                         (lem-core/display:row-right-objects row) default-attribute))
 
 (defmethod lem-if:clear-to-end-of-window ((implementation stele) view y)
   (view:clear-to-end-of-view view y))
@@ -295,10 +295,10 @@ when it first knows its size, which the editor asks for at once."
 (defmethod lem-if:object-height ((implementation stele) drawing-object)
   (view:object-height drawing-object))
 
-(defmethod lem-if:get-char-width ((implementation stele))
+(defmethod lem-if:cell-width ((implementation stele))
   1)
 
-(defmethod lem-if:get-char-height ((implementation stele))
+(defmethod lem-if:cell-height ((implementation stele))
   1)
 
 (defmethod lem-if:char-pixel-width ((implementation stele) character)

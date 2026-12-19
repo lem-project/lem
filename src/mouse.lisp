@@ -68,10 +68,10 @@
           (values (- x window-x) (- y window-y)))
         (values (- x
                    (* (window-x window)
-                      (lem-if:get-char-width (implementation))))
+                      (lem-if:cell-width (implementation))))
                 (- y
                    (* (window-text-y window)
-                      (lem-if:get-char-height (implementation))))))))
+                      (lem-if:cell-height (implementation))))))))
 
 (defun focus-mouse-event-window (mouse-event)
   "Return the window under MOUSE-EVENT and the cell position relative to it,
@@ -83,6 +83,48 @@ windows placed by pixels."
                          :pixel-x (mouse-event-pixel-x mouse-event)
                          :pixel-y (mouse-event-pixel-y mouse-event)))
 
+(defun mouse-event-screen-row (mouse-event window fallback-row)
+  "The screen row of WINDOW that MOUSE-EVENT points at, counted from the top of its view.
+Walks the heights recorded when the window was drawn, since rows are not all one height.
+FALLBACK-ROW, what dividing by a row height gives, is used when there is no pixel position to walk
+with or the window is undrawn."
+  (if (and (mouse-event-pixel-x mouse-event)
+           (mouse-event-pixel-y mouse-event))
+      (multiple-value-bind (relative-x relative-y)
+          (get-relative-mouse-coordinates-pixels mouse-event window)
+        (declare (ignore relative-x))
+        (or (window-screen-row-index-at-y window relative-y)
+            fallback-row))
+      fallback-row))
+
+(defun mouse-event-screen-column (mouse-event window row-index fallback-column)
+  "The column that MOUSE-EVENT points at on ROW-INDEX of WINDOW, counted from the top of its view.
+FALLBACK-COLUMN is used when there is no pixel position to walk with or no such row was drawn."
+  (alexandria:if-let ((screen-row (and (not (proportional-text-p (window-buffer window)))
+                                       (mouse-event-pixel-x mouse-event)
+                                       (mouse-event-pixel-y mouse-event)
+                                       (window-screen-row-at-index window row-index))))
+    (multiple-value-bind (relative-x relative-y)
+        (get-relative-mouse-coordinates-pixels mouse-event window)
+      (declare (ignore relative-y))
+      ;; measured from the window's left edge, where the row was laid out from
+      (screen-row-column-at-x screen-row relative-x))
+    fallback-column))
+
+(defun move-point-to-screen-row (point window row)
+  "Move POINT to the start of screen ROW of WINDOW, counting rows from the top of its view.
+Uses the line recorded when the row was drawn, since counting virtual lines down from the view top
+would miscount every row a newline inside virtual text added. Falls back to that count for a row
+that was not drawn, or whose line the buffer no longer has."
+  (flet ((count-from-view-top ()
+           (move-point point (window-view-point window))
+           (move-to-next-virtual-line point row window)))
+    (alexandria:if-let ((screen-row (window-screen-row-at-index window row)))
+      (if (move-to-line point (screen-row-line-number screen-row))
+          (move-to-next-virtual-line point (screen-row-wrap-index screen-row) window)
+          (count-from-view-top))
+      (count-from-view-top))))
+
 (defun get-point-from-window-with-coordinates (window x y &optional (allow-overflow-column t))
   (multiple-value-bind (drawn within)
       (lem-if:point-at-window-position (implementation) window x y)
@@ -90,8 +132,10 @@ windows placed by pixels."
         (when (or within allow-overflow-column)
           drawn)
         (with-point ((point (buffer-point (window-buffer window))))
-          (move-point point (window-view-point window))
-          (move-to-next-virtual-line point y window)
+          (when (and (not (proportional-text-p (window-buffer window)))
+                     (move-point-to-row-source point window x y))
+            (return-from get-point-from-window-with-coordinates point))
+          (move-point-to-screen-row point window y)
           (let ((moved (move-to-virtual-line-column point (window-column-x window x) window)))
             (when (or moved allow-overflow-column)
               point))))))
@@ -115,7 +159,7 @@ windows placed by pixels."
   "Return the last mouse event's pixel x relative to the start of WINDOW's
 text, if the event has one and it falls in cell COLUMN; otherwise NIL."
   (let ((event (and (boundp '*last-mouse-event*) (last-mouse-event)))
-        (char-width (lem-if:get-char-width (implementation))))
+        (char-width (lem-if:cell-width (implementation))))
     (when (and event (mouse-event-pixel-x event))
       (let* ((window-left (if (pixel-positioned-window-p window)
                               (nth-value 0 (floating-window-pixel-bounds window))
@@ -133,7 +177,7 @@ the mouse's, when the last mouse event is in that column, so a click lands
 on the character under the pointer."
   (if (proportional-text-p (window-buffer window))
       (or (last-mouse-pixel-x-in-column window column)
-          (* column (lem-if:get-char-width (implementation))))
+          (* column (lem-if:cell-width (implementation))))
       column))
 
 (defvar *last-dragged-separator* nil)
@@ -261,11 +305,12 @@ such as a popup menu, which is drawn over the windows' separators."
            (focus-mouse-event-window mouse-event)
          (when (and window
                     (window-clickable window))
-           (handle-mouse-button-down (window-buffer window)
-                                     mouse-event
-                                     :window window
-                                     :x x
-                                     :y y)))))))
+           (let ((row-index (mouse-event-screen-row mouse-event window y)))
+             (handle-mouse-button-down (window-buffer window)
+                                       mouse-event
+                                       :window window
+                                       :x (mouse-event-screen-column mouse-event window row-index x)
+                                       :y row-index))))))))
 
 (defmethod handle-mouse-event ((mouse-event mouse-button-up))
   (setf *last-dragged-separator* nil)
@@ -339,11 +384,12 @@ in its buffer-value, if any, with that window."
              (focus-mouse-event-window mouse-event)
            (note-window-under-mouse window)
            (when window
-             (handle-mouse-hover (window-buffer window)
-                                 mouse-event
-                                 :window window
-                                 :x x
-                                 :y y))))
+             (let ((row-index (mouse-event-screen-row mouse-event window y)))
+               (handle-mouse-hover (window-buffer window)
+                                   mouse-event
+                                   :window window
+                                   :x (mouse-event-screen-column mouse-event window row-index x)
+                                   :y row-index)))))
         ((typep *last-dragged-separator* 'window-vertical-separator)
          (let ((x (mouse-event-x mouse-event))
                (button (mouse-event-button mouse-event)))

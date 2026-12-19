@@ -27,11 +27,11 @@ the user resizes the editor's window."))
   "The display is ROWS rows high."
   (resizable-fake-interface-rows implementation))
 
-(defmethod lem-if:get-char-width ((implementation pixel-fake-interface))
+(defmethod lem-if:cell-width ((implementation pixel-fake-interface))
   "Cells are 10 pixels wide."
   10)
 
-(defmethod lem-if:get-char-height ((implementation pixel-fake-interface))
+(defmethod lem-if:cell-height ((implementation pixel-fake-interface))
   "Cells are 20 pixels high."
   20)
 

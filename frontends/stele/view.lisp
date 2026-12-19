@@ -1,6 +1,7 @@
 (defpackage :lem-stele/view
   (:use :cl
         :lem-core/display)
+  (:shadow :object-width :object-height)
   (:export :run
            :run-column
            :run-width
@@ -55,7 +56,7 @@
 ;;; the screen can keep the rows of a frame while the editor draws the next.
 ;;;
 ;;; Positions and widths are cells: the frontend tells Lem that a character
-;;; is one cell wide and one high (lem-if:get-char-width), as ncurses does.
+;;; is one cell wide and one high (lem-if:cell-width), as ncurses does.
 ;;; A color is a lem:color, or :foreground or :background for the display's
 ;;; colors, which the screen knows when it paints.
 ;;;

@@ -193,11 +193,12 @@
       (flet ((shown-from (charpos)
                (with-point ((point (buffer-start-point buffer)))
                  (character-offset point charpos)
-                 (lem-core::logical-line-string
-                  (lem-core::create-logical-line
-                   point
-                   (buffer-overlays buffer)
-                   (lem-core::get-active-modes-class-instance buffer))))))
+                 (let ((line (lem-core::create-logical-line
+                              point
+                              (buffer-overlays buffer)
+                              (lem-core::get-active-modes-class-instance buffer))))
+                   (apply #'concatenate 'string
+                          (mapcar #'lem-core::item-string (lem-core::logical-line-items line)))))))
         (ok (equal "ij" (shown-from 8)) "after the hidden text, from the same character")
         (ok (equal "efghij" (shown-from 2)) "in the hidden text, from its end")
         (ok (equal "" (shown-from 10)) "at the end of the line")))))

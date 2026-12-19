@@ -243,13 +243,12 @@ pixels high."
                                (ui:layout root 0 y width height
                                           (ui-render:display-measure-function display)))))
 
-(defmethod lem-if:render-line-on-modeline :around ((implementation lem-sdl3/sdl3:sdl3)
-                                                   view left-objects right-objects
-                                                   default-attribute height)
-  (declare (ignore left-objects right-objects default-attribute))
+(defmethod lem-if:render-modeline-row :around ((implementation lem-sdl3/sdl3:sdl3)
+                                               view row default-attribute)
+  (declare (ignore default-attribute))
   (if *chrome-modeline*
       (display:with-display (display)
-        (render-modeline view display height))
+        (render-modeline view display (lem-core/display:row-height row)))
       (call-next-method)))
 
 (defmethod lem-if:delete-view :after ((implementation lem-sdl3/sdl3:sdl3) view)

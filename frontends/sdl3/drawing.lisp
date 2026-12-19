@@ -1,6 +1,7 @@
 (defpackage :lem-sdl3/drawing
   (:use :cl
         :lem-core/display)
+  (:shadow :object-width :object-height)
   (:local-nicknames (:box-drawing :lem-sdl3/box-drawing)
                     (:display :lem-sdl3/display)
                     (:text-engine :lem-sdl3/text-engine)
@@ -709,34 +710,35 @@ cell each time another column fits."
                               (lem-core:attribute-background-color default-attribute))
     (lem-sdl3/ffi:render-fill-rect (display:display-renderer display) rect)))
 
-(defmethod lem-if:render-line ((implementation lem-sdl3/sdl3:sdl3) view x y objects height)
+(defmethod lem-if:render-row ((implementation lem-sdl3/sdl3:sdl3) view row)
   (display:with-display (display)
-    (fill-to-end-of-line display view x y height)
-    (redraw-physical-line display view x y objects height)))
+    (let ((y (lem-core/display:row-top row))
+          (height (lem-core/display:row-height row)))
+      (fill-to-end-of-line display view 0 y height)
+      (redraw-physical-line display view 0 y (lem-core/display:row-objects row) height))))
 
-(defmethod lem-if:render-line-on-modeline ((implementation lem-sdl3/sdl3:sdl3)
-                                           view
-                                           left-objects
-                                           right-objects
-                                           default-attribute
-                                           height)
+(defmethod lem-if:render-modeline-row ((implementation lem-sdl3/sdl3:sdl3)
+                                       view row default-attribute)
   (display:with-display (display)
-    ;; The modeline is the last row lem-core draws the view in;
-    ;; view:render-view-texture-to-display puts it at the view's bottom edge.
-    (fill-to-end-of-line display
-                         view
-                         0
-                         (- (lem-if:view-height (lem-core:implementation) view) height)
-                         height
-                         default-attribute)
-    (redraw-physical-line display
-                          view
-                          0
-                          (- (lem-if:view-height (lem-core:implementation) view)
-                             (display:display-char-height display))
-                          left-objects
-                          height)
-    (redraw-physical-line-from-behind display view right-objects)))
+    (let ((height (lem-core/display:row-height row))
+          (left-objects (lem-core/display:row-objects row))
+          (right-objects (lem-core/display:row-right-objects row)))
+      ;; The modeline is the last row lem-core draws the view in;
+      ;; view:render-view-texture-to-display puts it at the view's bottom edge.
+      (fill-to-end-of-line display
+                           view
+                           0
+                           (- (lem-if:view-height (lem-core:implementation) view) height)
+                           height
+                           default-attribute)
+      (redraw-physical-line display
+                            view
+                            0
+                            (- (lem-if:view-height (lem-core:implementation) view)
+                               (display:display-char-height display))
+                            left-objects
+                            height)
+      (redraw-physical-line-from-behind display view right-objects))))
 
 (defmethod lem-if:clear-to-end-of-window ((implementation lem-sdl3/sdl3:sdl3) view y)
   (display:with-display (display)

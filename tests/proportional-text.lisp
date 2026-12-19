@@ -30,11 +30,11 @@ other character 10."))
     (#\m 16)
     (otherwise 10)))
 
-(defmethod lem-if:get-char-width ((implementation proportional-fake-interface))
+(defmethod lem-if:cell-width ((implementation proportional-fake-interface))
   "Cells are 10 pixels wide."
   10)
 
-(defmethod lem-if:get-char-height ((implementation proportional-fake-interface))
+(defmethod lem-if:cell-height ((implementation proportional-fake-interface))
   "Cells are 10 pixels high."
   10)
 
@@ -63,10 +63,11 @@ other character 10."))
   "Every object is one cell high."
   10)
 
-(defmethod lem-if:render-line ((implementation proportional-fake-interface) view x y objects height)
+(defmethod lem-if:render-row ((implementation proportional-fake-interface) view row)
   "Record the row's text at Y."
-  (push (cons y (format nil "~{~A~}"
-                        (loop :for object :in objects
+  (push (cons (lem-core/display:row-top row) (format nil "~{~A~}"
+                        (loop :for placement :in (lem-core/display:row-placements row)
+                              :for object := (lem-core/display:placement-object placement)
                               :when (typep object 'lem-core/display:text-object)
                                 :collect (lem-core/display:text-object-string object))))
         (rendered-rows implementation)))

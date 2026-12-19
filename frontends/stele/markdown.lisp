@@ -1262,7 +1262,8 @@ command that scrolls moves the cursor after, and moving the view would
 undo the scroll (the refresh after a scroll command leaves it alone too)."
   (refresh-markdown-buffers
    :keep-cursor (and (not (scroll-command-p (lem:this-command)))
-                     (zerop (lem:window-offset-view window)))))
+                     (<= 0 (lem:window-cursor-y window)
+                         (1- (lem:window-height-without-modeline window))))))
 
 (defun refresh-markdown-after-show (window)
   "A window shows a buffer it did not (a file just opened): its lines are

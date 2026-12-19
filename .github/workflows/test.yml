@@ -83,19 +83,11 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
 
-      # The layers before `COPY . .` (apt, npm, Go, tree-sitter) take about
-      # three minutes to build: keep them in the GitHub Actions cache.  They
-      # install the newest npm packages, gopls and grammars, which a cached
-      # layer would keep forever, so the cache key changes every week.  This
-      # workflow runs on push only for main, so a pull request reads main's
-      # cache (or its base branch's, if a manual run made one there).  A pull
-      # request does not write one: no other pull request could read it, and
-      # these caches (about 1 GB each) took the repository over GitHub's
-      # 10 GB, which evicted the Nix store paths of ci.yml and made its build
-      # upload them again for 13 minutes.  In a new week, until a run on main
-      # fills main's cache (a push not covered by paths-ignore, or a manual
-      # run), pull requests build the layers again, as does every run of a
-      # pull request that changes them.
+      # The layers before `COPY . .` take about three minutes to build.  The
+      # key changes every week, so that the npm packages, gopls and grammars
+      # they install get updated.  Pull requests only read the cache: theirs
+      # could not be read by other pull requests, and filled the 10 GB of the
+      # repository's caches, evicting those of ci.yml.
       - name: Cache key of the test image
         id: image-cache
         run: echo "scope=lem-tests-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"

@@ -57,13 +57,14 @@ base_branch() {
     echo HEAD
 }
 
+# .mallet.lisp is the configuration of mallet, not Lisp code to compile.
 changed_lisp_files() {
     base=$1
     {
         git -C "$repo" diff --name-only --diff-filter=d "$base"...HEAD
         git -C "$repo" diff --name-only --diff-filter=d HEAD
         git -C "$repo" ls-files --others --exclude-standard
-    } | grep '\.lisp$' | grep -v '^\.claude/' | sort -u
+    } | grep '\.lisp$' | grep -v '^\.claude/' | grep -v '^\.mallet\.lisp$' | sort -u
 }
 
 case "${1:-}" in

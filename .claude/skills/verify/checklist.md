@@ -209,6 +209,28 @@ anything. Keep the list short enough to read before each commit.
 - **Origin:** macOS gives a window its title bar back when it leaves full
   screen, which left the chrome's title bar under a native one.
 
+### Double-clicking the SDL3 title bar on macOS
+- **Trigger:** a change to `frontends/darwin/titlebar.lisp`, to
+  `frontends/sdl3/ui-titlebar.lisp` or to how chrome gets mouse presses
+  (`chrome-mouse-event`).
+- **Check:** with the title bar shown in place of the native one (the
+  window's style mask has NSWindowStyleMaskFullSizeContentView), double-click
+  an empty part of it and confirm the window zooms (or minimizes, as System
+  Settings says), and double-click its project name and confirm it does not.
+  With `lem-sdl3::*log-live-resize-timing*` true, confirm each step of the
+  zoom's animation is "drawn", as for an Option-click on the green button,
+  not shown as the last frame.
+  Hold the second press of a double-click on the bar, move the window
+  meanwhile (drag it, or `setFrameOrigin:` from a probe on the main
+  thread), release, and confirm the window does not zoom.
+- **Origin:** the bar is the window's content, so macOS does not act on a
+  double-click there, and Lem did not either: double-clicking it did nothing.
+  The first fix zoomed from the editor thread and waited for it, so the
+  editor could not draw the animation's steps, which showed the stale frame.
+  A review then found that a double-click whose second press drags the
+  window could still zoom: the mouse does not move in the window as it
+  drags it, and SDL may tell of the move after the release.
+
 ### SDL3 windows without modelines
 - **Trigger:** a change to how windows are laid out or separated when
   `implementation-modeline-per-window-p` is false (`src/frame.lisp`,

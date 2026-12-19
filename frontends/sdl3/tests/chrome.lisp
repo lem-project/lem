@@ -136,3 +136,74 @@ editor, as the floating windows' layer does over a popup."))
         "the dock reaches up to the title bar, the tabs are over the editor alone")
     (ok (equal (chrome:compute-insets surfaces (make-instance 'stub-display)) '(30 0 30 100))
         "and the editor is inside them all")))
+
+(defclass double-click-recorder (chrome:surface)
+  ((double-clicks :initform '()
+                  :accessor recorder-double-clicks
+                  :documentation "The points the surface was double-clicked
+at, last first."))
+  (:default-initargs :side :top :size 30 :render-function (constantly nil))
+  (:documentation "A surface that keeps the points it is double-clicked at."))
+
+(defmethod chrome:surface-double-click ((surface double-click-recorder) x y)
+  (push (list x y) (recorder-double-clicks surface)))
+
+(defun run-queued-events ()
+  "Run what chrome sent to the editor thread."
+  (loop :while (plusp (lem:event-queue-length))
+        :do (lem:receive-event 0)))
+
+(defun double-click-harness ()
+  "Return a stub display and a double-click-recorder registered on it."
+  (let ((recorder (make-instance 'double-click-recorder)))
+    (setf chrome::*surfaces* (list recorder)
+          chrome::*captured-surface* nil
+          chrome::*hovered-surface* nil)
+    (run-queued-events)
+    (values (make-instance 'stub-display) recorder)))
+
+(defun mouse (display kind x &key (button :button-1) (clicks 1) (window-origin '(0 0)))
+  "Give DISPLAY's chrome the mouse event KIND at X, 10, the window being at
+WINDOW-ORIGIN, and run what it sent to the editor thread."
+  (chrome:chrome-mouse-event display kind x 10 button
+                             :clicks clicks :window-origin window-origin)
+  (run-queued-events))
+
+(deftest the-second-press-in-a-row-is-a-double-click
+  (let ((chrome::*surfaces* '())
+        (chrome::*captured-surface* nil)
+        (chrome::*hovered-surface* nil))
+    (multiple-value-bind (display recorder) (double-click-harness)
+      (flet ((press (clicks &optional (button :button-1))
+               (mouse display :down 100 :button button :clicks clicks)
+               (mouse display :up 100 :button button)))
+        (press 1)
+        (ok (null (recorder-double-clicks recorder)) "not the first")
+        (mouse display :down 100 :clicks 2)
+        (ok (null (recorder-double-clicks recorder)) "not while the second is held")
+        (mouse display :motion 104 :button :button-1)
+        (mouse display :up 104)
+        (ok (equal (recorder-double-clicks recorder) '((100 10)))
+            "but once it is released, where it was pressed")
+        (press 3)
+        (ok (equal (recorder-double-clicks recorder) '((100 10))) "not the third")
+        (press 2 :button-3)
+        (ok (equal (recorder-double-clicks recorder) '((100 10))) "only of the left button")))))
+
+(deftest a-double-click-that-drags-is-none
+  (let ((chrome::*surfaces* '())
+        (chrome::*captured-surface* nil)
+        (chrome::*hovered-surface* nil))
+    (multiple-value-bind (display recorder) (double-click-harness)
+      (mouse display :down 100 :clicks 2)
+      (mouse display :motion 130 :button :button-1)
+      (mouse display :motion 100 :button :button-1)
+      (mouse display :up 100)
+      (ok (null (recorder-double-clicks recorder)) "a drag on the surface, even back")
+      (mouse display :down 100 :clicks 2)
+      (mouse display :up 100 :window-origin '(40 0))
+      (ok (null (recorder-double-clicks recorder))
+          "a drag of the window, which moves with the mouse")
+      (mouse display :down 100 :clicks 2)
+      (mouse display :up 100 :button :button-3)
+      (ok (null (recorder-double-clicks recorder)) "another button's release"))))

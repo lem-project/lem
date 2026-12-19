@@ -840,8 +840,8 @@ coordinates."
 (defun window-position (window)
   "Return where WINDOW is on the screen as SDL last heard, as the list (X Y)
 of its top-left corner, or NIL if SDL cannot tell."
-  (multiple-value-bind (x y) (sdl3:get-window-position window)
-    (and (integerp x) (integerp y) (list x y))))
+  (multiple-value-bind (ok x y) (sdl3:get-window-position window)
+    (and ok (integerp x) (integerp y) (list x y))))
 
 (defun get-window-title (window)
   "Return WINDOW's title."

@@ -140,13 +140,13 @@ editor, as the floating windows' layer does over a popup."))
 (defclass double-click-recorder (chrome:surface)
   ((double-clicks :initform '()
                   :accessor recorder-double-clicks
-                  :documentation "The points the surface was double-clicked
-at, last first."))
+                  :documentation "The double-clicks on the surface, as lists
+of the press's X, Y and window origin, last first."))
   (:default-initargs :side :top :size 30 :render-function (constantly nil))
   (:documentation "A surface that keeps the points it is double-clicked at."))
 
-(defmethod chrome:surface-double-click ((surface double-click-recorder) x y)
-  (push (list x y) (recorder-double-clicks surface)))
+(defmethod chrome:surface-double-click ((surface double-click-recorder) x y window-origin)
+  (push (list x y window-origin) (recorder-double-clicks surface)))
 
 (defun run-queued-events ()
   "Run what chrome sent to the editor thread."
@@ -183,12 +183,12 @@ WINDOW-ORIGIN, and run what it sent to the editor thread."
         (ok (null (recorder-double-clicks recorder)) "not while the second is held")
         (mouse display :motion 104 :button :button-1)
         (mouse display :up 104)
-        (ok (equal (recorder-double-clicks recorder) '((100 10)))
+        (ok (equal (recorder-double-clicks recorder) '((100 10 (0 0))))
             "but once it is released, where it was pressed")
         (press 3)
-        (ok (equal (recorder-double-clicks recorder) '((100 10))) "not the third")
+        (ok (equal (recorder-double-clicks recorder) '((100 10 (0 0)))) "not the third")
         (press 2 :button-3)
-        (ok (equal (recorder-double-clicks recorder) '((100 10))) "only of the left button")))))
+        (ok (equal (recorder-double-clicks recorder) '((100 10 (0 0)))) "only of the left button")))))
 
 (deftest a-double-click-that-drags-is-none
   (let ((chrome::*surfaces* '())
@@ -204,6 +204,11 @@ WINDOW-ORIGIN, and run what it sent to the editor thread."
       (mouse display :up 100 :window-origin '(40 0))
       (ok (null (recorder-double-clicks recorder))
           "a drag of the window, which moves with the mouse")
+      (mouse display :down 100 :clicks 2)
+      (chrome:cancel-double-click)
+      (mouse display :up 100)
+      (ok (null (recorder-double-clicks recorder))
+          "SDL telling that the window moved")
       (mouse display :down 100 :clicks 2)
       (mouse display :up 100 :button :button-3)
       (ok (null (recorder-double-clicks recorder)) "another button's release"))))

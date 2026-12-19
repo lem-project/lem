@@ -176,24 +176,47 @@ if there is none, NSWINDOW is null or it fails."
         (log:error "Failed to act on a double-click on the title bar: ~A" e)
         nil))))
 
-(cffi:defcallback titlebar-double-click-on-main-thread :void ((nswindow :pointer))
-  ;; A dispatch_async_f work function; NSWINDOW was retained by
-  ;; dispatch-titlebar-double-click.
-  (unwind-protect (perform-titlebar-double-click nswindow)
-    (cffi:foreign-funcall "CFRelease" :pointer nswindow :void)))
+(cffi:defcstruct queued-double-click
+  "What dispatch-titlebar-double-click hands to the main dispatch queue."
+  (nswindow :pointer)
+  (has-origin :int)
+  (x :double)
+  (y :double))
 
-(defun dispatch-titlebar-double-click (nswindow)
+(cffi:defcallback titlebar-double-click-on-main-thread :void ((queued :pointer))
+  ;; A dispatch_async_f work function; QUEUED and the window it holds, which
+  ;; is retained, are dispatch-titlebar-double-click's.
+  (cffi:with-foreign-slots ((nswindow has-origin x y) queued (:struct queued-double-click))
+    (unwind-protect
+         ;; The window may have moved after the release was handled, if
+         ;; macOS applied a drag of it late: then the press was a drag.
+         (if (and (plusp has-origin)
+                  (not (equal (list x y) (window-origin nswindow))))
+             (log:debug "No title bar double-click: the window moved")
+             (perform-titlebar-double-click nswindow))
+      (cffi:foreign-funcall "CFRelease" :pointer nswindow :void)
+      (cffi:foreign-free queued))))
+
+(defun dispatch-titlebar-double-click (nswindow &optional press-origin)
   "Queue perform-titlebar-double-click for NSWINDOW on the main dispatch
-queue and return at once.  Safe to call from any thread; NSWINDOW is
-retained until it runs.  Returns true, or NIL if NSWINDOW is null."
+queue and return at once.  PRESS-ORIGIN, as window-origin gave it at the
+second press, if given: nothing is done if the window is elsewhere by the
+time it runs.  Safe to call from any thread; NSWINDOW is retained until it
+runs.  Returns true, or NIL if NSWINDOW is null."
   (unless (null-window-p nswindow)
-    (cffi:foreign-funcall "CFRetain" :pointer nswindow :pointer)
-    (cffi:foreign-funcall "dispatch_async_f"
-                          :pointer (cffi:foreign-symbol-pointer "_dispatch_main_q")
-                          :pointer nswindow
-                          :pointer (cffi:callback titlebar-double-click-on-main-thread)
-                          :void)
-    t))
+    (let ((queued (cffi:foreign-alloc '(:struct queued-double-click))))
+      (cffi:with-foreign-slots ((has-origin x y) queued (:struct queued-double-click))
+        (setf has-origin (if press-origin 1 0)
+              x (if press-origin (float (first press-origin) 1d0) 0d0)
+              y (if press-origin (float (second press-origin) 1d0) 0d0)))
+      (setf (cffi:foreign-slot-value queued '(:struct queued-double-click) 'nswindow)
+            (cffi:foreign-funcall "CFRetain" :pointer nswindow :pointer))
+      (cffi:foreign-funcall "dispatch_async_f"
+                            :pointer (cffi:foreign-symbol-pointer "_dispatch_main_q")
+                            :pointer queued
+                            :pointer (cffi:callback titlebar-double-click-on-main-thread)
+                            :void)
+      t)))
 
 (defun titlebar-metrics (nswindow)
   "Return the height in points of NSWINDOW's title bar and how far its
@@ -242,9 +265,9 @@ be called on the main thread."
   "No-op: a transparent title bar is only supported on macOS (arm64)."
   (declare (ignore nswindow))
   nil)
-(defun dispatch-titlebar-double-click (nswindow)
+(defun dispatch-titlebar-double-click (nswindow &optional press-origin)
   "No-op: a transparent title bar is only supported on macOS (arm64)."
-  (declare (ignore nswindow))
+  (declare (ignore nswindow press-origin))
   nil)
 (defun window-origin (nswindow)
   "NIL: a Cocoa window's frame is only read on macOS (arm64)."

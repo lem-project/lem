@@ -20,6 +20,7 @@
            :render-surface
            :surface-mouse-event
            :surface-double-click
+           :cancel-double-click
            :release-surface
            :chrome-mouse-event)
   (:documentation "UI chrome for the SDL3 frontend: surfaces drawn in pixels
@@ -117,15 +118,17 @@ it is released, unless the window is no longer at WINDOW-ORIGIN.")
 X, Y and BUTTON by its default method, or NIL to ignore the mouse."))
   (:documentation "A band of UI chrome along one edge of the window."))
 
-(defgeneric surface-double-click (surface x y)
+(defgeneric surface-double-click (surface x y window-origin)
   (:documentation "Handle a double-click of the left button whose second
-press was at X, Y pixels from SURFACE's top-left corner, told after the :up
+press was at X, Y pixels from SURFACE's top-left corner, the window being
+at WINDOW-ORIGIN (see chrome-mouse-event), told after the :up
 surface-mouse-event of its release, unless it dragged or the window moved
 meanwhile.  The press is over by then, so the method may minimize the
-window or start a modal loop.  Called on the editor thread.  By default,
-nothing.")
-  (:method (surface x y)
-    (declare (ignore surface x y))))
+window or start a modal loop; one that acts later should first check that
+the window is still at WINDOW-ORIGIN.  Called on the editor thread.  By
+default, nothing.")
+  (:method (surface x y window-origin)
+    (declare (ignore surface x y window-origin))))
 
 (defmethod surface-hit-p ((surface surface) x y)
   (declare (ignore x y))
@@ -281,8 +284,9 @@ chrome it belongs to, and return true if chrome took it.  CLICKS counts the
 presses in a row for :down; the release of the second press of the left
 button is also told to the surface with surface-double-click, unless it
 dragged meanwhile or the window moved: WINDOW-ORIGIN, where the window is
-on the screen at a :down or :up, in any unit, differs between the two, as
-when the press dragged the window by its title bar.  A press on a
+on the screen at a :down or :up, in any unit, differs between the two, or
+cancel-double-click was called, as when the press dragged the window by its
+title bar.  A press on a
 surface is that surface's until the button is released, as is everything the
 mouse does meanwhile; a press on the editor stays the editor's, even while it
 drags over chrome."
@@ -316,7 +320,8 @@ drags over chrome."
                           (when double-click
                             (destructuring-bind (press-x press-y press-origin) double-click
                               (when (equal press-origin window-origin)
-                                (surface-double-click surface press-x press-y))))))
+                                (surface-double-click surface press-x press-y
+                                                      press-origin))))))
         t))))
 
 (defun note-double-click (surface kind x y button clicks window-origin)
@@ -336,6 +341,14 @@ being at WINDOW-ORIGIN."
     (:up
      (when (eq button :button-1)
        (setf (surface-double-click-point surface) nil)))))
+
+(defun cancel-double-click ()
+  "Forget the double-click whose second press is down, if any, as when SDL
+tells that the window moved: the press is a drag of the window, not a
+double-click.  The window's origin at the release does not always tell, as
+it may be read after the move ended (see chrome-mouse-event)."
+  (alexandria:when-let ((surface *captured-surface*))
+    (setf (surface-double-click-point surface) nil)))
 
 (defun scale-insets (display)
   "Size DISPLAY's insets for its new scale, before the editor lays its

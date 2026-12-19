@@ -468,7 +468,9 @@
         (mapc (rcurry #'newline-and-pretty-print output-stream) structures)
         (mapc (rcurry #'newline-and-pretty-print output-stream) type-aliases)
         (mapc (rcurry #'newline-and-pretty-print output-stream) requests)
-        (mapc (rcurry #'newline-and-pretty-print output-stream) notifications))))
+        (mapc (rcurry #'newline-and-pretty-print output-stream) notifications)
+        ;; pprint starts each form with a newline but does not end the last one.
+        (terpri output-stream))))
   (format t "~&generated ~S~%" output-file)
   (values))
 

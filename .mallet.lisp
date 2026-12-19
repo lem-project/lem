@@ -8,6 +8,5 @@
  (:disable :unused-variables)
  (:disable :asdf-component-strings)
  (:disable :missing-else)
- (:disable :missing-final-newline)
  (:disable :no-eval)
  (:disable :unused-local-nicknames))

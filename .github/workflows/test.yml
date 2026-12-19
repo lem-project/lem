@@ -95,6 +95,14 @@ jobs:
       - name: Run tests
         run: docker run --rm lem-tests
 
+      # These frontend tests stub native input and do not open a curses display.
+      - name: Run ncurses input tests
+        run: |
+          docker run --rm lem-tests exec sbcl --noinform --non-interactive \
+            --load .qlot/setup.lisp \
+            --eval '(ql:quickload :rove :silent t)' \
+            --eval '(unless (rove:run :lem-ncurses/tests) (uiop:quit 1))'
+
   # The SDL3 frontend tests draw with SDL's software renderer and open no
   # window.  The test image (Debian 12) and Ubuntu 24.04 have no SDL3, so
   # they run on Debian 13.  sdl3-macos.yml runs them on macOS weekly.

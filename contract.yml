@@ -127,6 +127,5 @@ validation:
           (defmacro with-foo (() &body body)
             `(call-with-foo (lambda () ,@body)))
           ```
-          Prefer `list` over backquote outside macros.
 
           Exception: In major-mode files, macro patterns that are standard in other major-modes (e.g., clojure-mode, python-mode) are acceptable.

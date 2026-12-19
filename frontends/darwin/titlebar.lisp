@@ -31,15 +31,6 @@
 ;;; in a loop of its own on the main thread, and the frontend redraws each
 ;;; step of it with its editor thread, which must not be the one waiting.
 
-(defun double-click-action (setting)
-  "Return what a double-click on a window's title bar does for SETTING,
-the AppleActionOnDoubleClick user default, or NIL if it is unset: :zoom,
-:minimize, or NIL for nothing.  Unset, macOS zooms."
-  (cond ((null setting) :zoom)
-        ((member setting '("Maximize" "Fill" "Zoom") :test #'string-equal) :zoom)
-        ((string-equal setting "Minimize") :minimize)
-        (t nil)))
-
 #+(and darwin arm64)
 (progn
 
@@ -273,3 +264,12 @@ be called on the main thread."
   (declare (ignore nswindow))
   nil)
 )
+
+(defun double-click-action (setting)
+  "Return what a double-click on a window's title bar does for SETTING,
+the AppleActionOnDoubleClick user default, or NIL if it is unset: :zoom,
+:minimize, or NIL for nothing.  Unset, macOS zooms."
+  (cond ((null setting) :zoom)
+        ((member setting '("Maximize" "Fill" "Zoom") :test #'string-equal) :zoom)
+        ((string-equal setting "Minimize") :minimize)
+        (t nil)))

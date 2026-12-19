@@ -22,7 +22,7 @@
                "trivial-gray-streams"
                "trivial-types"
                "cl-ppcre"
-               "micros"
+               "cl-unicode"
                "inquisitor"
                "babel"
                "bordeaux-threads"
@@ -30,15 +30,13 @@
                "log4cl"
                "split-sequence"
                "str"
-               "dexador"
+               "usocket"
+               "quri"
                "cl-mustache"
                ;; "lem-encodings"
                #+sbcl
                sb-concurrency
                "lem-mailbox"
-               ;; Disabled for Nix build due to QL-DIST dependency
-               #-nix-build
-               "lem-extension-manager"
                #+sbcl
                "sb-sprof")
   :pathname "src"
@@ -47,6 +45,7 @@
                 :components ((:file "ring")
                              (:file "killring")
                              (:file "history")
+                             (:file "backtrace")
                              (:file "timer")
                              (:file "command")
                              (:file "color")
@@ -189,6 +188,7 @@
                              (:file "loading-spinner")
                              (:file "completion-mode")
                              (:file "prompt-window")
+                             (:file "insert-char")
                              (:file "tmlanguage")
                              (:file "button")
                              (:file "listener-mode")
@@ -197,6 +197,7 @@
                              (:file "kbdmacro")
                              (:file "isearch")
                              (:file "showparen")
+                             (:file "variable-pitch")
                              (:file "line-numbers")
                              (:file "peek-source")
                              (:file "grep")
@@ -214,6 +215,7 @@
                                            (:file "mode")
                                            (:file "internal")
                                            (:file "commands")
+                                           (:file "writable-directory")
                                            (:file "keybinds")
                                            (:file "main")))
                              (:file "abbrev")
@@ -221,10 +223,8 @@
                              (:file "auto-save")
                              (:file "frame-multiplexer")
                              (:file "filer")
-                             (:file "deepl")
                              (:file "themes")
                              (:file "detective")
-                             (:file "extension-commands" :if-feature :quicklisp)
                              (:file "read-only-sources")
                              (:file "image-buffer")))
 
@@ -232,26 +232,45 @@
                 :serial t
                 :components ((:file "theme-list")))))
 
+(defsystem "lem/extension-manager"
+  :description "Lem's commands that install packages with Quicklisp"
+  :depends-on ("lem/core" "lem-extension-manager")
+  :pathname "src/ext"
+  :components ((:file "extension-commands" :if-feature :quicklisp)))
+
+(defsystem "lem/deepl"
+  :description "Lem's commands that translate with DeepL"
+  :depends-on ("lem/core" "dexador")
+  :pathname "src/ext"
+  :components ((:file "deepl")))
+
 (defsystem "lem/extensions"
-  :depends-on (#+sbcl
+  :depends-on (;; Disabled for Nix build due to QL-DIST dependency
+               #-nix-build
+               "lem/extension-manager"
+               "lem/deepl"
+               #+sbcl
+               "lem-template"
                "lem-welcome"
                "lem-lsp-mode"
                "lem-vi-mode"
+               "lem-vi-mode/lisp-mode"
+               "lem-vi-mode/dashboard"
                #+sbcl
                "lem-lisp-mode"
                #+sbcl
-               "lem-go-mode"
+               "lem-go-mode/lsp"
                "lem-swift-mode"
                "lem-ansible-mode"
                "lem-c-mode"
-               "lem-python-mode"
+               "lem-python-mode/lsp"
                "lem-posix-shell-mode"
                "lem-xml-mode"
-               "lem-js-mode"
+               "lem-js-mode/lsp"
                "lem-css-mode"
                "lem-html-mode"
                "lem-vue-mode"
-               "lem-typescript-mode"
+               "lem-typescript-mode/lsp"
                "lem-typst-mode"
                "lem-json-mode"
                "lem-rust-mode"
@@ -266,8 +285,9 @@
 
                "lem-patch-mode"
                "lem-toml-mode"
+               "lem-conf-mode"
 
-               "lem-yaml-mode"
+               "lem-yaml-mode/lsp"
                "lem-review-mode"
                "lem-asciidoc-mode"
                "lem-dart-mode"
@@ -291,7 +311,7 @@
                "lem-elisp-mode"
                "lem-terraform-mode"
                "lem-nix-mode"
-               "lem-markdown-mode"
+               "lem-markdown-mode/preview"
                "lem-color-preview"
                "lem-lua-mode"
                #-os-windows "lem-terminal"
@@ -311,7 +331,11 @@
                "lem-skk-mode"
                "lem-emacs-help-mode"
                "lem-display-time-mode"
-               "lem-tramp"))
+               "lem-spell-check"
+               "lem-tramp"
+               "lem-trans"
+               "lem-winner-mode"
+               "lem-incident-recorder"))
 
 (defsystem "lem"
   :version "2.3.0"
@@ -325,4 +349,5 @@
                "lem-ncurses")
   :pathname "src"
   :components ((:file "macosx" :if-feature :os-macosx)
+               (:file "linux" :if-feature (:and :os-unix (:not :os-macosx)))
                (:file "windows" :if-feature :os-windows)))

@@ -18,6 +18,9 @@
            :display-char-height
            :display-font-ascent
            :display-font-descent
+           :font-ascent-of
+           :box-drawing-char-p
+           :display-box-drawing-band
            :display-focus-p
            :create-view-texture
            :display-renderer
@@ -50,7 +53,8 @@
            :with-scratch-rect))
 (in-package :lem-sdl2/display)
 
-(defvar *display*)
+(defvar *display* nil
+  "The display, set once the SDL window has been created.")
 
 (defvar *post-display-change-hooks* '()
   "Hook variable (analogous to Lem's other `*...-hooks*' registries): a list
@@ -189,10 +193,48 @@ e.g. -3 for NotoSansMono at 12pt). |descent| pixels sit below the baseline."
   (set-render-color display (display-background-color display))
   (sdl2:render-fill-rect (display-renderer display) nil))
 
+(defun box-drawing-char-p (character)
+  "Return true if CHARACTER is a box-drawing or block-element character
+(U+2500..U+259F)."
+  (and character
+       (<= #x2500 (char-code character) #x259f)))
+
+(defun font-has-glyph-p (font character)
+  "Return true if FONT provides a glyph for CHARACTER."
+  (/= 0 (sdl2-ffi.functions:ttf-glyph-is-provided32 font (char-code character))))
+
+(defun narrow-char-font (display type bold character)
+  "Return the monospace font to draw CHARACTER, of char-type TYPE, with, or
+NIL if TYPE is not :other or that font lacks the glyph.  :other characters
+(Greek, Cyrillic, arrows, math, box drawing) take one cell; the monospace
+font draws them to fit it, while the CJK font draws many of them full-width.
+SDL2_ttf has no fallback fonts, so a glyph the monospace font lacks is drawn
+with the CJK font instead."
+  (when (and (eq type :other) character)
+    (let ((font (if bold
+                    (display-latin-bold-font display)
+                    (display-latin-font display))))
+      (when (font-has-glyph-p font character)
+        font))))
+
+(defun display-box-drawing-band (display character bold)
+  "When CHARACTER is a box-drawing character drawn with the latin font (see
+get-display-font), return that font's (TOP . BOTTOM) box-drawing band, to be
+stretched to the cell height.  Otherwise return NIL."
+  (and (box-drawing-char-p character)
+       (narrow-char-font display :other bold character)
+       (font:font-box-drawing-band (display-font display) bold)))
+
+(defun font-ascent-of (ttf-font)
+  "Return TTF-FONT's ascent in pixels.  A glyph rendered with TTF-FONT has
+its baseline this many pixels below the top of the surface."
+  (sdl2-ffi.functions:ttf-font-ascent ttf-font))
+
 (defmethod get-display-font ((display display) &key type bold character)
-  (check-type type lem-core::char-type)
+  (check-type type lem-core/display:char-type)
   (cond ((eq type :control)
          (display-latin-font display))
+        ((narrow-char-font display type bold character))
         ((eq type :icon)
          (or (and character (icon-font:icon-font
                              character
@@ -289,8 +331,10 @@ Idempotent."
       (adapt-high-dpi-display-scale display)
       #+darwin
       (adapt-high-dpi-font-size display)
-      (run-post-display-change-hooks display)
-      (lem:update-on-display-resized))))
+      ;; Not after exit, once teardown has unmapped the frame.
+      (when (lem:current-frame-ready-p)
+        (run-post-display-change-hooks display)
+        (lem:update-on-display-resized)))))
 
 (defun handle-display-changed (display)
   "Handle a backing-size or display change for DISPLAY.
@@ -303,20 +347,22 @@ monitor with a different backing scale (Retina \u2194 standard DPI).
 Unlike `notify-required-redisplay' this runs the DPI adaptation
 unconditionally, since the event can arrive without a redisplay having
 been requested.  The frame-scoped half is skipped when there is no
-current frame: SDL also fires `:size-changed' when the window is
-mapped, and the event loop can pump that before the editor thread has
-run `setup-first-frame'.
+current frame, or the frame has no window tree yet: SDL also fires
+`:size-changed' when the window is mapped, and the event loop can pump
+that before the editor thread has run `setup-first-frame'.  The frame
+is created before its window tree, so checking the frame alone is not
+enough: `refresh-all-view-textures' would walk a NIL tree.
 
 `update-texture' grabs the display mutex non-recursively, so it must
 be called outside the `with-renderer' block (matching the `:resized'
 event handler pattern in `on-windowevent')."
   (update-texture display)
-  (when (lem:current-frame)
-    (with-renderer (display)
-      #+darwin
-      (adapt-high-dpi-display-scale display)
-      #+darwin
-      (adapt-high-dpi-font-size display)
+  (with-renderer (display)
+    #+darwin
+    (adapt-high-dpi-display-scale display)
+    #+darwin
+    (adapt-high-dpi-font-size display)
+    (when (lem:current-frame-ready-p)
       (run-post-display-change-hooks display)
       (lem:update-on-display-resized))))
 

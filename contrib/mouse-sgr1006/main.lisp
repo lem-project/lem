@@ -79,6 +79,19 @@
         ;; send actual mouse event
         (lem:send-event (parse-mouse-event-sub bstate btype x1 y1))))))
 
+(defun scroll-by-wheel (command x1 y1)
+  "Run COMMAND (scroll-up or scroll-down) by *WHEEL-SCROLL-SIZE* lines in the
+window the wheel turned over at X1, Y1 (the current one, unless
+*SCROLL-UNFOCUSED-WINDOW*).  As a command, through the major mode's EXECUTE (a
+terminal buffer shows its history so), as src/mouse.lisp scrolls."
+  (let ((target-window (if *scroll-unfocused-window*
+                           (find-window-containing-pos x1 y1)
+                           (current-window))))
+    (when target-window
+      (with-current-window target-window
+        (call-command command *wheel-scroll-size*)))
+    (lem:redraw-display)))
+
 (defun parse-mouse-event-sub (bstate btype x1 y1)
   (lambda ()
     ;; process mouse event
@@ -163,19 +176,11 @@
       ;; wheel up
       ((and (eql btype *mouse-wheel-up*)
             (eql bstate #\M))
-       (let ((target-window (if *scroll-unfocused-window*
-                                (find-window-containing-pos x1 y1)
-                                (current-window))))
-         (lem:scroll-up *wheel-scroll-size* target-window)
-         (lem:redraw-display)))
+       (scroll-by-wheel 'scroll-up x1 y1))
       ;; wheel down
       ((and (eql btype *mouse-wheel-down*)
             (eql bstate #\M))
-       (let ((target-window (if *scroll-unfocused-window*
-                                (find-window-containing-pos x1 y1)
-                                (current-window))))
-         (lem:scroll-down *wheel-scroll-size* target-window)
-         (lem:redraw-display)))
+       (scroll-by-wheel 'scroll-down x1 y1))
       )
     (when *message-on-mouse-event*
       (lem:message "mouse:~s ~s ~s ~s" bstate btype x1 y1)
@@ -184,20 +189,22 @@
 (defvar *enable-hook* '())
 (defvar *disable-hook* '())
 
+(defun redraw-everything ()
+  "Draw every window again, the tab bar too: the escape sequences that turn
+the mouse reporting on and off are written behind the display's back.
+Nothing is drawn when this is loaded before the display exists."
+  (ignore-errors
+    (lem:clear-screens-of-window-list)
+    (lem:redraw-display :force t)))
+
 (defun enable-hook ()
   (format lem-ncurses:*terminal-io-saved* "~A[?1000h~A[?1002h~A[?1006h~%" #\esc #\esc #\esc)
-  (ignore-errors
-    (dolist (window (lem:window-list))
-      (lem:screen-clear (lem:window-screen window)))
-    (lem:redraw-display))
+  (redraw-everything)
   (lem:run-hooks *enable-hook*))
 
 (defun disable-hook ()
   (format lem-ncurses:*terminal-io-saved* "~A[?1006l~A[?1002l~A[?1000l~%" #\esc #\esc #\esc)
-  (ignore-errors
-    (dolist (window (lem:window-list))
-      (lem:screen-clear (lem:window-screen window)))
-    (lem:redraw-display))
+  (redraw-everything)
   (run-hooks *disable-hook*))
 
 (define-minor-mode mouse-sgr-1006-mode

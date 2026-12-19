@@ -76,17 +76,32 @@ This project uses code-contractor for automated PR review. code-contractor is a 
 
 ## Configuration
 
-User config locations (in order):
-1. `$LEM_HOME/init.lisp`
-2. `~/.config/lem/init.lisp`
-3. `~/.lem/init.lisp`
-4. `~/.lemrc`
+User config directory (first match wins):
+1. `$LEM_HOME`
+2. `~/.lem/` (if it exists)
+3. `$XDG_CONFIG_HOME/lem/` (usually `~/.config/lem/`)
+
+The init file is `init.lisp` in that directory, or `~/.lemrc` if it has none.
 
 ## Documentation
 
 - Architecture details: `docs/ARCHITECTURE.md`
 - Extension development: `docs/extension-development.md`
 - Online docs: https://lem-project.github.io/
+
+## Verification
+
+- Verification means running the change: before committing Lisp code, use the
+  `verify` skill (`.claude/skills/verify/`) to recompile the changed files, run
+  the relevant tests, and use the change in a real Lem through tmux.
+- Run the items of `.claude/skills/verify/checklist.md` whose trigger matches
+  the diff. When a bug gets past verification or review, add an item there.
+- A check that still fails after three rounds of fixes goes back to the user.
+- Do not make a flaky test pass with sleeps, retries or skips; find out why it
+  depends on timing or on other tests.
+- Reviews follow `REVIEW.md`.
+- To open a PR and merge it once it passes verify, the review and CI, use the
+  `land` skill (`.claude/skills/land/`).
 
 ## Recent Changes
 - 001-multi-language-canvas: Added Common Lisp (SBCL), tree-sitter-cl FFI bindings + lem/core, tree-sitter-cl, lem-call-graph (existing), lem-tree-sitter

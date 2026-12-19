@@ -112,6 +112,16 @@
                  (uiop:with-current-directory (project)
                    (project:project-find-file project)))))))
 
+(defgeneric dashboard-item-shown-entries (item)
+  (:documentation "The entries ITEM lists, as it shows them: the paths of
+the recent projects or files, up to its count.")
+  (:method ((item dashboard-item))
+    '()))
+
+(defmethod dashboard-item-shown-entries ((item dashboard-recent-projects))
+  (let ((projects (reverse (project:saved-projects))))
+    (subseq projects 0 (min (project-count item) (length projects)))))
+
 (define-command dashboard-move-to-recent-projects () ()
   (let ((point (buffer-point (current-buffer))))
     (buffer-start point)
@@ -125,8 +135,7 @@
     (insert-string point title-line :attribute 'document-header1-attribute)
     (insert-character point #\Newline)
     (insert-character point #\Newline)
-    (let* ((projects (reverse (project:saved-projects)))
-           (display-projects (subseq projects 0 (min (project-count item) (length projects)))))
+    (let ((display-projects (dashboard-item-shown-entries item)))
       (when display-projects
         (let* ((longest-project (reduce #'(lambda (a b) (if (> (length a) (length b)) a b)) display-projects))
                (max-length (length longest-project))
@@ -180,6 +189,10 @@ Returns three values: prefix, main-text, suffix."
                (when file
                  (find-file file))))))
 
+(defmethod dashboard-item-shown-entries ((item dashboard-recent-files))
+  (let ((files (lem-core/commands/file:recent-files)))
+    (subseq files 0 (min (file-count item) (length files)))))
+
 (define-command dashboard-move-to-recent-files () ()
   (let ((point (buffer-point (current-buffer))))
     (buffer-start point)
@@ -189,12 +202,11 @@ Returns three values: prefix, main-text, suffix."
 
 (defmethod draw-dashboard-item ((item dashboard-recent-files) point)
   (let* ((title (format nil "~A Recent Files (f)" (icon-string "file-text")))
-         (title-line (create-centered-string title))
-         (recent-files (lem-core/commands/file:recent-files)))
+         (title-line (create-centered-string title)))
     (insert-string point title-line :attribute 'document-header1-attribute)
     (insert-character point #\Newline)
     (insert-character point #\Newline)
-    (let ((display-files (subseq recent-files 0 (min (file-count item) (length recent-files)))))
+    (let ((display-files (dashboard-item-shown-entries item)))
       (when display-files
         (let* ((longest-file (reduce #'(lambda (a b) (if (> (length a) (length b)) a b)) display-files))
                (max-length (length longest-file))

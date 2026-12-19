@@ -42,6 +42,16 @@
     (ng (lem:attribute-equal (with :underline-style :curly)
                              (with :underline-style :double)))))
 
+(deftest attributes-differing-only-in-their-plist-are-not-equal
+  ;; A frontend draws with what the plist has (:scale, :image ...): text of
+  ;; another size must not be merged with its neighbours or left undrawn.
+  (flet ((with (&rest plist)
+           (lem:make-attribute :foreground "#aabbcc" :bold t :plist plist)))
+    (ok (lem:attribute-equal (with) (with)))
+    (ok (lem:attribute-equal (with :scale 2) (with :scale 2)))
+    (ng (lem:attribute-equal (with) (with :scale 2)))
+    (ng (lem:attribute-equal (with :scale 2) (with :scale 1.6)))))
+
 (deftest a-font-style-changes-the-line-fingerprint
   ;; ITEM-CONTENT-HASH is internal to lem-core, and not exported on purpose:
   ;; it is the line fingerprint that decides whether a line is redrawn.

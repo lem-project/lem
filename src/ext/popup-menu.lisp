@@ -2,7 +2,9 @@
   (:use :cl :lem)
   (:export :write-header
            :get-focus-item
-           :apply-print-spec)
+           :apply-print-spec
+           :popup-menu-attribute
+           :non-focus-popup-menu-attribute)
   #+sbcl
   (:lock t))
 (in-package :lem/popup-menu)
@@ -22,7 +24,13 @@
     :accessor popup-menu-action-callback)
    (focus-attribute
     :initarg :focus-attribute
-    :accessor popup-menu-focus-attribute)))
+    :accessor popup-menu-focus-attribute)
+   (keyboard-line
+    :initform nil
+    :accessor popup-menu-keyboard-line
+    :documentation "While the mouse is over the menu, the line the focus
+was on before it came, which the focus goes back to when it leaves; NIL
+otherwise.")))
 
 (define-attribute popup-menu-attribute
   (t :foreground "white" :background "RoyalBlue"))
@@ -55,6 +63,31 @@ will get the string representation of `item` and insert it at `point` (the defau
     (let ((string (funcall print-spec item)))
       (insert-string point string))))
 
+(defun click-item (window point)
+  "Select the item at POINT of the popup menu WINDOW shows, as if it had
+been moved to and chosen with the keyboard."
+  (alexandria:when-let ((popup-menu (buffer-value (window-buffer window) 'popup-menu)))
+    (move-focus popup-menu (lambda (focus-point) (move-point focus-point point)))
+    (popup-menu-select popup-menu)))
+
+(defun hover-item (window point)
+  "Move the focus of the popup menu WINDOW shows to the item at POINT, so
+that the item under the mouse is highlighted, until the mouse leaves."
+  (alexandria:when-let ((popup-menu (buffer-value (window-buffer window) 'popup-menu)))
+    (unless (header-point-p point)
+      (unless (popup-menu-keyboard-line popup-menu)
+        (setf (popup-menu-keyboard-line popup-menu)
+              (line-number-at-point (focus-point popup-menu))))
+      (shift-focus popup-menu (lambda (focus-point) (move-point focus-point point))))))
+
+(defun leave-menu (window)
+  "Give the focus of the popup menu WINDOW shows back to the item the
+keyboard left it on, now that the mouse has left the menu."
+  (alexandria:when-let* ((popup-menu (buffer-value (window-buffer window) 'popup-menu))
+                         (line (popup-menu-keyboard-line popup-menu)))
+    (setf (popup-menu-keyboard-line popup-menu) nil)
+    (shift-focus popup-menu (lambda (focus-point) (move-to-line focus-point line)))))
+
 (defun insert-items (point items print-spec)
   (with-point ((start point :right-inserting))
     (loop :for (item . continue-p) :on items
@@ -62,6 +95,12 @@ will get the string representation of `item` and insert it at `point` (the defau
               (apply-print-spec print-spec point item)
               (line-end point)
               (put-text-property start point :item item)
+              ;; Unless the print spec made the item clickable or hoverable its
+              ;; own way.
+              (unless (text-property-at start :click-callback)
+                (put-text-property start point :click-callback #'click-item))
+              (unless (text-property-at start :hover-callback)
+                (put-text-property start point :hover-callback #'hover-item))
               (when continue-p
                 (insert-character point #\newline)))
     (buffer-start point)))
@@ -132,15 +171,19 @@ will get the string representation of `item` and insert it at `point` (the defau
                                                    (attribute-background
                                                     non-focus-attribute))
                              :cursor-invisible t))))
-        (make-instance 'popup-menu
-                       :buffer buffer
-                       :window window
-                       :focus-overlay focus-overlay
-                       :action-callback action-callback
-                       :focus-attribute focus-attribute)))))
+        (setf (buffer-value buffer :mouse-leave-callback) #'leave-menu)
+        (setf (buffer-value buffer 'popup-menu)
+              (make-instance 'popup-menu
+                             :buffer buffer
+                             :window window
+                             :focus-overlay focus-overlay
+                             :action-callback action-callback
+                             :focus-attribute focus-attribute))))))
 
 (defmethod lem-if:popup-menu-update (implementation popup-menu items &key print-spec (max-display-items 20) keep-focus)
   (when popup-menu
+    ;; The items change: where the keyboard left the focus is gone.
+    (setf (popup-menu-keyboard-line popup-menu) nil)
     (let ((last-line (line-number-at-point (buffer-point (popup-menu-buffer popup-menu)))))
       (multiple-value-bind (menu-width focus-overlay height)
           (setup-menu-buffer (popup-menu-buffer popup-menu)
@@ -174,6 +217,14 @@ will get the string representation of `item` and insert it at `point` (the defau
      (buffer-start-line (point-buffer point))))
 
 (defun move-focus (popup-menu function)
+  "Move POPUP-MENU's focus with FUNCTION, which moves the point it is given,
+as the keyboard does: where it goes stays when the mouse leaves the menu."
+  (setf (popup-menu-keyboard-line popup-menu) nil)
+  (shift-focus popup-menu function))
+
+(defun shift-focus (popup-menu function)
+  "Move POPUP-MENU's focus with FUNCTION, which moves the point it is given,
+to an item, and highlight that item."
   (alexandria:when-let (point (focus-point popup-menu))
     (funcall function point)
     (line-start point)

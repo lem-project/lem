@@ -10,7 +10,7 @@
     ("xclip" "-in" "-selection" "clipboard")))
 
 (defparameter *unix-paste-commands*
-  '(("wl-paste")
+  '(("wl-paste" "--no-newline")
     ("xsel" "--output" "--clipboard")
     ("xclip" "-out" "-selection" "clipboard")))
 

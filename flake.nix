@@ -259,6 +259,27 @@
           '';
         };
 
+        # Objective-C bridge used by lem-darwin, which loads it only on
+        # Apple Silicon Macs.
+        cl-objc = lisp.buildASDFSystem {
+          inherit (sources.cl-objc) pname src version;
+          systems = ["cl-objc"];
+          lispLibs = with lisp.pkgs; [
+            cffi
+            cffi-grovel
+            cffi-libffi
+            yacc
+            closer-mop
+            org_dot_tfeb_dot_hax
+            trivial-main-thread
+          ];
+        };
+
+        # lem-darwin depends on cl-objc only on Apple Silicon Macs.
+        darwinLispLibs = pkgs.lib.optionals (
+          pkgs.stdenv.hostPlatform.isDarwin && pkgs.stdenv.hostPlatform.isAarch64
+        ) [cl-objc];
+
         cl-webview = lisp.buildASDFSystem {
           inherit (sources.webview) pname src version;
           systems = ["webview"];
@@ -292,6 +313,7 @@
           trivial-gray-streams
           trivial-types
           cl-ppcre
+          cl-unicode
           inquisitor
           babel
           bordeaux-threads
@@ -313,7 +335,33 @@
           trivial-open-browser
           frugal-uuid
           hunchentoot
+          cl-template
+          enchant
         ];
+
+        makeLemDesktopItem = { terminal }: pkgs.makeDesktopItem {
+          name = "lem";
+          desktopName = "Lem";
+          comment = "Common Lisp editor/IDE with high expansibility";
+          exec = "lem %F";
+          mimeTypes = [
+            "text/english"
+            "text/plain"
+            "text/x-makefile"
+            "text/x-c++hdr"
+            "text/x-c++src"
+            "application/x-shellscript"
+            "text/x-c"
+            "text/x-c++"
+          ];
+          icon = "lem";
+          terminal = terminal;
+          type = "Application";
+          categories = [
+            "Development"
+            "TextEditor"
+          ];
+        };
 
         # The base derivation that other variants inherit from
         lem-base = lisp.buildASDFSystem {
@@ -358,6 +406,7 @@
           nativeLibs =
             [
               pkgs.ncurses
+              pkgs.enchant
               pkgs.tree-sitter
               ts-wrapper
             ]
@@ -372,6 +421,12 @@
             wrapProgram $out/bin/lem \
               --prefix LD_LIBRARY_PATH : "$LD_LIBRARY_PATH:${tree-sitter-grammars.json}:${tree-sitter-grammars.markdown}:${tree-sitter-grammars.yaml}:${tree-sitter-grammars.nix}:${tree-sitter-grammars.python}:${tree-sitter-grammars.javascript}:${tree-sitter-grammars.typescript}:${tree-sitter-grammars.go}:${tree-sitter-grammars.perl}:${tree-sitter-grammars.clojure}" \
               --prefix DYLD_LIBRARY_PATH : "$DYLD_LIBRARY_PATH"
+
+            mkdir -p $out/share/applications
+            cp ${makeLemDesktopItem {terminal = true;}}/share/applications/* $out/share/applications
+            mkdir -p $out/share/icons/hicolor/256x256/apps
+            cp ${./resources/lem.png} $out/share/icons/hicolor/256x256/apps/lem.png
+
             runHook postInstall
           '';
         });
@@ -387,6 +442,7 @@
           ];
           lispLibs =
             o.lispLibs
+            ++ darwinLispLibs
             ++ (with lisp.pkgs; [
               sdl2
               sdl2-ttf
@@ -398,6 +454,7 @@
               SDL2
               SDL2_ttf
               SDL2_image
+              enchant
               tree-sitter
               ts-wrapper
             ])
@@ -410,6 +467,12 @@
             wrapProgram $out/bin/lem \
               --prefix LD_LIBRARY_PATH : "$LD_LIBRARY_PATH:${tree-sitter-grammars.json}:${tree-sitter-grammars.markdown}:${tree-sitter-grammars.yaml}:${tree-sitter-grammars.nix}:${tree-sitter-grammars.python}:${tree-sitter-grammars.javascript}:${tree-sitter-grammars.typescript}:${tree-sitter-grammars.go}:${tree-sitter-grammars.perl}:${tree-sitter-grammars.clojure}" \
               --prefix DYLD_LIBRARY_PATH : "$DYLD_LIBRARY_PATH"
+
+            mkdir -p $out/share/applications
+            cp ${makeLemDesktopItem {terminal = false;}}/share/applications/* $out/share/applications
+            mkdir -p $out/share/icons/hicolor/256x256/apps
+            cp ${./resources/lem.png} $out/share/icons/hicolor/256x256/apps/lem.png
+
             runHook postInstall
           '';
         });
@@ -430,6 +493,7 @@
           lispLibs =
             o.lispLibs
             ++ [cl-webview]
+            ++ darwinLispLibs
             ++ (with lisp.pkgs; [
               float-features
               command-line-arguments
@@ -443,6 +507,7 @@
               pkgs.gtk3
               pkgs.stdenv.cc.cc.lib
               c-webview
+              pkgs.enchant
               pkgs.tree-sitter
               ts-wrapper
               terminal-so
@@ -450,6 +515,7 @@
             else [
               pkgs.stdenv.cc.cc.lib
               c-webview
+              pkgs.enchant
               pkgs.tree-sitter
               ts-wrapper
             ];
@@ -470,6 +536,12 @@
                 --prefix XDG_DATA_DIRS : "${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}" \
                 --prefix XDG_DATA_DIRS : "${pkgs.gtk3}/share/gsettings-schemas/${pkgs.gtk3.name}" \
                 --prefix LD_LIBRARY_PATH : "${tree-sitter-grammars.json}:${tree-sitter-grammars.markdown}:${tree-sitter-grammars.yaml}:${tree-sitter-grammars.nix}:${tree-sitter-grammars.python}:${tree-sitter-grammars.javascript}:${tree-sitter-grammars.typescript}:${tree-sitter-grammars.go}:${tree-sitter-grammars.perl}:${tree-sitter-grammars.clojure}"
+
+              mkdir -p $out/share/applications
+              cp ${makeLemDesktopItem {terminal = false;}}/share/applications/* $out/share/applications
+              mkdir -p $out/share/icons/hicolor/256x256/apps
+              cp ${./resources/lem.png} $out/share/icons/hicolor/256x256/apps/lem.png
+
             ''
             else ''
               wrapProgram $out/bin/lem \
@@ -524,6 +596,12 @@
               SDL2
               SDL2_ttf
               SDL2_image
+              sdl3
+              sdl3-ttf
+              sdl3-image
+
+              # Spell checking
+              enchant
 
               # SSL/TLS support
               openssl
@@ -542,7 +620,7 @@
               pkgs.tree-sitter-grammars.tree-sitter-clojure
 
               # Perl Language Server
-              pkgs.perl538Packages.PLS # provides 'pls' command (used by lem-perl-mode)
+              pkgs.perl5Packages.PLS # provides 'pls' command (used by lem-perl-mode)
 
               # Clojure development
               clojure
@@ -557,6 +635,9 @@
               direnv
             ]
             ++ lib.optionals stdenv.hostPlatform.isLinux [
+			  # Terminal extension
+			  pkgs.libvterm-neovim
+
               # Linux-specific dependencies for webview frontend
               webkitgtk_4_1
               gtk3
@@ -565,10 +646,15 @@
           # Set up library paths for native dependencies
           LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (
             [
+			  pkgs.libffi
               pkgs.ncurses
               pkgs.SDL2
               pkgs.SDL2_ttf
               pkgs.SDL2_image
+              pkgs.sdl3
+              pkgs.sdl3-ttf
+              pkgs.sdl3-image
+              pkgs.enchant
               pkgs.openssl
               pkgs.tree-sitter
               ts-wrapper
@@ -586,6 +672,8 @@
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
               pkgs.webkitgtk_4_1
               pkgs.gtk3
+              pkgs.glib
+              pkgs.stdenv.cc.cc.lib
             ]
           );
 
@@ -602,7 +690,9 @@
             echo "Quick start:"
             echo "  qlot install    # Install dependencies"
             echo "  make ncurses    # Build terminal version"
-            echo "  make sdl2       # Build GUI version"
+            echo "  make webview    # Build GUI (Webview) version"
+            echo "  make sdl2       # Build GUI (SDL2) version"
+            echo "  make sdl3       # Build GUI (SDL3) version"
             echo ""
             echo "Clojure tools:"
             echo "  clojure-lsp     # Clojure Language Server"

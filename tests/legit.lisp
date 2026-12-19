@@ -290,3 +290,36 @@
     (ok (equal (lem/legit/utils:build-github-url "owner" "repo" "feature/new-feature" "file.lisp"
                                                   :start-line 1)
                "https://github.com/owner/repo/blob/feature/new-feature/file.lisp#L1"))))
+
+;;; Tests for the highlighting of the rebase buffer
+
+(deftest legit-rebase-highlighting
+  (with-current-buffers ()
+    (let ((buffer (make-buffer "*legit-rebase-test*"
+                               :temporary t
+                               :enable-undo-p nil
+                               :syntax-table lem/legit::*legit-rebase-syntax-table*)))
+      (setf (variable-value 'enable-syntax-highlight :buffer buffer) t)
+      (insert-string (buffer-point buffer)
+                     "pick 1a2b3c4 fix(yaml-mode): drop the key: rule
+fixup -C 5d6e7f8 squash this
+# Commands:
+")
+      (syntax-scan-region (buffer-start-point buffer) (buffer-end-point buffer))
+      (flet ((attribute-at (line column)
+               (with-point ((point (buffer-point buffer)))
+                 (move-to-line point line)
+                 (line-offset point 0 column)
+                 (text-property-at point :attribute))))
+        (testing "the command and the commit are highlighted"
+          (ok (eq 'syntax-keyword-attribute (attribute-at 1 0)))
+          (ok (eq 'syntax-constant-attribute (attribute-at 1 5)))
+          (ok (eq 'syntax-keyword-attribute (attribute-at 2 0)))
+          (ok (eq 'syntax-constant-attribute (attribute-at 2 9))))
+        (testing "no word of the subject is highlighted"
+          (ok (null (attribute-at 1 13)))
+          (ok (null (attribute-at 1 29)))
+          (ok (null (attribute-at 1 38)))
+          (ok (null (attribute-at 2 17))))
+        (testing "comments"
+          (ok (eq 'syntax-comment-attribute (attribute-at 3 2))))))))

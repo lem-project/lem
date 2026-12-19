@@ -15,8 +15,12 @@
     (map-frame (implementation) frame)
     (setup-frame frame (primordial-buffer))))
 
-(defclass lem-timer-manager (timer-manager) ())
-(defmethod send-timer-notification ((lem-timer-manager timer-manager) continue)
+(defclass lem-timer-manager (timer-manager) ()
+  (:documentation "The editor's timer manager: a timer's function runs in the
+editor thread (send-event), then the display is redrawn."))
+
+(defmethod send-timer-notification ((timer-manager lem-timer-manager) continue)
+  "Run CONTINUE in the editor thread, then redraw the display."
   (send-event (lambda ()
                 (funcall continue)
                 (redraw-display))))
@@ -35,6 +39,33 @@
 
 (defun teardown ()
   (teardown-frames))
+
+(defun end-editor (report finalize)
+  "Tear the editor down, then call FINALIZE with REPORT, which lets the
+frontend end (invoke returns, and launch with it). By then the editor is
+gone: a launch called next starts an editor rather than giving its
+arguments to this one (*in-the-editor*). A failure of the teardown, any
+serious condition, is logged with its backtrace and not signalled: the
+frontend must end anyway, and a debugger in the editor thread would wait on
+a display that is going away. FINALIZE is not called when the teardown is
+left by a non-local exit (the process quitting)."
+  (handler-case
+      (handler-bind ((serious-condition
+                       (lambda (condition)
+                         ;; (No backtrace after a storage condition: little
+                         ;; stack is left to walk it with.)
+                         (let ((backtrace
+                                 (unless (typep condition 'storage-condition)
+                                   (ignore-errors
+                                    (lem/common/backtrace:safe-backtrace)))))
+                           (handler-case
+                               (log:error "Tearing down the editor failed: ~A~@[~%~A~]"
+                                          condition backtrace)
+                             (serious-condition () nil))))))
+        (teardown))
+    (serious-condition () nil))
+  (setf *in-the-editor* nil)
+  (when finalize (funcall finalize report)))
 
 (defun get-preferred-init-file-path ()
   "Returns the full path to the preferred init file"
@@ -72,20 +103,37 @@ See scripts/build-ncurses.lisp or scripts/build-sdl2.lisp"
   (apply-args args))
 
 (defun run-editor-thread (initialize args finalize)
-  (bt2:make-thread
-   (lambda ()
-     (when initialize (funcall initialize))
-     (unwind-protect
-          (let (#+lispworks (lw:*default-character-element-type* 'character))
-            (with-editor-stream ()
-              (with-timer-manager (make-instance 'lem-timer-manager)
-                (setf *in-the-editor* t)
-                (setup)
-                (let ((report (toplevel-command-loop (lambda () (init args)))))
-                  (when finalize (funcall finalize report))
-                  (teardown)))))
-       (setf *in-the-editor* nil)))
-   :name "editor"))
+  ;; The editor's timer manager is the global one, as invoke-frontend sets
+  ;; the implementation: code run in a thread that the editor does not make
+  ;; (the REPL of a self connection) can start timers, and a thread that the
+  ;; editor makes and that outlives it uses the manager of the next editor.
+  ;; So the editor thread starts with no binding of its own.
+  (without-timer-manager-binding ()
+    (bt2:make-thread
+     (lambda ()
+       (when initialize (funcall initialize))
+       ;; When the command loop returns, end-editor ends the editor and the
+       ;; frontend; nothing of this thread changes *in-the-editor* after it
+       ;; has finalized, as the next editor may have started.  When the loop
+       ;; or the teardown is left by a non-local exit (the process quitting),
+       ;; only the flag is cleared.
+       (let ((ended nil))
+         (unwind-protect
+              (let (#+lispworks (lw:*default-character-element-type* 'character))
+                (with-editor-stream ()
+                  (set-global-timer-manager (make-instance 'lem-timer-manager))
+                  (setf *in-the-editor* t)
+                  (setup)
+                  (end-editor (toplevel-command-loop (lambda () (init args)))
+                              ;; ENDED once end-editor has cleared the flag:
+                              ;; a teardown left by a non-local exit clears
+                              ;; it below.
+                              (lambda (report)
+                                (setf ended t)
+                                (when finalize (funcall finalize report))))))
+           (unless ended
+             (setf *in-the-editor* nil)))))
+     :name "editor")))
 
 (defun find-editor-thread ()
   (find "editor" (bt2:all-threads)
@@ -129,7 +177,8 @@ See scripts/build-ncurses.lisp or scripts/build-sdl2.lisp"
          (let ((implementation (get-default-implementation
                                 :implementation (command-line-arguments-interface args))))
            (unless implementation
-             (error "implementation ~A not found" implementation-keyword))
+             (error "implementation ~A not found"
+                    (command-line-arguments-interface args)))
            
            (invoke-frontend
             (lambda (&optional initialize finalize)

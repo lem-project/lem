@@ -8,12 +8,16 @@
                #+sbcl "lem-language-server"
                #+sbcl "lem-language-client"
                #+sbcl "lem-lsp-mode"
+               #+sbcl "lem-ansible-mode"
                "lem-tree-sitter"
                "lem-yaml-mode"
+               "lem-markdown-mode"
+               "lem-incident-recorder"
                "lem-wat-mode"
                "lem-nix-mode"
                "lem-clojure-mode"
                "lem-typst-mode"
+               "lem-terminal"
                "cl-ansi-text"
                "trivial-package-local-nicknames"
                "rove"
@@ -26,7 +30,9 @@
                 :components ((:file "ring")
                              (:file "killring")
                              (:file "history")
-                             (:file "timer")))
+                             (:file "timer")
+                             ;; safe-backtrace has frames on SBCL only
+                             #+sbcl (:file "backtrace")))
                #+sbcl
                (:module "language-server"
                 :components ((:file "utils")
@@ -58,11 +64,13 @@
                (:file "language-mode")
                (:file "killring")
                (:file "string-width-utils")
+               (:file "char-type")
                (:file "syntax-test")
                (:file "syntax-scanner")
                (:file "buffer-list-test")
                (:file "keymap")
                (:file "popup-window")
+               (:file "popup-menu")
                (:file "prompt")
                (:file "cursors")
                (:file "isearch")
@@ -75,6 +83,8 @@
                (:file "nix-mode")
                (:file "clojure-mode")
                (:file "typst-mode")
+               (:file "yaml-mode")
+               #+sbcl (:file "ansible-mode")
                (:file "completion")
                (:file "command-line-arguments")
                (:file "window")
@@ -83,7 +93,19 @@
                (:file "listener-mode")
                (:file "interface")
                (:file "attribute")
+               (:file "highlight-line")
                (:file "display-cache")
-               (:file "visual-line"))
+               (:file "visual-line")
+               (:file "scroll-view")
+               (:file "grapheme-clusters")
+               (:file "proportional-text")
+               (:file "wrapped-lines")
+               (:file "terminal")
+               (:file "terminal-start")
+               (:file "fake-interface")
+               (:file "frame-multiplexer")
+               (:file "fold-region")
+               (:file "markdown-mode")
+               (:file "incident-recorder"))
   :perform (test-op (o c)
                     (symbol-call :rove :run c)))

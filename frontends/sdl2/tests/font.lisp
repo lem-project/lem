@@ -72,3 +72,99 @@
                     (font:font-ascent large))))
         (font:close-font small)
         (font:close-font large)))))
+
+(defun call-with-display-for-font (size function)
+  "Call FUNCTION with a display holding fonts opened at SIZE (no window)."
+  (let* ((config (font:make-font-config :size size))
+         (font (font:open-font config)))
+    (unwind-protect
+         (funcall function (make-instance 'lem-sdl2/display:display
+                                          :font font
+                                          :font-config config))
+      (font:close-font font))))
+
+(deftest box-drawing-characters-use-the-monospace-font
+  ;; U+2500..U+259F are :other; the CJK font drew them full-width in a
+  ;; one-cell slot, so lines and corners did not meet.
+  (with-ttf ()
+    (call-with-display-for-font
+     14
+     (lambda (display)
+       (flet ((font-for (character &key bold)
+                (lem-sdl2/display:get-display-font display
+                                                   :type (lem-core/display:char-type character)
+                                                   :bold bold
+                                                   :character character)))
+         (testing "box drawing and block elements use the latin fonts"
+           (dolist (character '(#\─ #\│ #\┌ #\┼ #\━ #\═ #\╬ #\█ #\▒))
+             (ok (eq (font-for character)
+                     (font:font-latin-normal-font (lem-sdl2/display::display-font display))))
+             (ok (eq (font-for character :bold t)
+                     (font:font-latin-bold-font (lem-sdl2/display::display-font display))))))
+         (testing "CJK text still uses the CJK fonts"
+           (ok (eq (font-for #\日)
+                   (font:font-cjk-normal-font (lem-sdl2/display::display-font display))))
+           (ok (eq (font-for #\日 :bold t)
+                   (font:font-cjk-bold-font (lem-sdl2/display::display-font display))))))))))
+
+(deftest box-drawing-band-is-stretched-only-for-box-drawing
+  ;; Monospace fonts draw box-drawing glyphs inside their ascent/descent,
+  ;; which is shorter than Lem's row, so vertical lines left gaps between
+  ;; rows.  The band of rows U+2502 covers is stretched to the cell height.
+  (with-ttf ()
+    (call-with-display-for-font
+     14
+     (lambda (display)
+       (let ((band (lem-sdl2/display:display-box-drawing-band display #\│ nil))
+             (font-height (sdl2-ffi.functions:ttf-font-height
+                           (font:font-latin-normal-font (lem-sdl2/display::display-font display)))))
+         (testing "the band lies within the glyph surface"
+           (ok (consp band))
+           (ok (<= 0 (car band)))
+           (ok (< (car band) (cdr band)))
+           (ok (<= (cdr band) font-height)))
+         (testing "the bold font has its own band"
+           (ok (consp (lem-sdl2/display:display-box-drawing-band display #\│ t))))
+         (testing "other characters are not stretched"
+           (ok (null (lem-sdl2/display:display-box-drawing-band display #\M nil)))
+           (ok (null (lem-sdl2/display:display-box-drawing-band display #\日 nil)))))))))
+
+(deftest narrow-characters-use-the-monospace-font
+  ;; One-cell characters outside the latin ranges (Greek, Cyrillic, arrows,
+  ;; math) are :other; drawn with the CJK font they took its style and,
+  ;; being taller, sat below the row's baseline.
+  (with-ttf ()
+    (call-with-display-for-font
+     14
+     (lambda (display)
+       (let ((font (lem-sdl2/display::display-font display)))
+         (flet ((font-for (character &key bold)
+                  (lem-sdl2/display:get-display-font display
+                                                     :type (lem-core/display:char-type character)
+                                                     :bold bold
+                                                     :character character)))
+           (testing "one-cell characters use the latin fonts"
+             (dolist (character '(#\α #\Ж #\→ #\∀))
+               (ok (eq (font-for character) (font:font-latin-normal-font font)))
+               (ok (eq (font-for character :bold t) (font:font-latin-bold-font font)))))
+           (testing "wide characters still use the CJK fonts"
+             (dolist (character '(#\日 #\あ #\ㄱ))
+               (ok (eq (font-for character) (font:font-cjk-normal-font font)))
+               (ok (eq (font-for character :bold t) (font:font-cjk-bold-font font)))))
+           (testing "a one-cell glyph the latin font lacks still uses the CJK font"
+             (ok (not (lem:wide-char-p #\★)))
+             (ok (eq (font-for #\★) (font:font-cjk-normal-font font))))))))))
+
+(deftest glyphs-are-anchored-with-their-own-font-ascent
+  ;; A rendered surface puts the baseline at its font's ascent; the CJK
+  ;; font's is larger than the latin font's, so anchoring CJK glyphs with
+  ;; the latin ascent drew them below the baseline.
+  (with-ttf ()
+    (call-with-display-for-font
+     28
+     (lambda (display)
+       (let ((font (lem-sdl2/display::display-font display)))
+         (ok (= (lem-sdl2/display:font-ascent-of (font:font-latin-normal-font font))
+                (font:font-ascent font)))
+         (ok (/= (lem-sdl2/display:font-ascent-of (font:font-cjk-normal-font font))
+                 (font:font-ascent font))))))))

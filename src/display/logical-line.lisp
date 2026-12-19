@@ -624,7 +624,8 @@ several folds that each hide arbitrary character ranges across multiple buffer l
       (if-push (make-temporary-highlight-line-overlay buffer)
                overlays))
     (if (and (eq window (current-window))
-             (not (window-cursor-invisible-p window)))
+             (not (window-cursor-invisible-p window))
+             (not (lem-if:cursor-blink-off-p (implementation))))
         (append overlays
                 (mapcar #'make-cursor-overlay*
                         (buffer-cursors (window-buffer window))))

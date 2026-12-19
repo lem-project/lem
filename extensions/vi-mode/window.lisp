@@ -94,4 +94,6 @@ The SCROLL-POSITION is influenced by the scrolloff option."
   t)
 
 (defun adjust-window-scroll ()
-  (window-see (current-window) nil (scroll-offset)))
+  (let ((window (current-window)))
+    (unless (view-detached-p window)
+      (window-see window nil (scroll-offset window)))))

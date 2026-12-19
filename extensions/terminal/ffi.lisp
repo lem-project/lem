@@ -1,5 +1,13 @@
 (defpackage :lem-terminal/ffi
-  (:use :cl))
+  (:use :cl)
+  (:export :terminal-new
+           :terminal-delete
+           :vterm-rect
+           :vterm-pos
+           :vterm-prop
+           :terminal-title
+           :terminal-cwd
+           :terminal-last-error-message))
 (in-package :lem-terminal/ffi)
 
 (pushnew (asdf:system-relative-pathname
@@ -91,32 +99,26 @@
   (cb_bell :pointer)
   (cb_resize :pointer)
   (cb_sb_pushline :pointer)
-  (cb_sb_popline :pointer))
+  (cb_sb_popline :pointer)
+  (cb_sb_clear :pointer))
 
-(defun terminal-new (directory id rows cols &key program argv)
+(defun terminal-new (directory id rows cols callbacks &key program argv)
   "Create a new terminal PTY running PROGRAM with ARGV.
 When PROGRAM/ARGV are not provided, defaults to the user's shell started
-in DIRECTORY (via 'cd <directory>; <shell>')."
+in DIRECTORY (via 'cd <directory>; <shell>').
+CALLBACKS is the list of the libvterm callback pointers, in the order of
+terminal_new's arguments: damage, moverect, movecursor, settermprop, bell,
+resize, sb_pushline, sb_popline and sb_clear.  Each is called with ID as its
+last argument."
   (let* ((shell (or (uiop:getenv "SHELL") "/bin/bash"))
          (program (or program shell))
          (argv (or argv
                    (list shell "-c"
                          (concatenate 'string "cd " directory "; " shell)))))
-    (%terminal-new id
-                   rows
-                   cols
-                   program
-                   argv
-                   (cffi:callback cb-damage)
-                   (cffi:callback cb-moverect)
-                   (cffi:callback cb-movecursor)
-                   (cffi:callback cb-settermprop)
-                   (cffi:callback cb-bell)
-                   (cffi:callback cb-resize)
-                   (cffi:callback cb-sb-pushline)
-                   (cffi:callback cb-sb-popline))))
+    (apply #'%terminal-new id rows cols program argv callbacks)))
 
 (cffi:defcfun ("terminal_delete" terminal-delete) :void
+  "Free TERMINAL: hang up its child process, close the PTY and reap the child."
   (terminal :pointer))
 
 (cffi:defcfun ("terminal_input_char" terminal-input-char) :void
@@ -129,7 +131,71 @@ in DIRECTORY (via 'cd <directory>; <shell>')."
   (key :int)
   (mod :int))
 
-(cffi:defcfun ("terminal_process_input_wait" terminal-process-input-wait) :void
+(cffi:defcfun ("terminal_paste_start" terminal-paste-start) :void
+  (terminal :pointer))
+
+(cffi:defcfun ("terminal_paste_end" terminal-paste-end) :void
+  (terminal :pointer))
+
+(cffi:defcfun ("terminal_process_input_wait" terminal-process-input-wait) :int
+  "Block until the PTY is readable (returns 1) or TERMINAL-WAKE was called /
+the PTY already hung up (returns 0)."
+  (terminal :pointer))
+
+(cffi:defcfun ("terminal_wake" terminal-wake) :void
+  "Interrupt a blocked TERMINAL-PROCESS-INPUT-WAIT from another thread."
+  (terminal :pointer))
+
+(cffi:defcfun ("terminal_last_error" %terminal-last-error) :int)
+
+(defun terminal-last-error-message ()
+  "Return why the last TERMINAL-NEW of this thread returned a null pointer, as
+the message of its errno.  A terminal.so built before terminal_last_error
+cannot say why: \"unknown error\" then."
+  (if (cffi:foreign-symbol-pointer "terminal_last_error")
+      (cffi:foreign-funcall "strerror" :int (%terminal-last-error) :string)
+      "unknown error"))
+
+(cffi:defcfun ("terminal_title" %terminal-title) :pointer
+  (terminal :pointer))
+
+(defun terminal-title (terminal)
+  "Return the window title last set by the program in TERMINAL.  Bytes that
+are not valid UTF-8 (e.g. a title truncated mid-character) fall back to
+latin-1 rather than signalling, since this runs on the I/O thread."
+  (let ((pointer (%terminal-title terminal)))
+    (handler-case (cffi:foreign-string-to-lisp pointer :encoding :utf-8)
+      (error ()
+        (cffi:foreign-string-to-lisp pointer :encoding :iso-8859-1)))))
+
+(cffi:defcfun ("terminal_cwd" %terminal-cwd) :int
+  (terminal :pointer)
+  (buf :pointer)
+  (size :int))
+
+(defun terminal-cwd (terminal)
+  "Return the current working directory of TERMINAL's child process as a
+string, or NIL when the OS cannot tell (see terminal_cwd in terminal.c)."
+  (cffi:with-foreign-pointer (buf 4096 size)
+    (let ((len (%terminal-cwd terminal buf size)))
+      (when (plusp len)
+        (handler-case (cffi:foreign-string-to-lisp buf :count len :encoding :utf-8)
+          (error () nil))))))
+
+(cffi:defcfun ("terminal_pid" terminal-pid) :int
+  "Return the process id of the terminal's child process."
+  (terminal :pointer))
+
+(cffi:defcfun ("terminal_eof_p" %terminal-eof-p) :int
+  (terminal :pointer))
+
+(defun terminal-eof-p (terminal)
+  "Return T once the PTY has hung up, i.e. the child process closed its side."
+  (= 1 (%terminal-eof-p terminal)))
+
+(cffi:defcfun ("terminal_collect_exit_status" terminal-collect-exit-status) :int
+  "Reap the exited child and return its status: the exit code, 128+signal
+when it was killed by a signal, or -1 when unknown."
   (terminal :pointer))
 
 (cffi:defcfun ("terminal_process_input_nonblock" terminal-process-input-nonblock) :size
@@ -160,7 +226,9 @@ in DIRECTORY (via 'cd <directory>; <shell>')."
   (bold :uint8)
   (underline :uint8)
   (reverse-attr :uint8)
-  (width :uint8))
+  (width :uint8)
+  (default-fg :uint8)
+  (default-bg :uint8))
 
 (cffi:defcfun ("terminal_get_row" terminal-get-row) :int
   (terminal :pointer)
@@ -175,7 +243,7 @@ in DIRECTORY (via 'cd <directory>; <shell>')."
   (out :pointer)
   (out-size :int))
 
-;; Zero-allocation: extracts into the terminal's per-terminal C buffer,
+;; Extracts into the terminal's reusable C buffer (allocated on growth),
 ;; returns pointer. Trailing ASCII spaces are stripped during extraction.
 (cffi:defcfun ("terminal_sb_line_extract" terminal-sb-line-extract) :pointer
   (terminal :pointer)
@@ -260,16 +328,20 @@ in DIRECTORY (via 'cd <directory>; <shell>')."
 ;; empty/garbage row range -- erases and scrolls the cursor didn't visit
 ;; (clear, completion listings) were never re-rendered, leaving ghosting.
 (cffi:defcstruct vterm-rect
+  "A rectangle of screen cells, as libvterm passes it to the damage and
+moverect callbacks."
   (start-row :int)
   (end-row :int)
   (start-col :int)
   (end-col :int))
 
 (cffi:defcstruct vterm-pos
+  "A screen position, as libvterm passes it to the movecursor callback."
   (row :int)
   (col :int))
 
 (cffi:defcenum vterm-prop
+  "The terminal properties libvterm reports to the settermprop callback."
   (:VTERM_PROP_CURSORVISIBLE 1) ; bool
   :VTERM_PROP_CURSORBLINK       ; bool
   :VTERM_PROP_ALTSCREEN         ; bool
@@ -280,77 +352,3 @@ in DIRECTORY (via 'cd <directory>; <shell>')."
   :VTERM_PROP_MOUSE             ; number
   :VTERM_PROP_FOCUSREPORT       ; bool
   )
-
-(defvar *damage-callback* nil)
-(defvar *moverect-callback* nil)
-(defvar *movecursor-callback* nil)
-(defvar *settermprop-callback* nil)
-(defvar *bell-callback* nil)
-(defvar *resize-callback* nil)
-(defvar *sb-pushline-callback* nil)
-(defvar *sb-popline-callback* nil)
-
-(defun set-callbacks (&key damage
-                           moverect
-                           movecursor
-                           settermprop
-                           bell
-                           resize
-                           sb-pushline
-                           sb-popline)
-  (setf *damage-callback* damage
-        *moverect-callback* moverect
-        *movecursor-callback* movecursor
-        *settermprop-callback* settermprop
-        *bell-callback* bell
-        *resize-callback* resize
-        *sb-pushline-callback* sb-pushline
-        *sb-popline-callback* sb-popline)
-  (values))
-
-(cffi:defcallback cb-damage :int ((rect (:pointer (:struct vterm-rect))) (id :int))
-  (when *damage-callback*
-    (funcall *damage-callback* rect id))
-  0)
-
-(cffi:defcallback cb-moverect :int ((dest (:pointer (:struct vterm-rect)))
-                                    (src (:pointer (:struct vterm-rect)))
-                                    (id :int))
-  (when *moverect-callback*
-    (funcall *moverect-callback* dest src id))
-  0)
-
-(cffi:defcallback cb-movecursor :int ((pos (:pointer (:struct vterm-pos)))
-                                      (oldpos (:pointer (:struct vterm-pos)))
-                                      (visible :int)
-                                      (id :int))
-  (when *movecursor-callback*
-    (funcall *movecursor-callback* pos oldpos visible id))
-  0)
-
-(cffi:defcallback cb-settermprop :int ((prop vterm-prop)
-                                       (val :pointer)
-                                       (id :int))
-  (when *settermprop-callback*
-    (funcall *settermprop-callback* prop val id))
-  0)
-
-(cffi:defcallback cb-bell :int ((id :int))
-  (when *bell-callback*
-    (funcall *bell-callback* id))
-  0)
-
-(cffi:defcallback cb-resize :int ((rows :int) (cols :int) (id :int))
-  (when *resize-callback*
-    (funcall *resize-callback* rows cols id))
-  0)
-
-(cffi:defcallback cb-sb-pushline :int ((cols :int) (cells :pointer) (id :int))
-  (when *sb-pushline-callback*
-    (funcall *sb-pushline-callback* cols cells id))
-  0)
-
-(cffi:defcallback cb-sb-popline :int ((cols :int) (cells :pointer) (id :int))
-  (when *sb-popline-callback*
-    (funcall *sb-popline-callback* cols cells id))
-  0)

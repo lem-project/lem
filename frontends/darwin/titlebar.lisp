@@ -1,0 +1,136 @@
+(defpackage :lem-darwin/titlebar
+  (:use :cl)
+  (:export :set-transparent-titlebar
+           :titlebar-metrics))
+(in-package :lem-darwin/titlebar)
+
+;;; A Cocoa window whose title bar is drawn by the frontend, as Zed's is.
+;;;
+;;; The window's content is made to reach under its title bar, which is
+;;; made transparent and untitled, so that only the window controls (the
+;;; traffic lights) are left of it, over the frontend's own bar.  The
+;;; strip the title bar took still moves the window when dragged, and
+;;; still passes clicks on to the content.
+;;;
+;;; The title bar's height and the room the controls take are read from
+;;; the window, as rectangles, so that the frontend's bar can be just as
+;;; high, with the controls centred in it, and start after them.  NSRect
+;;; comes back by value, which plain CFFI calls cannot take; libffi can,
+;;; and cl-objc brings it in, so this is for macOS on arm64 only, as
+;;; cl-objc is.  Elsewhere these do nothing.
+
+#+(and darwin arm64)
+(progn
+
+(cffi:defcstruct ns-point (x :double) (y :double))
+(cffi:defcstruct ns-size (width :double) (height :double))
+(cffi:defcstruct ns-rect (origin (:struct ns-point)) (size (:struct ns-size)))
+
+(defconstant +full-size-content-view+ (ash 1 15)
+  "NSWindowStyleMaskFullSizeContentView.")
+
+(defconstant +zoom-button+ 2 "NSWindowZoomButton.")
+
+(defun selector (name)
+  "Return the Objective-C selector named NAME."
+  (cffi:foreign-funcall "sel_registerName" :string name :pointer))
+
+(defun send-rect (object selector-name)
+  "Send OBJECT the message SELECTOR-NAME, which returns an NSRect, and
+return it as values X, Y, WIDTH and HEIGHT."
+  (let ((rect (cffi:foreign-funcall "objc_msgSend"
+                                    :pointer object
+                                    :pointer (selector selector-name)
+                                    (:struct ns-rect))))
+    ;; CFFI gives a struct as a plist keyed by its slots' names.
+    (let ((origin (getf rect 'origin))
+          (size (getf rect 'size)))
+      (values (getf origin 'x) (getf origin 'y)
+              (getf size 'width) (getf size 'height)))))
+
+(defun null-window-p (nswindow)
+  "Return true if NSWINDOW is NIL or a null pointer."
+  (or (null nswindow) (cffi:null-pointer-p nswindow)))
+
+(defun window-button (nswindow which)
+  (cffi:foreign-funcall "objc_msgSend"
+                        :pointer nswindow
+                        :pointer (selector "standardWindowButton:")
+                        :long which
+                        :pointer))
+
+(defun change-titlebar (nswindow mask transparent)
+  "Give NSWINDOW, whose style mask is MASK, a transparent title bar under
+which its content reaches, or its own title bar back."
+  (cffi:foreign-funcall "objc_msgSend"
+                        :pointer nswindow
+                        :pointer (selector "setStyleMask:")
+                        :unsigned-long (if transparent
+                                           (logior mask +full-size-content-view+)
+                                           (logandc2 mask +full-size-content-view+))
+                        :void)
+  (cffi:foreign-funcall "objc_msgSend"
+                        :pointer nswindow
+                        :pointer (selector "setTitlebarAppearsTransparent:")
+                        :bool transparent
+                        :void)
+  ;; NSWindowTitleHidden or NSWindowTitleVisible.
+  (cffi:foreign-funcall "objc_msgSend"
+                        :pointer nswindow
+                        :pointer (selector "setTitleVisibility:")
+                        :long (if transparent 1 0)
+                        :void))
+
+(defun set-transparent-titlebar (nswindow transparent)
+  "Make NSWINDOW's content reach under its title bar, which is left
+transparent and untitled, its controls over the content, when TRANSPARENT;
+otherwise give it its own title bar back.  Must be called on the main
+thread.  Does nothing if NSWINDOW is already so, so it may be called
+often: macOS gives a window its title bar back when it leaves full screen.
+Returns true, or NIL if NSWINDOW is null or the change fails."
+  (unless (null-window-p nswindow)
+    ;; Errors are logged, not signaled: this runs on the main thread, in
+    ;; the middle of the native event loop.
+    (handler-case
+        (let ((mask (cffi:foreign-funcall "objc_msgSend"
+                                          :pointer nswindow
+                                          :pointer (selector "styleMask")
+                                          :unsigned-long)))
+          (unless (eq (logtest mask +full-size-content-view+) (and transparent t))
+            (change-titlebar nswindow mask transparent))
+          t)
+      (error (e)
+        (log:error "Failed to change the window's title bar: ~A" e)
+        nil))))
+
+(defun titlebar-metrics (nswindow)
+  "Return the height in points of NSWINDOW's title bar and how far its
+controls reach from the window's left edge, in points, or NIL if NSWINDOW
+is null or has no title bar (as in full screen).  Must be called on the
+main thread."
+  (unless (null-window-p nswindow)
+    (handler-case
+        (let ((height (- (nth-value 3 (send-rect nswindow "frame"))
+                         (nth-value 3 (send-rect nswindow "contentLayoutRect"))))
+              (zoom (window-button nswindow +zoom-button+)))
+          (when (and (plusp height) (not (cffi:null-pointer-p zoom)))
+            (multiple-value-bind (x y width) (send-rect zoom "frame")
+              (declare (ignore y))
+              (values height (+ x width)))))
+      (error (e)
+        (log:error "Failed to measure the window's title bar: ~A" e)
+        nil))))
+
+) ; end #+(and darwin arm64) progn
+
+#-(and darwin arm64)
+(progn
+(defun set-transparent-titlebar (nswindow transparent)
+  "No-op: a transparent title bar is only supported on macOS (arm64)."
+  (declare (ignore nswindow transparent))
+  nil)
+(defun titlebar-metrics (nswindow)
+  "No-op: a transparent title bar is only supported on macOS (arm64)."
+  (declare (ignore nswindow))
+  nil)
+)

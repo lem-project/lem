@@ -1,6 +1,7 @@
 (defpackage :lem-core/display
   (:use)
   (:export
+   :char-type
    :wrap-line-character
    :wrap-line-attribute
    :control-character-object
@@ -32,6 +33,8 @@
    :row-top
    :row-height
    :row-baseline
+   :row-objects
+   :row-right-objects
    :row-placements
    :row-fill-x
    :row-fill-color
@@ -42,6 +45,7 @@
    :line-end-object
    :line-end-object-offset
    :text-object
+   :variable-text-object
    :text-object-attribute
    :text-object-string
    :text-object-surface
@@ -54,6 +58,7 @@
   (:use :cl
         :lem/common/killring
         :lem/common/timer
+        :lem/common/backtrace
         :lem/common/command
         :lem/common/color
         :lem/common/queue
@@ -180,6 +185,12 @@
    :syntax-variable-attribute
    :syntax-type-attribute
    :syntax-builtin-attribute
+   :paren-color-1
+   :paren-color-2
+   :paren-color-3
+   :paren-color-4
+   :paren-color-5
+   :paren-color-6
    :document-header1-attribute
    :document-header2-attribute
    :document-header3-attribute
@@ -235,6 +246,9 @@
    :frame-window-tree
    :frame-floating-windows
    :frame-header-windows
+   :add-header-window
+   :remove-header-window
+   :notify-header-window-modified
    :frame-floating-prompt-window
    :frame-prompt-window
    :frame-message-window
@@ -246,6 +260,9 @@
    :get-frame
    :all-frames
    :current-frame
+   :current-frame-ready-p
+   :*frame-buffer-list-function*
+   :frame-buffer-list
    :unmap-frame
    :setup-frame
    :teardown-frame
@@ -254,10 +271,12 @@
    :focus-window-position)
   ;; mouse.lisp
   (:export
+   :*scroll-speed*
    :mouse-button-down-functions
    :receive-mouse-button-down
    :receive-mouse-button-up
    :receive-mouse-motion
+   :receive-mouse-leave
    :receive-mouse-wheel
    :set-hover-message
    :get-point-from-window-with-coordinates
@@ -303,10 +322,13 @@
    :kill-buffer-hook)
   ;; window-tree.lisp
   (:export
-   :balance-windows)
+   :balance-windows
+   :resize-windows-proportionally)
   ;; window.lisp
   (:export
    :line-wrap
+   :variable-pitch
+   :proportional-text-p
    :*window-sufficient-width*
    :*scroll-recenter-p*
    :*window-scroll-functions*
@@ -339,9 +361,17 @@
    :last-print-cursor-x
    :last-print-cursor-y
    :window-parameter
+   :window-height-fixed-p
+   :window-width-fixed-p
    :window-delete-hook
    :window-leave-hook
    :window-use-modeline-p
+   :window-height-without-modeline
+   :window-header-rows
+   :window-text-y
+   :window-header-rows-changed
+   :frame-enable-window-modeline-per-window
+   :focus-separator-position
    :window-redraw
    :current-window
    :last-focused-window
@@ -354,6 +384,7 @@
    :split-window-horizontally
    :split-window-sensibly
    :get-next-window
+   :get-previous-window
    :delete-window
    :get-buffer-windows
    :other-buffer
@@ -409,7 +440,11 @@
    :move-to-previous-virtual-line
    :point-virtual-line-column
    :move-to-virtual-line-column
-   :window-scroll)
+   :window-scroll
+   :scroll-view
+   :grapheme-offset
+   :grapheme-character-count
+   :view-detached-p)
   ;; header-window.lisp
   (:export
    :header-window
@@ -466,7 +501,8 @@
    :modeline-version
    :modeline-version-attribute
    :inactive-modeline-version-attribute
-   :convert-modeline-element)
+   :convert-modeline-element
+   :modeline-elements)
   ;; command.lisp
   (:export
    :*pre-command-hook*
@@ -574,6 +610,7 @@
   (:export
    :*editor-abort-hook*
    :*exit-editor-hook*
+   :*error-report-hook*
    :exit-editor
    :interactive-p
    :continue-flag
@@ -628,7 +665,7 @@
    :editor-output-stream
    :make-editor-output-stream
    :make-editor-io-stream)
-  ;; comp.lisp
+  ;; completion.lisp
   (:export
    :*file-completion-ignore-case*
    :completion
@@ -637,12 +674,14 @@
    :completion-file
    :completion-strings
    :completion-files
-   :completion-buffer)
+   :completion-buffer
+   :fuzzy-match-p)
   ;; cursors.lisp
   (:export
    :push-buffer-point
    :pop-buffer-point
    :fake-cursor
+   :fake-cursor-p
    :cursor-saved-column
    :cursor-yank-start
    :cursor-yank-end
@@ -650,6 +689,7 @@
    :change-yank-end
    :cursor-mark
    :set-cursor-mark
+   :pop-cursor-mark-point
    :cursor-region-beginning
    :cursor-region-end
    :buffer-fake-cursors
@@ -686,7 +726,8 @@
    :do-each-cursors)
   ;; highlight-line.lisp
   (:export
-   :highlight-line)
+   :highlight-line
+   :highlight-line-color)
   ;; display/base.lisp
   (:export
    :wrap-line-character
@@ -712,6 +753,8 @@
    :redraw-after-modifying-floating-window
    :support-floating-window
    :support-pixel-positioning-p
+   :implementation-modeline-per-window-p
+   :support-proportional-text-p
    :html-support-p
    :underline-color-support-p
    :image-support-p
@@ -772,7 +815,7 @@
    :*inits-directory-name*
    :load-site-init)
   ;; system.lisp
-  (:export 
+  (:export
    :exec-path)
   ;; command-line-arguments
   (:export
@@ -805,12 +848,15 @@
   (:use)
   (:export
    :*background-color-of-drawing-window*
+   :window-header-rows
+   :floating-window-background-color
    :invoke
    :get-background-color
    :get-foreground-color
    :update-foreground
    :update-background
    :update-cursor-shape
+   :cursor-blink-off-p
    :display-width
    :display-height
    :display-title
@@ -858,6 +904,7 @@
    :cell-height
    :cell-pixel-size
    :font-em-pixels
+   :char-pixel-width
    :clear-to-end-of-window
    :js-eval
    :render-row
@@ -866,4 +913,5 @@
    :object-height
    :object-ascent
    :image-natural-size
+   :point-at-window-position
    :set-frame-color))

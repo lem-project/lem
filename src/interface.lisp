@@ -23,6 +23,14 @@
     :initform 1
     :initarg :window-bottom-margin
     :reader window-bottom-margin)
+   (modeline-per-window
+    :initform t
+    :initarg :modeline-per-window
+    :reader implementation-modeline-per-window-p
+    :documentation "When true, each window has a modeline in its last row.
+When false, frames are made without one, as for a frontend that shows the
+current window's modeline elsewhere; windows one above the other are then
+separated by window-bottom-margin rows.")
    (html-support
     :initform nil
     :initarg :html-support
@@ -49,7 +57,14 @@ When rendering the DOM and a window in a one-to-one manner, no redraw is require
     :initform nil
     :initarg :image-support
     :reader image-support-p
-    :documentation "When true, the frontend can draw an image object.")))
+    :documentation "When true, the frontend can draw an image object.")
+   (support-proportional-text
+    :initform nil
+    :initarg :support-proportional-text
+    :reader support-proportional-text-p
+    :documentation "When true, the frontend draws the text of buffers whose
+variable-pitch is true in a proportional font, measured by
+lem-if:char-pixel-width.")))
 
 (defun get-default-implementation (&key implementation)
   (let ((classes (c2mop:class-direct-subclasses (find-class 'implementation)))
@@ -64,7 +79,7 @@ When rendering the DOM and a window in a one-to-one manner, no redraw is require
           (mapcar (lambda (impl)
                     (find impl classes :test 'string= :key 'class-name))
                   ;; always try to find specified implementation first
-                  (list implementation :webview :ncurses :sdl2)))
+                  (list implementation :webview :ncurses :sdl2 :sdl3 :stele)))
 
     ;; pick the first implementation that is available
     (setf class (funcall #'some #'identity implementation-fallback))
@@ -81,6 +96,14 @@ Available interfaces: ~A"
 
 (defvar lem-if:*background-color-of-drawing-window* nil)
 
+(defgeneric lem-if:floating-window-background-color (implementation window)
+  (:documentation "The background colour, a string such as \"#202020\", the
+frontend gives the floating WINDOW when it has none of its own, or NIL for
+the editor's.")
+  (:method (implementation window)
+    (declare (ignore implementation window))
+    nil))
+
 (deftype cursor-type ()
   '(member :box :bar :underline))
 
@@ -91,6 +114,11 @@ Available interfaces: ~A"
 (defgeneric lem-if:update-background (implementation color-name))
 (defgeneric lem-if:update-cursor-shape (implementation cursor-type)
   (:method (implementation cursor-type)))
+(defgeneric lem-if:cursor-blink-off-p (implementation)
+  (:documentation "Return true while IMPLEMENTATION blinks the cursor and the
+blink is in its off phase: the current window is then drawn without its
+cursors.  A frontend that blinks the cursor redraws when the phase changes.")
+  (:method (implementation) nil))
 (defgeneric lem-if:display-width (implementation))
 (defgeneric lem-if:display-height (implementation))
 (defgeneric lem-if:display-title (implementation))
@@ -127,6 +155,13 @@ PIXEL-X, PIXEL-Y, PIXEL-WIDTH, PIXEL-HEIGHT are in pixels (may be nil for auto-c
   (:method (implementation view width height pixel-width pixel-height)
     (declare (ignore pixel-width pixel-height))
     (lem-if:set-view-size implementation view width height)))
+(defgeneric lem-if:window-header-rows (implementation)
+  (:documentation "How many rows at the top of each window of the frame's
+window tree (not a floating, side, header or attached window) the frontend
+keeps for a header of its own, such as a tab bar: the window's view starts
+below them, and its text has that many rows fewer.  When the number
+changes, the frontend calls lem-core:window-header-rows-changed.")
+  (:method (implementation) 0))
 (defgeneric lem-if:redraw-view-before (implementation view)
   (:method (implementation view)))
 (defgeneric lem-if:redraw-view-after (implementation view)
@@ -242,6 +277,23 @@ frontend's own loaded-image handle (an SDL surface, a path handed to a browser, 
 `lem-core/display:image-object' holding it.")
   (:method (implementation image)
     (values nil nil)))
+
+(defgeneric lem-if:char-pixel-width (implementation character)
+  (:documentation "Return how far CHARACTER advances proportional text, in
+the units lem-if:view-width is in.  Only called when the implementation
+supports proportional text.")
+  (:method (implementation character)
+    (* (char-width character 0) (lem-if:cell-width implementation))))
+
+(defgeneric lem-if:point-at-window-position (implementation window x y)
+  (:documentation "The point of what WINDOW shows at the cell X of its row Y (relative to its
+text area), when the frontend knows it better than Lem, which counts the text of the buffer
+from the top of the window (text hidden or replaced by overlays, rows taller than one); NIL
+to let Lem count it.  A second value is true when X is on the text of the line, not past
+its end.")
+  (:method (implementation window x y)
+    (declare (ignore implementation window x y))
+    nil))
 (defgeneric lem-if:clear-to-end-of-window (implementation view y))
 
 (defgeneric lem-if:js-eval (implementation view code &key wait)
@@ -267,11 +319,17 @@ chrome. The default method is a no-op for frontends that do not support it.")
   *implementation*)
 
 (defmacro with-implementation (implementation &body body)
+  "Run BODY with IMPLEMENTATION as the implementation, in this thread and in
+the threads made directly in it."
+  ;; The entry of an outer with-implementation is removed: SBCL's
+  ;; bordeaux-threads keeps the first entry of a variable, but one that binds
+  ;; every entry in order would let the outer one win.
   `(let* ((*implementation* ,implementation)
           (bt2:*default-special-bindings*
             (acons '*implementation*
                    *implementation*
-                   bt2:*default-special-bindings*)))
+                   (remove '*implementation* bt2:*default-special-bindings*
+                           :key #'car))))
      ,@body))
 
 (defun display-background-mode ()

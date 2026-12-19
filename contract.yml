@@ -28,9 +28,11 @@ validation:
       # === File Structure ===
       - name: defpackage_rule
         prompt: |
-          First form must be `defpackage` or `uiop:define-package`.
+          In `.lisp` source files, the first form must be `defpackage` or `uiop:define-package`.
           Package name should match filename (e.g., `foo.lisp` → `:lem-ext/foo` or `:lem-foo`).
           Extensions must use `lem-` prefix (e.g., `:lem-python-mode`).
+          Exception: `.asd` files are ASDF system definitions, not source files: their first
+          form is `defsystem` (comments before it are fine), as in every `.asd` of Lem.
 
       - name: file_structure_rule
         prompt: |
@@ -69,6 +71,10 @@ validation:
           - `define-command` (explain what the command does)
           - Generic functions (`:documentation` option)
           Important functions should explain "why", not just "what".
+          Exception: a method that implements a generic function of an existing protocol
+          documented elsewhere (e.g., the `lem-if:*` methods of a frontend, `print-object`)
+          needs no docstring of its own, unless it does something the generic function's
+          documentation does not say.
         severity: warning
 
       # === Lem-Specific ===
@@ -101,7 +107,10 @@ validation:
         prompt: |
           Avoid `uiop:symbol-call`. Rethink architecture instead.
           Exception: Acceptable in extensions when following patterns established in other major-mode extensions (e.g., for optional dependency loading or plugin systems).
-          If used, document the reason.
+          Exception: In `.asd` files, `(symbol-call :rove '#:run c)` (or another test framework's
+          runner) in a `:perform (test-op ...)` is the standard ASDF idiom, as in `lem-tests.asd`:
+          the framework is not loaded when the `.asd` is read. It needs no comment.
+          If used elsewhere, document the reason.
 
       # === Libraries ===
       - name: alexandria_usage_rule

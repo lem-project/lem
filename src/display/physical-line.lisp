@@ -45,6 +45,9 @@
 (defclass icon-object (text-object) ())
 (defclass folder-object (text-object) ())
 (defclass emoji-object (text-object) ())
+(defclass variable-text-object (text-object) ()
+  (:documentation "Text drawn in a proportional font, its width the sum of
+lem-if:char-pixel-width of its characters."))
 
 (defclass eol-cursor-object (drawing-object)
   ((color :initarg :color
@@ -183,8 +186,10 @@ frontend can report one (`lem-if:image-natural-size'), otherwise one cell wide."
            (text-object-within-cursor-p drawing-object-2))))
 
 (defmethod drawing-object-equal ((drawing-object-1 eol-cursor-object) (drawing-object-2 eol-cursor-object))
-  (equal (eol-cursor-object-color drawing-object-1)
-         (eol-cursor-object-color drawing-object-2)))
+  (and (equal (eol-cursor-object-color drawing-object-1)
+              (eol-cursor-object-color drawing-object-2))
+       (eq (not (null (eol-cursor-object-true-cursor-p drawing-object-1)))
+           (not (null (eol-cursor-object-true-cursor-p drawing-object-2))))))
 
 (defmethod drawing-object-equal ((drawing-object-1 extend-to-eol-object) (drawing-object-2 extend-to-eol-object))
   (equal (extend-to-eol-object-color drawing-object-1)
@@ -206,7 +211,6 @@ frontend can report one (`lem-if:image-natural-size'), otherwise one cell wide."
        (equal (image-object-visible-width drawing-object-1)
               (image-object-visible-width drawing-object-2))))
 
-
 (defgeneric drawing-object-mergable-p (drawing-object-1 drawing-object-2))
 
 (defmethod drawing-object-mergable-p (drawing-object-1 drawing-object-2)
@@ -238,8 +242,10 @@ frontend can report one (`lem-if:image-natural-size'), otherwise one cell wide."
                           (- (cdr s2) (car s2)))))))))
 
 (defmethod drawing-object-mergable-p ((drawing-object-1 eol-cursor-object) (drawing-object-2 eol-cursor-object))
-  (equal (eol-cursor-object-color drawing-object-1)
-         (eol-cursor-object-color drawing-object-2)))
+  (and (equal (eol-cursor-object-color drawing-object-1)
+              (eol-cursor-object-color drawing-object-2))
+       (eq (not (null (eol-cursor-object-true-cursor-p drawing-object-1)))
+           (not (null (eol-cursor-object-true-cursor-p drawing-object-2))))))
 
 (defmethod drawing-object-mergable-p ((drawing-object-1 extend-to-eol-object) (drawing-object-2 extend-to-eol-object))
   (equal (extend-to-eol-object-color drawing-object-1)
@@ -298,7 +304,7 @@ frontend can report one (`lem-if:image-natural-size'), otherwise one cell wide."
 (defmethod drawing-object-merge ((drawing-object-1 image-object) (drawing-object-2 image-object))
   drawing-object-1)
 
-
+
 
 (defun object-width (drawing-object)
   (or (drawing-object-width drawing-object)
@@ -323,16 +329,52 @@ pixels wide.")
   (:method ((drawing-object image-object))
     (image-object-columns drawing-object)))
 
+(defun run-type (string pos)
+  "Return the char-type the character at POS of STRING starts a run with:
+:emoji for an emoji, and for a character the emoji variation selector or a
+keycap mark follows (❤️, 1️⃣), which asks for its emoji form; otherwise its
+char-type."
+  (let ((type (char-type (char string pos))))
+    (if (and (not (member type '(:control :emoji)))
+             (< (1+ pos) (length string))
+             (member (char-code (char string (1+ pos))) '(#xFE0F #x20E3)))
+        :emoji
+        type)))
+
+(defun emoji-run-end (string pos)
+  "Return where the emoji run starting at POS of STRING ends: it takes the
+emoji after it and the characters continuing their sequences (see
+emoji-sequence-code-p), and the character each zero-width joiner joins, so
+a sequence is drawn as one glyph."
+  (loop :with end := (1+ pos)
+        :while (< end (length string))
+        :do (let ((code (char-code (char string end))))
+              (cond ((= code #x200D)
+                     (setf end (min (length string) (+ end 2))))
+                    ((or (emoji-sequence-code-p code)
+                         (eq :emoji (run-type string end)))
+                     (incf end))
+                    (t
+                     (return end))))
+        :finally (return end)))
+
 (defun split-string-by-character-type (string)
+  "Split STRING into runs of one char-type each, as (TYPE . SUBSTRING).
+Control characters are runs of their own, and an emoji run keeps whole
+emoji sequences (see emoji-run-end)."
   (loop :with pos := 0 :and items := '()
         :while (< pos (length string))
-        :for type := (char-type (char string pos))
-        :do (loop :with start := pos
-                  :do (incf pos)
-                  :while (and (< pos (length string))
-                              (eq type (char-type (char string pos)))
-                              (not (eq type :control)))
-                  :finally (push (cons type (subseq string start pos)) items))
+        :do (let* ((type (run-type string pos))
+                   (end (if (eq type :emoji)
+                            (emoji-run-end string pos)
+                            (loop :with end := (1+ pos)
+                                  :while (and (< end (length string))
+                                              (not (eq type :control))
+                                              (eq type (run-type string end)))
+                                  :do (incf end)
+                                  :finally (return end)))))
+              (push (cons type (subseq string pos end)) items)
+              (setf pos end))
         :finally (return (nreverse items))))
 
 (defun make-line-end-object (string attribute type offset &optional source)
@@ -380,6 +422,10 @@ since their inner columns are padding rather than buffer positions. sourceless r
        (make-instance 'icon-object
                       :string resolved-string :attribute resolved-attribute
                       :type type :within-cursor within-cursor :source source))
+      (:variable
+       (make-instance 'variable-text-object
+                      :string resolved-string :attribute resolved-attribute
+                      :type type :within-cursor within-cursor :source source))
       (:emoji
        (make-instance 'emoji-object
                       :string resolved-string :attribute resolved-attribute
@@ -393,7 +439,14 @@ since their inner columns are padding rather than buffer positions. sourceless r
                       :string resolved-string :attribute resolved-attribute
                       :type type :within-cursor within-cursor :source source)))))
 
-(defun create-drawing-object (item)
+(defun proportional-type (type proportional)
+  "Return the char-type a text object of TYPE takes: :variable for the
+monospace types when PROPORTIONAL (see proportional-text-p)."
+  (if (and proportional (member type '(:latin :other)))
+      :variable
+      type))
+
+(defun create-drawing-object (item &optional proportional)
   (cond ((and *line-wrap* (typep item 'logical-eol-cursor))
          (list (make-instance 'eol-cursor-object
                               :attribute (logical-eol-cursor-attribute item)
@@ -443,7 +496,7 @@ since their inner columns are padding rather than buffer positions. sourceless r
                           :collect (let ((object (make-object-with-type
                                                   run
                                                   attribute
-                                                  type
+                                                  (proportional-type type proportional)
                                                   (object-source-for-run
                                                    source
                                                    pos
@@ -452,13 +505,13 @@ since their inner columns are padding rather than buffer positions. sourceless r
                                      (incf pos (length run))
                                      object)))))))))
 
-(defun create-drawing-objects (logical-line)
+(defun create-drawing-objects (logical-line &optional proportional)
   (multiple-value-bind (items line-end-item)
       (compute-items-from-logical-line logical-line)
-    (append (loop :for item :in items
-                  :append (create-drawing-object item))
-            (when line-end-item
-              (create-drawing-object line-end-item)))))
+    (nconc (loop :for item :in items
+                  :nconc (create-drawing-object item proportional))
+           (when line-end-item
+             (create-drawing-object line-end-item)))))
 
 (defun make-letter-object (character attribute)
   (make-object-with-type (string character)
@@ -487,7 +540,7 @@ what turning a row back into a buffer position needs to know."
                   ;; the cursor is just placed at the beginning of the impure string, on the
                   ;; letter 'h' in the word 'hello'.
                   (pure (and source (= (length string) (- (cdr source) (car source)))))
-                  (char-type (char-type (char string 0)))
+                  (char-type (text-object-type text-object))
                   (n (floor (length string) 2)))
              (loop :for (start part-string) :in (list (list 0 (subseq string 0 n))
                                                       (list n (subseq string n)))
@@ -496,8 +549,15 @@ what turning a row back into a buffer position needs to know."
                                part-string
                                (text-object-attribute text-object) char-type
                                (object-source-for-run source start (length part-string) pure))))))
-    (let ((wrap-line-character (variable-value 'wrap-line-character :default buffer))
-          (wrap-line-attribute (variable-value 'wrap-line-attribute :default buffer)))
+    (let* ((wrap-line-character (variable-value 'wrap-line-character :default buffer))
+           (wrap-line-attribute (variable-value 'wrap-line-attribute :default buffer))
+           ;; Proportional text can end anywhere, so leave room for the wrap
+           ;; character; monospace text always leaves exactly one cell.
+           (limit (if (proportional-text-p buffer)
+                      (- view-width
+                         (object-width (make-letter-object wrap-line-character
+                                                           wrap-line-attribute)))
+                      (1- view-width))))
       (loop :with total-width := 0
             :and physical-line-objects := '()
             :for object := (pop objects)
@@ -516,7 +576,7 @@ what turning a row back into a buffer position needs to know."
                            (push object objects))
                        (return (values (nreverse physical-line-objects) objects :wrapped)))
                       ((and (typep object 'text-object)
-                            (<= view-width (+ total-width (object-width object))))
+                            (< limit (+ total-width (object-width object))))
                        (cond ((< 1 (length (text-object-string object)))
                               (setf objects (nconc (explode-object object) objects)))
                              (t
@@ -591,8 +651,11 @@ Assumes inputs are already reduced (no adjacent mergeable objects)."
                    (drawing-objects-equal objects cache-objects))
         :return t))
 
-(defun remove-drawing-cache-entries-overlapping (entries y height)
-  "Return ENTRIES with every entry whose rows overlap [Y, Y+HEIGHT) removed."
+(defun remove-overlapped-cache-entries (entries y height)
+  "Return ENTRIES without those of the rows that a line drawn at Y, HEIGHT
+rows high, overlaps.  A taller line (larger text, an image) covers the rows
+under it, which no longer show what their entries say: a later line equal
+to one of them would not be drawn.  Pure, to be unit tested without a window."
   (remove-if (lambda (elt)
                (destructuring-bind (cache-y cache-height drawing-objects) elt
                  (declare (ignore drawing-objects))
@@ -602,7 +665,7 @@ Assumes inputs are already reduced (no adjacent mergeable objects)."
 
 (defun invalidate-cache (window y height)
   (setf (drawing-cache window)
-        (remove-drawing-cache-entries-overlapping (drawing-cache window) y height)))
+        (remove-overlapped-cache-entries (drawing-cache window) y height)))
 
 (defun remove-drawing-cache-entries-from (entries y)
   "Return ENTRIES with drawing-cache rows at or below Y removed.
@@ -688,6 +751,9 @@ single object's own height."
   height
   ;; needed by a frontend that draws a text-object letter by letter, to put each letter on it.
   baseline
+  ;; Original runs for frontends that position their own glyphs.
+  objects
+  right-objects
   ;; where each object goes, its own x and top.
   placements
   ;; from an `extend-to-eol-object', if the row holds one. A frontend paints FILL-COLOR first,
@@ -733,6 +799,8 @@ height, so it becomes ROW-FILL-X and ROW-FILL-COLOR."
       (make-row :top top
                 :height height
                 :baseline baseline
+                :objects objects
+                :right-objects right-objects
                 :placements (nreverse placements)
                 :fill-x fill-x
                 :fill-color fill-color))))
@@ -1054,7 +1122,7 @@ to fill LEFT-SIDE-WIDTH and preserve alignment."
   "Split LOGICAL-LINE into the rows line wrapping draws it as, calling FUNCTION with each row's left
 side objects, its objects and a keyword whose value indicates the reason it ended (see
 `separate-objects-by-width'), top to bottom until FUNCTION returns NIL."
-  (let ((objects (create-drawing-objects logical-line))
+  (let ((objects (create-drawing-objects logical-line (proportional-text-p (window-buffer window))))
         (width (- (window-view-width window) left-side-width))
         (side left-side-objects))
     (loop :for first := t :then nil
@@ -1186,7 +1254,7 @@ creating zero temporary letter-objects."
     ;; Early exit if line content unchanged
     (alexandria:when-let ((cached-rows (check-line-fingerprint window y fingerprint)))
       (return-from redraw-logical-line-when-horizontal-scroll cached-rows))
-    (let* ((rows (split-objects-at-virtual-line-breaks (create-drawing-objects logical-line)))
+    (let* ((rows (split-objects-at-virtual-line-breaks (create-drawing-objects logical-line (proportional-text-p (window-buffer window)))))
            (screen-rows)
            (total-height 0))
       ;; the cursor is on one of the rows, scrolling follows it there.
@@ -1268,7 +1336,7 @@ the HEIGHT is the row's height. stops past the view's height."
                                 (incf total (cdr row))
                                 (<= total (window-view-height window)))))
           (nreverse rows))
-        (let* ((rows (split-objects-at-virtual-line-breaks (create-drawing-objects logical-line)))
+        (let* ((rows (split-objects-at-virtual-line-breaks (create-drawing-objects logical-line (proportional-text-p (window-buffer window)))))
                (wrapped (when (rest rows)
                           (wrapped-left-side-objects left-side-objects left-side-width))))
           (loop :for row :in rows
@@ -1380,7 +1448,8 @@ the HEIGHT is the row's height. stops past the view's height."
 
 (defun get-background-color-of-window (window)
   (cond ((typep window 'floating-window)
-         (floating-window-background-color window))
+         (or (floating-window-background-color window)
+             (lem-if:floating-window-background-color (implementation) window)))
         ((eq window (current-window))
          nil)
         ((eq window (window-parent (current-window)))

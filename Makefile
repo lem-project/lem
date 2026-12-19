@@ -20,6 +20,21 @@ sdl2:
 	$(LISP) --load .qlot/setup.lisp \
 		--load scripts/build-sdl2.lisp
 
+# Experimental SDL3 frontend; needs SDL3, SDL3_ttf and SDL3_image.
+sdl3:
+	qlot install
+	-$(MAKE) terminal-lib
+	$(LISP) --load .qlot/setup.lisp \
+		--load scripts/build-sdl3.lisp
+
+# Experimental frontend drawn by Clairn in a window of Stele; needs a checkout
+# of https://github.com/cxxxr/clairn ($CLAIRN, else ~/src/clairn) and SDL3.
+stele:
+	qlot install
+	-$(MAKE) terminal-lib
+	$(LISP) --load .qlot/setup.lisp \
+		--load scripts/build-stele.lisp
+
 sdl2-ncurses:
 	qlot install
 	-$(MAKE) terminal-lib
@@ -88,6 +103,9 @@ endif
 install-sdl2:
 	$(MAKE) install VARIANT=sdl2
 
+install-sdl3:
+	$(MAKE) install VARIANT=sdl3
+
 install-ncurses:
 	$(MAKE) install VARIANT=ncurses
 
@@ -106,6 +124,7 @@ test:
 		--eval '(asdf:test-system "lem-tests")' \
 		--eval '(asdf:test-system "lem-vi-mode")' \
 		--eval '(asdf:test-system "lem-transient")' \
+		--eval '(asdf:test-system "lem-conf-mode")' \
 		--eval '(asdf:test-system "lem-sdl2/tests")' \
 		--quit
 
@@ -160,6 +179,7 @@ lint:
 	.qlot/bin/sblint extensions/scala-mode/lem-scala-mode.asd
 	.qlot/bin/sblint extensions/scheme-mode/lem-scheme-mode.asd
 	.qlot/bin/sblint extensions/shell-mode/lem-shell-mode.asd
+	.qlot/bin/sblint extensions/spell-check/lem-spell-check.asd
 	.qlot/bin/sblint extensions/sql-mode/lem-sql-mode.asd
 	.qlot/bin/sblint extensions/swift-mode/lem-swift-mode.asd
 	.qlot/bin/sblint extensions/terminal/lem-terminal.asd

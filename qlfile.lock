@@ -6,6 +6,14 @@
  (:class qlot/source/ql:source-ql
   :initargs (:%version :latest)
   :version "ql-2024-10-12"))
+("cl-enchant" .
+ (:class qlot/source/ql:source-ql
+  :initargs (:%version :latest)
+  :version "ql-2026-01-01"))
+("cl-charms" .
+ (:class qlot/source/ql:source-ql
+  :initargs (:%version :latest)
+  :version "ql-2026-01-01"))
 ("micros" .
  (:class qlot/source/git:source-git
   :initargs (:remote-url "https://github.com/lem-project/micros.git")
@@ -42,6 +50,14 @@
  (:class qlot/source/git:source-git
   :initargs (:remote-url "https://github.com/cxxxr/jsonrpc.git")
   :version "git-42fa96ec34f6b6be77a6f12f7c4e84f375eff019"))
+("cl-template" .
+ (:class qlot/source/git:source-git
+  :initargs (:remote-url "https://github.com/alpha123/cl-template")
+  :version "git-46193a9a389bb950530e579eae7e6e5a18184832"))
+("webview" .
+ (:class qlot/source/git:source-git
+  :initargs (:remote-url "https://github.com/lem-project/webview.git")
+  :version "git-607daff93e9e716a76c5dbd08c48b5233c96b9a3"))
 ("named-readtables" .
  (:class qlot/source/git:source-git
   :initargs (:remote-url "https://github.com/melisgl/named-readtables.git")
@@ -50,11 +66,15 @@
  (:class qlot/source/git:source-git
   :initargs (:remote-url "https://github.com/lem-project/lem-extension-manager.git")
   :version "git-d467164b0f3e1a479031ec7097fa6fb0cd9d9d09"))
-("webview" .
- (:class qlot/source/git:source-git
-  :initargs (:remote-url "https://github.com/lem-project/webview.git")
-  :version "git-607daff93e9e716a76c5dbd08c48b5233c96b9a3"))
 ("tree-sitter-cl" .
  (:class qlot/source/git:source-git
   :initargs (:remote-url "https://github.com/lem-project/tree-sitter-cl.git")
   :version "git-bfc3471b165856a20c3379f538a00ec256785a44"))
+("cl-objc" .
+ (:class qlot/source/git:source-git
+  :initargs (:remote-url "https://github.com/theangelperalta/cl-objc.git")
+  :version "git-5b59c1643c66700e007637c658cc966b59551839"))
+("cl-sdl3" .
+ (:class qlot/source/git:source-git
+  :initargs (:remote-url "https://github.com/aiffc/cl-sdl3.git")
+  :version "git-47c90b54715aba23752b70d382a3eb310172cd34"))

@@ -357,7 +357,7 @@
                       (with-current-syntax syntax-table
                         (funcall body-function))
                       (funcall body-function))))
-          
+
             (lem/completion-mode:completion-end)
             (remove-hook (window-leave-hook prompt-window) #'exit-prompt)
             (delete-prompt prompt-window)

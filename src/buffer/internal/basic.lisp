@@ -70,8 +70,8 @@
   (move-point point (buffer-end-point (point-buffer point))))
 
 (defun line-offset (point n &optional (charpos 0))
-  "If N is a positive number, move POINT N lines down. If N is a negative number, move POINT N lines up. 
-If the move is successful, return the moved point. Otherwise, if there is no line at the destination, 
+  "If N is a positive number, move POINT N lines down. If N is a negative number, move POINT N lines up.
+If the move is successful, return the moved point. Otherwise, if there is no line at the destination,
 the position of POINT is left as it is and NIL is returned.
 CHARPOS is the offset from the start of the line after the move."
   (cond
@@ -122,8 +122,8 @@ CHARPOS is the offset from the start of the line after the move."
            (decf n (1+ charpos))))))
 
 (defun character-offset (point n)
-  "If N is a positive number, move POINT forward by N characters. If N is a negative number, move POINT backward by N characters. 
-If the move is successful, return the moved point; otherwise, if the destination is beyond the buffer, the position of POINT is 
+  "If N is a positive number, move POINT forward by N characters. If N is a negative number, move POINT backward by N characters.
+If the move is successful, return the moved point; otherwise, if the destination is beyond the buffer, the position of POINT is
 left as it is and NIL is returned."
   (%character-offset point n
                      (lambda (linum line charpos)

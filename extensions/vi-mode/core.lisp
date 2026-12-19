@@ -57,7 +57,7 @@
   (let ((attribute (ensure-attribute 'cursor)))
     (color-to-hex-string (attribute-background-color attribute))))
 
-(defun vi-load-theme-hook () 
+(defun vi-load-theme-hook ()
  (setf *default-cursor-color*  (get-cursor-theme-color)))
 
 (add-hook lem-core:*after-load-theme-hook* 'vi-load-theme-hook)

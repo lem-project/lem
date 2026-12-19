@@ -212,7 +212,7 @@
       (when (string= search-string "")
         (return-from highlight-region nil))
       (with-point ((p start-point))
-        (loop 
+        (loop
           (unless (funcall *isearch-search-forward-function* p search-string end-point)
             (return))
           (when (or (point= start-point p)

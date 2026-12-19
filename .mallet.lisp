@@ -1,7 +1,6 @@
 (:mallet-config
  (:extends :default)
  (:ignore "tests/sample-code/**")
- (:disable :trailing-whitespace)
  (:disable :no-tabs)
  (:disable :needless-let*)
  (:disable :no-ignore-errors)

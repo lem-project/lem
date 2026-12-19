@@ -89,7 +89,7 @@ lem-if:char-pixel-width.")))
          (log:warn "User specified non-existant interface ~A; Using ~A instead.
 Available interfaces: ~A"
                    implementation class classes))
-    
+
     (if class
       (make-instance class)
       (error "No interfaces found (is lem compiled with an interface?)"))))

@@ -44,7 +44,7 @@
 (defun js-prettier (buf)
   "Format a JavaScript buffer with prettier."
   (let ((file (buffer-filename buf)))
-    (uiop:run-program 
+    (uiop:run-program
      (format nil "prettier -w ~a" file)
      :ignore-error-status t))
   (revert-buffer t))

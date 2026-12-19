@@ -721,6 +721,6 @@ pixels, falling back to a cell for a character it has no glyph for."
 (defmethod lem-if:set-font-name ((implementation lem-sdl3/sdl3:sdl3) font-name)
   (lem-sdl3/display:change-font
     (lem-sdl3/display:current-display)
-    (lem-sdl3/font:make-font-config 
+    (lem-sdl3/font:make-font-config
       :latin-normal-file (lem-if:get-font-by-name-and-style font-name "Regular")
       :latin-bold-file (lem-if:get-font-by-name-and-style font-name "Bold"))))

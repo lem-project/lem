@@ -8,8 +8,8 @@
         do (funcall fun c)))
 
 (defun generate-table (file code)
-  (with-open-file (out file 
-                       :direction :output 
+  (with-open-file (out file
+                       :direction :output
                        :if-exists :supersede)
     (map-bytes
      (lambda (&rest x)

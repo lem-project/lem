@@ -36,7 +36,7 @@
 - `name`: You can supply a detailed name.  The command name is used by default.
 
 - `output-callback`: if `output-callback-type` is `:process-input`, then `output-callback`
-  must be a function with the lambda list `(process string)`.  Otherwise, it must only take 
+  must be a function with the lambda list `(process string)`.  Otherwise, it must only take
   a single argument (string).  This is called whenever the process sends input to its stdout.
   The process output can also be retrieved by `lem-process:get-process-output-string`.
 

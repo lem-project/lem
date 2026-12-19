@@ -7,11 +7,11 @@
   ;; 1. The Commutativity Check (Does order matter?)
   (ok (not (= (lem-core::mix-hashes 1 2 3)
               (lem-core::mix-hashes 3 2 1))))
-  
+
   ;; 2. The Cancellation Check (Do duplicate values erase each other?)
   (ok (not (= (lem-core::mix-hashes 42 42)
               (lem-core::mix-hashes 0))))
-  
+
   ;; 3. Type Safety Check (Does it always evaluate to a raw machine integer?)
   (ok (typep (lem-core::mix-hashes "string" 100 'some-symbol '(:keyword 5))
              'integer)))

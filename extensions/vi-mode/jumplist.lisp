@@ -109,10 +109,10 @@
                                   (delete-point point)
                                   t))
                         :count 1)))
-    
+
     ;; Keep only *max-jumplist-size* points (including `current`)
     (delete-exceeded-elements history (1- *max-jumplist-size*))
-    
+
     point))
 
 (defun jumplist-history-back (jumplist)
@@ -122,10 +122,10 @@
       (when (zerop index)
         (setf current (copy-point (current-point) :left-inserting))
         (setf enter-jumplist-navigating-mode-p t))
-      
+
       (ignore-some-conditions (jumplist-invalid-index)
         (multiple-value-bind (point new-index)
-          
+
             (if enter-jumplist-navigating-mode-p
                 (progn
                   ;; Ensure (current-point) is the first element of jumplist-history.
@@ -134,11 +134,11 @@
                   (jumplist-find-backward jumplist (+ 2 index)))
                 (progn
                   (jumplist-find-backward jumplist (1+ index))))
-          
+
           ;; Update the value of jumplist-index, making the jumplist-stack-pointer points current.
           (setf index new-index)
-          
-          point)) 
+
+          point))
       )))
 
 (defun jumplist-history-next (jumplist)

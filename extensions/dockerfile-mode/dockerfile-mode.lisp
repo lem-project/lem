@@ -38,7 +38,7 @@
             ;; strings
             (make-tm-string-region "\"")
             (make-tm-string-region "'")
-            
+
             ;; commands / keywords
             (make-tm-match (tokens :word-boundary *docker-keywords*) :name 'syntax-keyword-attribute)
 

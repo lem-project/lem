@@ -12,6 +12,8 @@ make ncurses       # Terminal version
 # Development
 qlot install       # Install dependencies
 make test          # Run tests
+make mallet        # Lint with mallet (rules in .mallet.lisp; install the
+                   # release that .github/workflows/test.yml uses)
 ```
 
 ## Project Structure

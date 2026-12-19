@@ -1,15 +1,3 @@
-;;; Configuration of mallet (https://github.com/cxxxr/mallet), the linter
-;;; that `make mallet` and CI run.
-;;;
-;;; Lem starts from mallet's :default preset with every rule disabled that
-;;; the code base still violates.  To enable one of them, remove its line
-;;; below and fix what `make mallet` then lists (`make mallet
-;;; MALLET='mallet --fix'` fixes trailing-whitespace, missing-final-newline,
-;;; unused-local-nicknames and unused-imported-symbols).  `--none` or
-;;; `--enable` on the command line do not show them: `--none` drops this
-;;; file, :ignore included, and a rule disabled here stays disabled.  The
-;;; counts are those of mallet 0.9.3 on MALLET_TARGETS of the Makefile.
-
 (:mallet-config
  (:extends :default)
  ;; Inputs of the indentation and syntax tests, not code of Lem.

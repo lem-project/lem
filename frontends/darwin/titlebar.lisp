@@ -1,7 +1,11 @@
 (defpackage :lem-darwin/titlebar
   (:use :cl)
   (:export :set-transparent-titlebar
-           :titlebar-metrics))
+           :titlebar-metrics
+           :window-origin
+           :double-click-action
+           :perform-titlebar-double-click
+           :dispatch-titlebar-double-click))
 (in-package :lem-darwin/titlebar)
 
 ;;; A Cocoa window whose title bar is drawn by the frontend, as Zed's is.
@@ -18,6 +22,14 @@
 ;;; comes back by value, which plain CFFI calls cannot take; libffi can,
 ;;; and cl-objc brings it in, so this is for macOS on arm64 only, as
 ;;; cl-objc is.  Elsewhere these do nothing.
+;;;
+;;; A double-click on the window's own title bar zooms or minimizes it, as
+;;; the user chose in System Settings.  The frontend's bar is the window's
+;;; content, so macOS does not do that there: the frontend does it, with
+;;; dispatch-titlebar-double-click, as Zed does.  It is queued on the main
+;;; dispatch queue, not run while the caller waits: macOS animates a zoom
+;;; in a loop of its own on the main thread, and the frontend redraws each
+;;; step of it with its editor thread, which must not be the one waiting.
 
 #+(and darwin arm64)
 (progn
@@ -25,6 +37,12 @@
 (cffi:defcstruct ns-point (x :double) (y :double))
 (cffi:defcstruct ns-size (width :double) (height :double))
 (cffi:defcstruct ns-rect (origin (:struct ns-point)) (size (:struct ns-size)))
+(cffi:defcstruct queued-double-click
+  "What dispatch-titlebar-double-click hands to the main dispatch queue."
+  (nswindow :pointer)
+  (has-origin :int)
+  (x :double)
+  (y :double))
 
 (defconstant +full-size-content-view+ (ash 1 15)
   "NSWindowStyleMaskFullSizeContentView.")
@@ -103,6 +121,93 @@ Returns true, or NIL if NSWINDOW is null or the change fails."
         (log:error "Failed to change the window's title bar: ~A" e)
         nil))))
 
+(defun ns-string (string)
+  "Return an autoreleased NSString holding STRING."
+  (cffi:foreign-funcall "objc_msgSend"
+                        :pointer (cffi:foreign-funcall "objc_getClass" :string "NSString" :pointer)
+                        :pointer (selector "stringWithUTF8String:")
+                        :string string
+                        :pointer))
+
+(defun user-default (key)
+  "Return the string user default KEY, from the application's domain or
+the global one, or NIL if it is unset."
+  (let* ((defaults (cffi:foreign-funcall "objc_msgSend"
+                                         :pointer (cffi:foreign-funcall "objc_getClass"
+                                                                        :string "NSUserDefaults"
+                                                                        :pointer)
+                                         :pointer (selector "standardUserDefaults")
+                                         :pointer))
+         (value (cffi:foreign-funcall "objc_msgSend"
+                                      :pointer defaults
+                                      :pointer (selector "stringForKey:")
+                                      :pointer (ns-string key)
+                                      :pointer)))
+    (unless (cffi:null-pointer-p value)
+      (cffi:foreign-funcall "objc_msgSend"
+                            :pointer value
+                            :pointer (selector "UTF8String")
+                            :string))))
+
+(defun perform-titlebar-double-click (nswindow)
+  "Do to NSWINDOW what a double-click on its title bar does, as the user
+set it in System Settings (see double-click-action): zoom it, minimize it
+or nothing.  Nothing in full screen, where the window has no title bar, as
+macOS does.  Must be called on the main thread.  Returns the action, or NIL
+if there is none, NSWINDOW is null or it fails."
+  (unless (null-window-p nswindow)
+    (handler-case
+        (let* ((action (and (titlebar-metrics nswindow)
+                            (double-click-action (user-default "AppleActionOnDoubleClick"))))
+               (selector-name (case action
+                                (:zoom "performZoom:")
+                                (:minimize "performMiniaturize:"))))
+          (when selector-name
+            (cffi:foreign-funcall "objc_msgSend"
+                                  :pointer nswindow
+                                  :pointer (selector selector-name)
+                                  :pointer (cffi:null-pointer)
+                                  :void))
+          action)
+      (error (e)
+        (log:error "Failed to act on a double-click on the title bar: ~A" e)
+        nil))))
+
+(cffi:defcallback titlebar-double-click-on-main-thread :void ((queued :pointer))
+  ;; A dispatch_async_f work function; QUEUED and the window it holds, which
+  ;; is retained, are dispatch-titlebar-double-click's.
+  (cffi:with-foreign-slots ((nswindow has-origin x y) queued (:struct queued-double-click))
+    (unwind-protect
+         ;; The window may have moved after the release was handled, if
+         ;; macOS applied a drag of it late: then the press was a drag.
+         (if (and (plusp has-origin)
+                  (not (equal (list x y) (window-origin nswindow))))
+             (log:debug "No title bar double-click: the window moved")
+             (perform-titlebar-double-click nswindow))
+      (cffi:foreign-funcall "CFRelease" :pointer nswindow :void)
+      (cffi:foreign-free queued))))
+
+(defun dispatch-titlebar-double-click (nswindow &optional press-origin)
+  "Queue perform-titlebar-double-click for NSWINDOW on the main dispatch
+queue and return at once.  PRESS-ORIGIN, as window-origin gave it at the
+second press, if given: nothing is done if the window is elsewhere by the
+time it runs.  Safe to call from any thread; NSWINDOW is retained until it
+runs.  Returns true, or NIL if NSWINDOW is null."
+  (unless (null-window-p nswindow)
+    (let ((queued (cffi:foreign-alloc '(:struct queued-double-click))))
+      (cffi:with-foreign-slots ((has-origin x y) queued (:struct queued-double-click))
+        (setf has-origin (if press-origin 1 0)
+              x (if press-origin (float (first press-origin) 1d0) 0d0)
+              y (if press-origin (float (second press-origin) 1d0) 0d0)))
+      (setf (cffi:foreign-slot-value queued '(:struct queued-double-click) 'nswindow)
+            (cffi:foreign-funcall "CFRetain" :pointer nswindow :pointer))
+      (cffi:foreign-funcall "dispatch_async_f"
+                            :pointer (cffi:foreign-symbol-pointer "_dispatch_main_q")
+                            :pointer queued
+                            :pointer (cffi:callback titlebar-double-click-on-main-thread)
+                            :void)
+      t)))
+
 (defun titlebar-metrics (nswindow)
   "Return the height in points of NSWINDOW's title bar and how far its
 controls reach from the window's left edge, in points, or NIL if NSWINDOW
@@ -121,6 +226,19 @@ main thread."
         (log:error "Failed to measure the window's title bar: ~A" e)
         nil))))
 
+(defun window-origin (nswindow)
+  "Return where NSWINDOW is on the screen, as the list (X Y) of its frame's
+origin in points, or NIL if NSWINDOW is null.  Read from the window itself,
+so that it is right even before SDL has heard that the window moved.  Must
+be called on the main thread."
+  (unless (null-window-p nswindow)
+    (handler-case
+        (multiple-value-bind (x y) (send-rect nswindow "frame")
+          (list x y))
+      (error (e)
+        (log:error "Failed to read the window's frame: ~A" e)
+        nil))))
+
 ) ; end #+(and darwin arm64) progn
 
 #-(and darwin arm64)
@@ -133,4 +251,25 @@ main thread."
   "No-op: a transparent title bar is only supported on macOS (arm64)."
   (declare (ignore nswindow))
   nil)
+(defun perform-titlebar-double-click (nswindow)
+  "No-op: a transparent title bar is only supported on macOS (arm64)."
+  (declare (ignore nswindow))
+  nil)
+(defun dispatch-titlebar-double-click (nswindow &optional press-origin)
+  "No-op: a transparent title bar is only supported on macOS (arm64)."
+  (declare (ignore nswindow press-origin))
+  nil)
+(defun window-origin (nswindow)
+  "NIL: a Cocoa window's frame is only read on macOS (arm64)."
+  (declare (ignore nswindow))
+  nil)
 )
+
+(defun double-click-action (setting)
+  "Return what a double-click on a window's title bar does for SETTING,
+the AppleActionOnDoubleClick user default, or NIL if it is unset: :zoom,
+:minimize, or NIL for nothing.  Unset, macOS zooms."
+  (cond ((null setting) :zoom)
+        ((member setting '("Maximize" "Fill" "Zoom") :test #'string-equal) :zoom)
+        ((string-equal setting "Minimize") :minimize)
+        (t nil)))

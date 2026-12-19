@@ -92,6 +92,7 @@
    :set-window-icon
    :set-window-minimum-size
    :get-window-title
+   :window-position
    :set-window-title
    :window-fullscreen-p
    :set-window-fullscreen
@@ -835,6 +836,12 @@ coordinates."
 (defun set-window-icon (window surface)
   "Use SURFACE (a SURFACE struct) as WINDOW's icon."
   (sdl3:set-window-icon window (surface-pointer surface)))
+
+(defun window-position (window)
+  "Return where WINDOW is on the screen as SDL last heard, as the list (X Y)
+of its top-left corner, or NIL if SDL cannot tell."
+  (multiple-value-bind (ok x y) (sdl3:get-window-position window)
+    (and ok (integerp x) (integerp y) (list x y))))
 
 (defun get-window-title (window)
   "Return WINDOW's title."

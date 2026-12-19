@@ -217,6 +217,46 @@ anything. Keep the list short enough to read before each commit.
 - **Origin:** macOS gives a window its title bar back when it leaves full
   screen, which left the chrome's title bar under a native one.
 
+### Double-clicking the SDL3 title bar on macOS
+- **Trigger:** a change to `frontends/darwin/titlebar.lisp`, to
+  `frontends/sdl3/ui-titlebar.lisp` or to how chrome gets mouse presses
+  (`chrome-mouse-event`).
+- **Check:** with the title bar shown in place of the native one (the
+  window's style mask has NSWindowStyleMaskFullSizeContentView), double-click
+  an empty part of it and confirm the window zooms (or minimizes, as System
+  Settings says), and double-click its project name and confirm it does not.
+  With `lem-sdl3::*log-live-resize-timing*` true, confirm each step of the
+  zoom's animation is "drawn", as for an Option-click on the green button,
+  not shown as the last frame.
+  Hold the second press of a double-click on the bar, move the window
+  meanwhile (drag it, or `setFrameOrigin:` from a probe on the main
+  thread), release, and confirm the window does not zoom.
+  Drag the window by the bar, release, and click the bar again at once:
+  confirm it does not zoom (SDL counts that click as the second only if
+  the drag took less than the double-click time).
+  Then double-click the empty bar right after such a drag, and with
+  another app frontmost: confirm both zoom.
+  Quadruple-click the empty bar: confirm it zooms once, not back again.
+- **Origin:** the bar is the window's content, so macOS does not act on a
+  double-click there, and Lem did not either: double-clicking it did nothing.
+  The first fix zoomed from the editor thread and waited for it, so the
+  editor could not draw the animation's steps, which showed the stale frame.
+  A review then found that a double-click whose second press drags the
+  window could still zoom: the mouse does not move in the window as it
+  drags it, and SDL may tell of the move after the release.
+  The next found that only the second press was looked at: a drag of the
+  window, or a click on a button, followed at once by a click zoomed it.
+  Requiring a plain first click for that then broke double-clicks right
+  after a drag, which SDL counts as a third press, and ones whose first
+  press macOS kept to activate the window.
+  Arming that second press alone then zoomed after a click into the editor
+  and one on the bar, and the third press of a run, taken as a new first
+  click, made a quadruple-click zoom twice. macOS did pass both presses
+  with another app frontmost, so a press with none seen before is no
+  double-click.
+  Known limit: if macOS tells Lem of a drag of the window only after Lem
+  queued the zoom, it still zooms.
+
 ### SDL3 windows without modelines
 - **Trigger:** a change to how windows are laid out or separated when
   `implementation-modeline-per-window-p` is false (`src/frame.lisp`,

@@ -5,8 +5,7 @@
   (:import-from :lem-lsp-base/type
                 :make-lsp-map)
   (:import-from :lem-lsp-base/converter
-                :convert-to-json
-                :convert-from-json)
+                :convert-to-json)
   (:export :with-mock-lsp-server
            :make-test-document
            :setup-completion-responses

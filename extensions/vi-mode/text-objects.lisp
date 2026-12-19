@@ -8,7 +8,6 @@
                 :text-object-abort)
   (:import-from :lem-vi-mode/visual
                 :visual
-                :visual-p
                 :visual-char-p
                 :visual-range
                 :vi-visual-char)

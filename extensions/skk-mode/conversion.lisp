@@ -1,7 +1,6 @@
 (defpackage :lem-skk-mode/conversion
   (:use :cl :lem)
   (:import-from :lem-skk-mode/state
-                :skk-state
                 :skk-input-mode
                 :skk-preedit
                 :skk-henkan-mode-p
@@ -12,15 +11,13 @@
                 :skk-candidates
                 :skk-candidate-index
                 :get-skk-state
-                :clear-skk-state
-                :reset-skk-state)
+                :clear-skk-state)
   (:import-from :lem-skk-mode/romaji
                 :romaji-to-hiragana
                 :romaji-to-katakana
                 :hiragana-to-katakana)
   (:import-from :lem-skk-mode/dictionary
-                :lookup-candidates
-                :load-skk-dictionary)
+                :lookup-candidates)
   (:export :process-skk-char
            :start-henkan
            :next-candidate

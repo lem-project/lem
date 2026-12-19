@@ -5,7 +5,6 @@
   (:import-from :lem-fake-interface
                 :with-fake-interface)
   (:import-from :lem/listener-mode
-                :listener-mode
                 :input-start-point
                 :listener-set-prompt-function
                 :listener-check-input-function

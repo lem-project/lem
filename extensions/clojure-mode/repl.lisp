@@ -2,17 +2,12 @@
   (:use :cl :lem :lem-clojure-mode)
   (:import-from :lem-clojure-mode/nrepl-client
                 :*nrepl-connection*
-                :nrepl-connection-session
                 :nrepl-connect
                 :nrepl-disconnect
                 :nrepl-connected-p
                 :check-nrepl-connection
                 :nrepl-eval
-                :nrepl-interrupt
-                :nrepl-response-value
-                :nrepl-response-out
-                :nrepl-response-err
-                :nrepl-response-exception)
+                :nrepl-interrupt)
   (:export :clojure-repl-mode
            :*clojure-repl-mode-hook*
            :*clojure-repl-mode-keymap*

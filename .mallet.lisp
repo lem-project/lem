@@ -4,7 +4,6 @@
  (:disable :no-tabs)
  (:disable :needless-let*)
  (:disable :no-ignore-errors)
- (:disable :unused-imported-symbols)
  (:disable :unused-variables)
  (:disable :asdf-component-strings)
  (:disable :missing-else)

@@ -2,8 +2,7 @@
   (:use :cl
         :lem
         :rove)
-  (:import-from :lem-fake-interface
-                :with-fake-interface))
+  (:import-from :lem-fake-interface))
 (in-package :lem-tests/self-insert-command)
 
 (defun execute-self-insert (&rest key-seq)

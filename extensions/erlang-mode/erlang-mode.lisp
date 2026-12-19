@@ -1,7 +1,6 @@
 (defpackage :lem-erlang-mode
   (:use :cl :lem :lem/language-mode :lem/language-mode-tools)
-  (:import-from #:ppcre
-                #:parse-string)
+  (:import-from #:ppcre)
   (:export :*erlang-mode-hook*
            :erlang-mode
            :*erlang-syntax-table*

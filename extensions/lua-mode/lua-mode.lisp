@@ -4,7 +4,7 @@
         :lem/completion-mode
         :lem/language-mode
         :lem/language-mode-tools)
-  (:import-from :lem/tmlanguage :load-tmlanguage)
+  (:import-from :lem/tmlanguage)
   (:export :*lua-mode-hook* :lua-mode))
 
 (in-package :lem-lua-mode)

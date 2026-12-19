@@ -1,10 +1,7 @@
 (defpackage :lem-clojure-mode/commands
   (:use :cl :lem :lem-clojure-mode)
   (:import-from :lem-clojure-mode/nrepl-client
-                :*nrepl-connection*
-                :nrepl-connected-p
                 :check-nrepl-connection
-                :nrepl-eval
                 :nrepl-eval-sync
                 :nrepl-response-value
                 :nrepl-response-out

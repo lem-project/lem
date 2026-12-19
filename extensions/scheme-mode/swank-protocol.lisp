@@ -1,8 +1,6 @@
 (defpackage lem-scheme-mode.swank-protocol
   (:use :cl :lem-scheme-mode.errors)
-  (:import-from :trivial-types
-                :association-list
-                :proper-list)
+  (:import-from :trivial-types)
   (:export :connection
            :connection-hostname
            :connection-port

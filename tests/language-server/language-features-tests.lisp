@@ -5,7 +5,6 @@
         :lem-tests/language-server/utils
         :lem-tests/language-server/test-utils)
   (:import-from :lem-lsp-base/converter
-                :convert-to-json
                 :convert-from-json))
 (in-package :lem-tests/language-server/language-features-tests)
 

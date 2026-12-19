@@ -3,14 +3,12 @@
   (:import-from :lem-clojure-mode
                 :*clojure-syntax-table*
                 :clojure-calc-indent
-                :clojure-current-namespace
                 :clojure-guess-namespace
                 :clojure-set-indentation
                 :clojure-get-indentation)
   (:import-from :lem-clojure-mode/bencode
                 :bencode-encode
-                :bencode-decode
-                :bencode-error)
+                :bencode-decode)
   (:import-from :lem-clojure-mode/nrepl-client
                 :make-nrepl-message
                 :generate-message-id

@@ -2,15 +2,6 @@
 
 (defvar *active-modes*)
 
-(defun virtual-text-runs (spec)
-  "An overlay's :before-string / :after-string / :display as a list of (string attribute) runs.
-SPEC is a bare string, a single (string attribute) pair, or a list of such pairs"
-  (cond ((stringp spec) (list (list spec nil)))
-        ((not (consp spec)) nil)
-        ((stringp (first spec)) (list (list (first spec) (second spec))))
-        (t (loop :for (run-string run-attribute) :in spec
-                 :collect (list run-string run-attribute)))))
-
 ;; it is important to distinguish between different kinds of lines in the codebase.
 ;; - line: a buffer line
 ;; - logical-line: a line that may contain folded text, including text that originally contains multiple lines. this structure doesnt concern itself with the width of the editor. one
@@ -77,6 +68,15 @@ source range. used for resolving cursor click position."
 
 (defmethod item-attribute ((item logical-extend-to-eol))
   nil)
+
+(defun virtual-text-runs (spec)
+  "An overlay's :before-string / :after-string / :display as a list of (string attribute) runs.
+SPEC is a bare string, a single (string attribute) pair, or a list of such pairs"
+  (cond ((stringp spec) (list (list spec nil)))
+        ((not (consp spec)) nil)
+        ((stringp (first spec)) (list (list (first spec) (second spec))))
+        (t (loop :for (run-string run-attribute) :in spec
+                 :collect (list run-string run-attribute)))))
 
 (defun overlay-within-point-p (overlay point)
   (or (point<= (overlay-start overlay)

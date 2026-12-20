@@ -566,8 +566,8 @@
                            ;;  (if macro expanded result is string literal,
                            ;;   we decode escape sequence characters (\n \t).)
                            (with-input-from-string (in string)
-                             (if (eql (peek-char t in nil) #\")
-                                 (setf string (lem-scheme-mode.swank-protocol::read-string in))))
+                             (when (eql (peek-char t in nil) #\")
+                               (setf string (lem-scheme-mode.swank-protocol::read-string in))))
 
                            (let ((buffer (make-buffer "*scheme-macroexpand*")))
                              (with-buffer-read-only buffer nil

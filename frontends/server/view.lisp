@@ -120,6 +120,6 @@ pixels. As in `move-view', passing no pixel size clears any earlier one."
                                      (when (typep buffer 'lem:html-buffer)
                                        (lem:html-buffer-html buffer))))
       (yason:encode-object-element "border" (view-border view))
-      (yason:encode-object-element "border_shape" (if (view-border-shape view)
-                                                      (string-downcase (view-border-shape view)))))))
+      (yason:encode-object-element "border_shape" (when (view-border-shape view)
+                                                    (string-downcase (view-border-shape view)))))))
 

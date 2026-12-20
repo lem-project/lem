@@ -311,7 +311,7 @@ nothing. Can be called from any thread."
         (display:with-renderer (display)
           ;; always send :desktop over :fullscreen due to weird bugs on macOS
           (sdl2:set-window-fullscreen (display:display-window display)
-                                      (if fullscreen-p :desktop)))))))
+                                      (when fullscreen-p :desktop)))))))
 
 (defmethod lem-if:maximize-frame ((implementation sdl2))
   (with-debug ("lem-if:maximize-frame")

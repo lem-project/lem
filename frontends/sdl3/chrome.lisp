@@ -369,7 +369,7 @@ while it drags over chrome."
                        (integerp clicks)
                        (<= 2 clicks))
             (setf (surface-last-click other) :spoiled)))))
-    (when (and surface (window-drag-p surface kind x y button))
+    (when (and surface (window-drag-p display surface kind x y button))
       ;; The window is dragged: the press is no click (its :down already
       ;; left no click to start a double-click with), and the surface hears
       ;; no more of it.
@@ -390,17 +390,35 @@ while it drags over chrome."
                             (apply #'surface-double-click surface double-click))))
         t))))
 
-(defun window-drag-p (surface kind x y button)
+(defun window-drag-p (display surface kind x y button)
   "Return true if the mouse event KIND at X, Y on SURFACE, with BUTTON, is
 the motion that takes SURFACE's left press past +double-click-slop+ and the
-surface started dragging the window for it (see surface-drag-window)."
+surface started dragging the window for it (see surface-drag-window).  An
+overlay that does not hands the press to the surface under it on DISPLAY,
+as a modal dialog over the title bar does: the window still drags from it."
   (let ((press (surface-press surface)))
     (and (eq kind :motion)
          button
          press
          (eq surface *captured-surface*)
          (not (near-point-p press x y))
-         (surface-drag-window surface (first press) (second press)))))
+         (or (surface-drag-window surface (first press) (second press))
+             (and (eq :overlay (surface-side surface))
+                  (multiple-value-bind (origin-x origin-y) (surface-origin surface display)
+                    (multiple-value-bind (under under-x under-y)
+                        (surface-under-overlays display
+                                                (+ origin-x (first press))
+                                                (+ origin-y (second press)))
+                      (and under (surface-drag-window under under-x under-y)))))))))
+
+(defun surface-under-overlays (display pixel-x pixel-y)
+  "Return the topmost surface other than an overlay under PIXEL-X, PIXEL-Y
+on DISPLAY and the point's position from its top-left corner, or NIL."
+  (loop :for (surface x y width height) :in (reverse (surface-rects *surfaces* display))
+        :when (and (not (eq :overlay (surface-side surface)))
+                   (<= x pixel-x) (< pixel-x (+ x width))
+                   (<= y pixel-y) (< pixel-y (+ y height)))
+          :return (values surface (- pixel-x x) (- pixel-y y))))
 
 (defun near-point-p (point x y)
   "Return true if X, Y is within +double-click-slop+ of POINT, a list that

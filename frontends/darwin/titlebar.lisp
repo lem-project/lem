@@ -191,12 +191,10 @@ thread.  Returns true, or NIL if NSWINDOW is null or it fails."
                                             :pointer)))
           ;; Once per class, and not for one that inherits the replacement
           ;; already, as a subclass made later of a replaced one does: its
-          ;; method before would be the replacement itself.
-          (unless (cffi:pointer-eq (cffi:foreign-funcall "class_getMethodImplementation"
-                                                         :pointer class
-                                                         :pointer (selector "mouseDownCanMoveWindow")
-                                                         :pointer)
-                                   (cffi:callback view-can-move-window))
+          ;; method before would be the replacement itself.  Known by the
+          ;; registry, not the callback's address, which a reload of this
+          ;; file changes.
+          (unless (replaced-implementation class)
             (push (cons class (cffi:foreign-funcall "class_getMethodImplementation"
                                                     :pointer class
                                                     :pointer (selector "mouseDownCanMoveWindow")

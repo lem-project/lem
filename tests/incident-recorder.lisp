@@ -18,9 +18,12 @@
   ;; Each test gets its own incident directory and recorder state, and only
   ;; the recorder on *error-report-hook*, so that running the tests inside a
   ;; Lem leaves its incidents and its hooks as they were.
+  ;; The temporary directory is given by its truename: on macOS it is under
+  ;; /var, a link to /private/var, and DIRECTORY returns truenames, so the
+  ;; paths the recorder returns must be truenames too to compare EQUAL.
   (let* ((directory (uiop:ensure-directory-pathname
                      (merge-pathnames (format nil "lem-incident-test-~36R/" (random (expt 36 8)))
-                                      (uiop:temporary-directory))))
+                                      (truename (uiop:temporary-directory)))))
          (ir:*incident-directory* directory)
          (ir:*incident-recording-enabled* t)
          (lem:*error-report-hook* '())

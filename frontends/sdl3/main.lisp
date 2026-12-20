@@ -502,7 +502,7 @@ updated once for all of them (see update-window)."
     ;; A press that moves the window, such as a drag of the title bar, is
     ;; no double-click.
     (event:+window-moved+
-     (chrome:cancel-double-click (window-origin display)))
+     (chrome:cancel-double-click))
     ;; SDL sends this with every resize, and also when the backing pixel
     ;; size changes without one: most notably when the window moves between
     ;; displays with different DPI (Retina <-> standard).

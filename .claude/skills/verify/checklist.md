@@ -254,8 +254,13 @@ anything. Keep the list short enough to read before each commit.
   click, made a quadruple-click zoom twice. macOS did pass both presses
   with another app frontmost, so a press with none seen before is no
   double-click.
-  Known limit: if macOS tells Lem of a drag of the window only after Lem
-  queued the zoom, it still zooms.
+  Quintuple-click it, holding the third press until the zoom ran: confirm
+  it zooms once, not back again.
+  Known limits: if macOS tells Lem of a drag of the window only after Lem
+  queued the zoom, it still zooms (#2643). After a double-click, a press of
+  the same run of SDL's clicks that drags the window does not end the run:
+  a double-click right after such a drag, if all of it came within the
+  double-click time, does not zoom (#2651).
 
 ### SDL3 windows without modelines
 - **Trigger:** a change to how windows are laid out or separated when

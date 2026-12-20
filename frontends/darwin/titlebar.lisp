@@ -5,8 +5,7 @@
            :window-origin
            :double-click-action
            :perform-titlebar-double-click
-           :dispatch-titlebar-double-click
-           :*titlebar-double-click-hook*))
+           :dispatch-titlebar-double-click))
 (in-package :lem-darwin/titlebar)
 
 ;;; A Cocoa window whose title bar is drawn by the frontend, as Zed's is.
@@ -31,13 +30,6 @@
 ;;; dispatch queue, not run while the caller waits: macOS animates a zoom
 ;;; in a loop of its own on the main thread, and the frontend redraws each
 ;;; step of it with its editor thread, which must not be the one waiting.
-
-(defvar *titlebar-double-click-hook* nil
-  "A function called on the main thread after a queued title bar
-double-click acted (see dispatch-titlebar-double-click), with the action it
-took (see double-click-action) and the window's origin then (see
-window-origin), or NIL.  A frontend sets it to tell a move of the window by
-a zoom from a drag.")
 
 #+(and darwin arm64)
 (progn
@@ -191,12 +183,7 @@ if there is none, NSWINDOW is null or it fails."
          (if (and (plusp has-origin)
                   (not (equal (list x y) (window-origin nswindow))))
              (log:debug "No title bar double-click: the window moved")
-             (let ((action (perform-titlebar-double-click nswindow)))
-               (when (and action *titlebar-double-click-hook*)
-                 (handler-case
-                     (funcall *titlebar-double-click-hook* action (window-origin nswindow))
-                   (error (e)
-                     (log:error "Failed to run the title bar double-click hook: ~A" e))))))
+             (perform-titlebar-double-click nswindow))
       (cffi:foreign-funcall "CFRelease" :pointer nswindow :void)
       (cffi:foreign-free queued))))
 

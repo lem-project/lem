@@ -274,7 +274,46 @@ window being at WINDOW-ORIGIN."
         (count-is 5 "even when the double-click moved the window")
         (click display 100 :window-origin '(40 0))
         (click display 100 :clicks 2 :window-origin '(40 0))
-        (count-is 6 "until a new run of presses")))))
+        (count-is 6 "until a new run of presses")
+        ;; The zoom runs while the third press is down: SDL tells that the
+        ;; window moved between its :down and its :up.
+        (click display 100 :window-origin '(40 0))
+        (click display 100 :clicks 2 :window-origin '(40 0))
+        (count-is 7 "a quintuple-click starts with a double-click")
+        (mouse display :down 100 :clicks 3 :window-origin '(40 0))
+        (chrome:cancel-double-click)
+        (mouse display :up 100 :window-origin '(0 0))
+        (click display 100 :clicks 4)
+        (click display 100 :clicks 5)
+        (count-is 7 "and the window moving under its third press makes no other")
+        ;; The zoom moved the bar from under the pointer: the third press
+        ;; lands on the editor.
+        (click display 100)
+        (click display 100 :clicks 2)
+        (count-is 8 "another quintuple-click starts with a double-click")
+        (mouse display :down 100 :y 300 :clicks 3)
+        (mouse display :up 100 :y 300)
+        (click display 100 :clicks 4)
+        (click display 100 :clicks 5)
+        (count-is 8 "and its third press on the editor makes no other")
+        ;; A new run that starts on the editor: SDL counts its presses on
+        ;; through those on the bar.
+        (mouse display :down 100 :y 300)
+        (mouse display :up 100 :y 300)
+        (click display 100 :clicks 2)
+        (click display 100 :clicks 3)
+        (count-is 9 "a new run started on the editor ends a spent one")
+        ;; A press of the spent run drags the window, all within SDL's
+        ;; double-click time: the run stays spent (see chrome-mouse-event).
+        (mouse display :down 100 :clicks 4)
+        (chrome:cancel-double-click)
+        (mouse display :up 100 :window-origin '(40 0))
+        (click display 100 :clicks 5 :window-origin '(40 0))
+        (click display 100 :clicks 6 :window-origin '(40 0))
+        (count-is 9 "a spent run stays spent through a drag of the window")
+        (click display 100 :window-origin '(40 0))
+        (click display 100 :clicks 2 :window-origin '(40 0))
+        (count-is 10 "until a new run of presses")))))
 
 (deftest a-double-click-needs-its-first-press
   (let ((chrome::*surfaces* '())

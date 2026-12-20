@@ -298,10 +298,14 @@ button is also told to the surface with surface-double-click, if both
 presses were on the surface, close together, and neither dragged or moved
 the window: WINDOW-ORIGIN, where the window is on the screen at a :down or
 :up, in any unit, was the same throughout, and cancel-double-click was not
-called, as it is when the window moves.  A press on a
-surface is that surface's until the button is released, as is everything the
-mouse does meanwhile; a press on the editor stays the editor's, even while it
-drags over chrome."
+called, as it is when the window moves.  After a double-click, no press of
+the same run of presses (CLICKS 2 or more) makes another, whatever it did:
+the zoom of the double-click may move the window under the next press, and
+SDL's run ends at a press counted 1 anyway, which a drag of the window,
+being longer than the double-click time, nearly always comes before.  A
+press on a surface is that surface's until the button is released, as is
+everything the mouse does meanwhile; a press on the editor stays the
+editor's, even while it drags over chrome."
   (multiple-value-bind (surface x y)
       (if *captured-surface*
           (multiple-value-bind (origin-x origin-y) (surface-origin *captured-surface* display)
@@ -320,11 +324,18 @@ drags over chrome."
         (lem:send-event (lambda () (surface-mouse-event left :leave nil nil nil)))))
     (setf *hovered-surface* surface)
     (when (eq kind :down)
-      ;; A press elsewhere comes between the clicks of this surface.
+      ;; A press elsewhere comes between the clicks of this surface.  A
+      ;; spent run stays spent while the presses go on (CLICKS 2 or more):
+      ;; the zoom of a double-click can move the bar from under the pointer,
+      ;; and the run's next press lands elsewhere.  A press that starts a
+      ;; new run ends it.
       (dolist (other *surfaces*)
         (unless (eq other surface)
-          (setf (surface-press other) nil
-                (surface-last-click other) :spoiled))))
+          (setf (surface-press other) nil)
+          (unless (and (eq (surface-last-click other) :spent)
+                       (integerp clicks)
+                       (<= 2 clicks))
+            (setf (surface-last-click other) :spoiled)))))
     (let ((double-click
             (and surface (note-double-click surface kind x y button clicks window-origin))))
       (case kind
@@ -361,7 +372,11 @@ arguments of surface-double-click after SURFACE, else NIL."
                                (near-point-p last x y)
                                (equal (third last) window-origin))
                           :second))))
-       (setf (surface-last-click surface) (if (eq button :button-1) nil :spoiled)
+       ;; A spent run stays spent while the press is down, as the window
+       ;; may move under it (cancel-double-click) before its release.
+       (setf (surface-last-click surface) (cond ((not (eq button :button-1)) :spoiled)
+                                                ((eq state :spent) :spent)
+                                                (t nil))
              (surface-press surface)
              (and (eq button :button-1)
                   (list x y window-origin state
@@ -375,8 +390,11 @@ arguments of surface-double-click after SURFACE, else NIL."
     (:up
      (when (eq button :button-1)
        (let ((press (surface-press surface)))
-         (setf (surface-press surface) nil
-               (surface-last-click surface) :spoiled)
+         (setf (surface-press surface) nil)
+         ;; A press of a spent run that dragged, or that cancel-double-click
+         ;; forgot, keeps the run spent.
+         (unless (eq (surface-last-click surface) :spent)
+           (setf (surface-last-click surface) :spoiled))
          (when (and press (equal (third press) window-origin))
            (destructuring-bind (press-x press-y origin state first) press
              (case state

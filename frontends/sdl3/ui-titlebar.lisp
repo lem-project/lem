@@ -83,8 +83,9 @@ reach, in points, when this bar is in its place (see set-native-titlebar),
 or NIL, as in full screen, where it has none.  Called on the main thread."
   (let ((nswindow (native-window display)))
     ;; Again on each build: leaving full screen gives the window its own
-    ;; title bar back.
+    ;; title bar back, and it may make the window movable again.
     (lem-darwin/titlebar:set-transparent-titlebar nswindow t)
+    (lem-darwin/titlebar:set-window-movable nswindow nil)
     (lem-darwin/titlebar:titlebar-metrics nswindow)))
 
 (defun double-click-on-bar-p (titlebar first second)

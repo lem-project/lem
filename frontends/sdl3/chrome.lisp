@@ -44,6 +44,10 @@ double-click and its release before it is a drag instead.")
   "The surface a mouse button was pressed on, which gets the mouse's events
 until the button is released, or NIL.")
 
+(defvar *window-drag-p* nil
+  "True while a press on chrome drags the window (see surface-drag-window):
+chrome takes the mouse's events until the button is released.")
+
 (defvar *hovered-surface* nil
   "The surface the pointer was last over, or NIL, told with a :leave event
 when the pointer leaves it.")
@@ -316,8 +320,20 @@ the zoom of the double-click may move the window under the next press, and
 SDL's run ends at a press counted 1 anyway, which a drag of the window,
 being longer than the double-click time, nearly always comes before.  A
 press on a surface is that surface's until the button is released, as is
-everything the mouse does meanwhile; a press on the editor stays the
-editor's, even while it drags over chrome."
+everything the mouse does meanwhile, unless the surface drags the window
+for it (see surface-drag-window): then chrome takes the rest of the press,
+and no one hears of it.  A press on the editor stays the editor's, even
+while it drags over chrome."
+  (when *window-drag-p*
+    ;; The release, or a motion with no button held, ends the drag; a new
+    ;; press, if the release was not told, goes on as any.
+    (cond ((and (eq kind :motion) button)
+           (return-from chrome-mouse-event t))
+          ((eq kind :up)
+           (setf *window-drag-p* nil)
+           (return-from chrome-mouse-event t))
+          (t
+           (setf *window-drag-p* nil))))
   (multiple-value-bind (surface x y)
       (if *captured-surface*
           (multiple-value-bind (origin-x origin-y) (surface-origin *captured-surface* display)
@@ -349,12 +365,13 @@ editor's, even while it drags over chrome."
                        (<= 2 clicks))
             (setf (surface-last-click other) :spoiled)))))
     (when (and surface (window-drag-p surface kind x y button))
-      ;; The window is dragged: the press is no click, and the surface
-      ;; hears no more of it.
+      ;; The window is dragged: the press is no click (its :down already
+      ;; left no click to start a double-click with), and the surface hears
+      ;; no more of it.
       (setf (surface-press surface) nil
-            (surface-last-click surface) :spoiled
             *captured-surface* nil
-            *hovered-surface* nil)
+            *hovered-surface* nil
+            *window-drag-p* t)
       (lem:send-event (lambda () (surface-mouse-event surface :leave nil nil nil)))
       (return-from chrome-mouse-event t))
     (let ((double-click

@@ -783,6 +783,27 @@
   (check-connection)
   (eval-with-transcript `(,(uiop:find-symbol* :quickload :quicklisp) ,(string system-name))))
 
+(defun refresh-asdf-systems-form ()
+  "Return a form that makes the Lisp it is evaluated in find the ASDF
+systems whose .asd files were added since it last looked: it scans
+Quicklisp's local projects again, if Quicklisp is loaded, and initializes
+ASDF's source registry again with the configuration it was last given, such
+as Qlot's.  asdf:clear-source-registry is not enough: the next lookup builds
+the same directory listing again, without the new files."
+  '(progn
+    (when (find-package "QUICKLISP-CLIENT")
+      (uiop:symbol-call "QUICKLISP-CLIENT" "REGISTER-LOCAL-PROJECTS"))
+    ;; With no argument, the parameter it was last initialized with.
+    (asdf:initialize-source-registry)
+    "Refreshed the ASDF systems"))
+
+(define-command lisp-refresh-asdf-systems () ()
+  "Make the current connection's Lisp find ASDF systems added since it
+started, such as a project just put in a local-projects directory, so that
+lisp-quickload can load them."
+  (check-connection)
+  (eval-with-transcript (refresh-asdf-systems-form)))
+
 (defun prompt-for-symbol-name (prompt &optional (initial ""))
   (let ((package (current-package)))
     (prompt-for-string prompt

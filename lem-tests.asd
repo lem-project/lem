@@ -58,7 +58,8 @@
                              (:file "defstruct-to-defclass")))
                (:module "lisp-mode"
                 :components ((:file "package-inferred-system")
-                             (:file "file-conversion")))
+                             (:file "file-conversion")
+                             (:file "refresh-asdf-systems")))
                (:module "tree-sitter"
                 :components ((:file "main")))
                (:file "language-mode")

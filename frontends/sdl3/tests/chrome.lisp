@@ -295,7 +295,14 @@ window being at WINDOW-ORIGIN."
         (mouse display :up 100 :y 300)
         (click display 100 :clicks 4)
         (click display 100 :clicks 5)
-        (count-is 8 "and its third press on the editor makes no other")))))
+        (count-is 8 "and its third press on the editor makes no other")
+        ;; A new run that starts on the editor: SDL counts its presses on
+        ;; through those on the bar.
+        (mouse display :down 100 :y 300)
+        (mouse display :up 100 :y 300)
+        (click display 100 :clicks 2)
+        (click display 100 :clicks 3)
+        (count-is 9 "a new run started on the editor ends a spent one")))))
 
 (deftest a-double-click-needs-its-first-press
   (let ((chrome::*surfaces* '())

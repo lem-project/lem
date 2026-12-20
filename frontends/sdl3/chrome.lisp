@@ -321,12 +321,16 @@ drags over chrome."
     (setf *hovered-surface* surface)
     (when (eq kind :down)
       ;; A press elsewhere comes between the clicks of this surface.  A
-      ;; spent run stays spent: the zoom of a double-click can move the bar
-      ;; from under the pointer, and the run's next press lands elsewhere.
+      ;; spent run stays spent while the presses go on (CLICKS 2 or more):
+      ;; the zoom of a double-click can move the bar from under the pointer,
+      ;; and the run's next press lands elsewhere.  A press that starts a
+      ;; new run ends it.
       (dolist (other *surfaces*)
         (unless (eq other surface)
           (setf (surface-press other) nil)
-          (unless (eq (surface-last-click other) :spent)
+          (unless (and (eq (surface-last-click other) :spent)
+                       (integerp clicks)
+                       (<= 2 clicks))
             (setf (surface-last-click other) :spoiled)))))
     (let ((double-click
             (and surface (note-double-click surface kind x y button clicks window-origin))))

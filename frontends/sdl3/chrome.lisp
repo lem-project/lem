@@ -323,15 +323,17 @@ for it (see surface-drag-window): then chrome takes the rest of the press,
 and no one hears of it.  A press on the editor stays the editor's, even
 while it drags over chrome."
   (when (eq *captured-surface* :window)
-    ;; The release, or a motion with no button held, ends the drag; a new
-    ;; press, if the release was not told, goes on as any.
-    (cond ((and (eq kind :motion) button)
-           (return-from chrome-mouse-event t))
-          ((eq kind :up)
+    ;; The left release, or a motion with no button held, ends the drag; a
+    ;; new left press, if the release was not told, goes on as any.  The
+    ;; wheel and other buttons meanwhile are the drag's.
+    (cond ((and (eq kind :up) (eq button :button-1))
            (setf *captured-surface* nil)
            (return-from chrome-mouse-event t))
+          ((or (and (eq kind :motion) (null button))
+               (and (eq kind :down) (eq button :button-1)))
+           (setf *captured-surface* nil))
           (t
-           (setf *captured-surface* nil))))
+           (return-from chrome-mouse-event t))))
   (multiple-value-bind (surface x y)
       (if *captured-surface*
           (multiple-value-bind (origin-x origin-y) (surface-origin *captured-surface* display)

@@ -259,10 +259,13 @@ anything. Keep the list short enough to read before each commit.
   macOS could tell Lem of a drag by the bar only after Lem queued the zoom,
   which then ran after the drag (#2643): Lem now drags the window itself.
   Drag the window by the empty bar with the real mouse: confirm it follows
-  the pointer (Lem starts the drag, `drag-window`, as the window is made
-  unmovable), that a drag from the project name does not move it, and that
-  the welcome window, which macOS still drags, moves when dragged by its
-  title bar. Synthetic SDL events do not drag: the drag follows the real
+  the pointer (Lem starts the drag, `drag-window`, as SDL's view refuses
+  macOS's drag while the window is key, `refuse-window-drag`), that a drag
+  from the project name does not move it, that it drags in one go from the
+  background, that tiling (Fn-Ctrl-arrows, Window > Move & Resize) still
+  moves it, and that the welcome window, which macOS still drags, moves
+  when dragged by its title bar. An unmovable window (`setMovable:`) broke
+  tiling. Synthetic SDL events do not drag: the drag follows the real
   mouse. `[NSApp currentEvent]` is seldom the mouse's when chrome handles
   the motion, so a drag made only from it does nothing (#2643).
   Known limits: after a double-click, a press of

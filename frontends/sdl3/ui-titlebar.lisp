@@ -83,9 +83,8 @@ reach, in points, when this bar is in its place (see set-native-titlebar),
 or NIL, as in full screen, where it has none.  Called on the main thread."
   (let ((nswindow (native-window display)))
     ;; Again on each build: leaving full screen gives the window its own
-    ;; title bar back, and it may make the window movable again.
+    ;; title bar back.
     (lem-darwin/titlebar:set-transparent-titlebar nswindow t)
-    (lem-darwin/titlebar:set-window-movable nswindow nil)
     (lem-darwin/titlebar:titlebar-metrics nswindow)))
 
 (defun double-click-on-bar-p (titlebar first second)
@@ -119,12 +118,13 @@ sure to be no click."
 (defun set-native-titlebar (transparent)
   "Leave the window's own title bar transparent, its controls over this
 bar, when TRANSPARENT, and drag the window from this bar instead of letting
-macOS (see chrome:surface-drag-window); otherwise give it back."
+macOS while the window is key (see chrome:surface-drag-window); otherwise
+give it back."
   (alexandria:when-let ((display (display:current-display)))
     (ffi:in-main-thread ()
       (let ((window (native-window display)))
         (lem-darwin/titlebar:set-transparent-titlebar window transparent)
-        (lem-darwin/titlebar:set-window-movable window (not transparent))))))
+        (lem-darwin/titlebar:refuse-window-drag window transparent)))))
 
 (defun fit-native-titlebar (titlebar height)
   "Make TITLEBAR as high as the window's own title bar, HEIGHT points (or

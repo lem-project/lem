@@ -96,7 +96,7 @@ CL-USER as the form does."
          (if directories
              (progv (list directories) (list (list missing unindexable fine))
                (let ((message (eval (lem-lisp-mode/internal::refresh-asdf-systems-form))))
-                 (ok (search "could not index" message)
+                 (ok (search (namestring unindexable) message)
                      "it tells of the directory it could not index")
                  (ng (search "no-such-directory" message)
                      "but not of one that does not exist, which it skips")

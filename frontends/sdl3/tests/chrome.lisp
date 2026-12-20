@@ -282,9 +282,11 @@ window being at WINDOW-ORIGIN."
         (count-is 7 "a quintuple-click starts with a double-click")
         (mouse display :down 100 :clicks 3 :window-origin '(40 0))
         (chrome:cancel-double-click)
-        (mouse display :up 100 :window-origin '(0 0))
-        (click display 100 :clicks 4)
-        (click display 100 :clicks 5)
+        ;; The zoom moved the bar from under the pointer: the release is
+        ;; elsewhere on it.
+        (mouse display :up 140 :window-origin '(0 0))
+        (click display 140 :clicks 4)
+        (click display 140 :clicks 5)
         (count-is 7 "and the window moving under its third press makes no other")
         ;; The zoom moved the bar from under the pointer: the third press
         ;; lands on the editor.
@@ -302,7 +304,28 @@ window being at WINDOW-ORIGIN."
         (mouse display :up 100 :y 300)
         (click display 100 :clicks 2)
         (click display 100 :clicks 3)
-        (count-is 9 "a new run started on the editor ends a spent one")))))
+        (count-is 9 "a new run started on the editor ends a spent one")
+        ;; The third press drags the window, which keeps the pointer where
+        ;; it was on the window.
+        (mouse display :down 100 :clicks 4)
+        (chrome:cancel-double-click)
+        (mouse display :up 100 :window-origin '(40 0))
+        (click display 100 :clicks 5 :window-origin '(40 0))
+        (click display 100 :clicks 6 :window-origin '(40 0))
+        (count-is 10 "a press of a spent run that drags the window ends it")
+        ;; And when the window's origin tells it, SDL telling only later.
+        (mouse display :down 100 :clicks 7 :window-origin '(40 0))
+        (mouse display :up 100 :window-origin '(0 0))
+        (click display 100 :clicks 8)
+        (click display 100 :clicks 9)
+        (count-is 11 "even when SDL tells of the move only after the release")
+        ;; The third press drags on the bar.
+        (mouse display :down 100 :clicks 10)
+        (mouse display :motion 130 :button :button-1)
+        (mouse display :up 130)
+        (click display 130 :clicks 11)
+        (click display 130 :clicks 12)
+        (count-is 12 "a press of a spent run that drags on the bar ends it")))))
 
 (deftest a-double-click-needs-its-first-press
   (let ((chrome::*surfaces* '())

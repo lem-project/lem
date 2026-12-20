@@ -43,3 +43,17 @@
   (ok (null (darwin-titlebar:double-click-action "None")) "or nothing")
   (ok (eq :zoom (darwin-titlebar:double-click-action nil))
       "zooming, as macOS does, when it is unset"))
+
+(deftest a-queued-double-click-acts-only-if-the-window-stayed
+  ;; The check that titlebar-double-click-on-main-thread makes before the
+  ;; queued zoom, with origins as window-origin reads them.
+  (ok (darwin-titlebar:window-stayed-p '(514d0 233d0) '(514d0 233d0))
+      "the window where it was at the second press")
+  (ok (not (darwin-titlebar:window-stayed-p '(514d0 233d0) '(540d0 233d0)))
+      "not once it moved, as when macOS applied a drag of it late")
+  (ok (not (darwin-titlebar:window-stayed-p '(514d0 233d0) '(514d0 200d0)))
+      "in either direction")
+  (ok (not (darwin-titlebar:window-stayed-p '(514d0 233d0) nil))
+      "nor when the window's origin cannot be read now")
+  (ok (darwin-titlebar:window-stayed-p nil '(540d0 233d0))
+      "but when it could not be read at the second press, nothing tells"))

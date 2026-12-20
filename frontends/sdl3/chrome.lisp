@@ -42,11 +42,9 @@ double-click and its release before it is a drag instead.")
 
 (defvar *captured-surface* nil
   "The surface a mouse button was pressed on, which gets the mouse's events
-until the button is released, or NIL.")
-
-(defvar *window-drag-p* nil
-  "True while a press on chrome drags the window (see surface-drag-window):
-chrome takes the mouse's events until the button is released.")
+until the button is released; :WINDOW while the press drags the window (see
+surface-drag-window), which chrome takes the mouse's events for until then;
+or NIL.")
 
 (defvar *hovered-surface* nil
   "The surface the pointer was last over, or NIL, told with a :leave event
@@ -324,16 +322,16 @@ everything the mouse does meanwhile, unless the surface drags the window
 for it (see surface-drag-window): then chrome takes the rest of the press,
 and no one hears of it.  A press on the editor stays the editor's, even
 while it drags over chrome."
-  (when *window-drag-p*
+  (when (eq *captured-surface* :window)
     ;; The release, or a motion with no button held, ends the drag; a new
     ;; press, if the release was not told, goes on as any.
     (cond ((and (eq kind :motion) button)
            (return-from chrome-mouse-event t))
           ((eq kind :up)
-           (setf *window-drag-p* nil)
+           (setf *captured-surface* nil)
            (return-from chrome-mouse-event t))
           (t
-           (setf *window-drag-p* nil))))
+           (setf *captured-surface* nil))))
   (multiple-value-bind (surface x y)
       (if *captured-surface*
           (multiple-value-bind (origin-x origin-y) (surface-origin *captured-surface* display)
@@ -369,9 +367,8 @@ while it drags over chrome."
       ;; left no click to start a double-click with), and the surface hears
       ;; no more of it.
       (setf (surface-press surface) nil
-            *captured-surface* nil
-            *hovered-surface* nil
-            *window-drag-p* t)
+            *captured-surface* :window
+            *hovered-surface* nil)
       (lem:send-event (lambda () (surface-mouse-event surface :leave nil nil nil)))
       (return-from chrome-mouse-event t))
     (let ((double-click

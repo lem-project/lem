@@ -5,6 +5,7 @@
            :window-origin
            :window-stayed-p
            :drag-window
+           :left-button-down-p
            :refuse-window-drag
            :double-click-action
            :perform-titlebar-double-click
@@ -155,14 +156,19 @@ Returns true, or NIL if NSWINDOW is null or the change fails."
                                    :pointer (selector "isKeyWindow")
                                    :bool))
         0
-        (let ((original (cdr (assoc (cffi:foreign-funcall "object_getClass"
-                                                          :pointer view
-                                                          :pointer)
-                                    *view-can-move-window*
-                                    :test #'cffi:pointer-eq))))
+        (let ((original (replaced-implementation
+                         (cffi:foreign-funcall "object_getClass" :pointer view :pointer))))
           (if original
               (cffi:foreign-funcall-pointer original () :pointer view :pointer command :char)
               1)))))
+
+(defun replaced-implementation (class)
+  "Return the mouseDownCanMoveWindow that CLASS, or the nearest of its
+superclasses whose method refuse-window-drag replaced, had before, or NIL."
+  (loop :for c := class :then (cffi:foreign-funcall "class_getSuperclass" :pointer c :pointer)
+        :until (cffi:null-pointer-p c)
+        :do (alexandria:when-let ((entry (assoc c *view-can-move-window* :test #'cffi:pointer-eq)))
+              (return (cdr entry)))))
 
 (defun refuse-window-drag (nswindow refuse)
   "Stop macOS dragging NSWINDOW from its content, the strip its title bar
@@ -178,7 +184,14 @@ thread.  Returns true, or NIL if NSWINDOW is null or it fails."
                                            :pointer (selector "contentView")
                                            :pointer))
                (class (cffi:foreign-funcall "object_getClass" :pointer view :pointer)))
-          (unless (assoc class *view-can-move-window* :test #'cffi:pointer-eq)
+          ;; Once per class, and not for one that inherits the replacement
+          ;; already, as a subclass made later of a replaced one does: its
+          ;; method before would be the replacement itself.
+          (unless (cffi:pointer-eq (cffi:foreign-funcall "class_getMethodImplementation"
+                                                         :pointer class
+                                                         :pointer (selector "mouseDownCanMoveWindow")
+                                                         :pointer)
+                                   (cffi:callback view-can-move-window))
             (push (cons class (cffi:foreign-funcall "class_getMethodImplementation"
                                                     :pointer class
                                                     :pointer (selector "mouseDownCanMoveWindow")
@@ -423,6 +436,9 @@ be called on the main thread."
 (defun refuse-window-drag (nswindow refuse)
   "No-op: macOS's drag of a Cocoa window is refused only on macOS (arm64)."
   (declare (ignore nswindow refuse))
+  nil)
+(defun left-button-down-p ()
+  "NIL: the mouse's buttons are read only on macOS (arm64)."
   nil)
 (defun drag-window (nswindow)
   "NIL: the frontend drags a Cocoa window only on macOS (arm64)."

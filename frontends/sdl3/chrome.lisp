@@ -304,10 +304,12 @@ a surface that gives the point to the editor."
     (values (first rect) (second rect))))
 
 (defun chrome-mouse-event (display kind pixel-x pixel-y button
-                           &key (clicks 1) window-origin)
+                           &key (clicks 1) window-origin (left-button-down-p t))
   "Give the mouse event KIND at PIXEL-X, PIXEL-Y (DISPLAY's pixels) to the
 chrome it belongs to, and return true if chrome took it.  CLICKS counts the
-presses in a row for :down.  The release of the second press of the left
+presses in a row for :down.  LEFT-BUTTON-DOWN-P tells whether the left
+button is down now, as the platform has it, for an event other than a
+motion: NIL ends a drag of the window whose release was not told.  The release of the second press of the left
 button is also told to the surface with surface-double-click, if both
 presses were on the surface, close together, and neither dragged or moved
 the window: WINDOW-ORIGIN, where the window is on the screen at a :down or
@@ -324,13 +326,15 @@ and no one hears of it.  A press on the editor stays the editor's, even
 while it drags over chrome."
   (when (eq *captured-surface* :window)
     ;; The left release, or a motion with no button held, ends the drag; a
-    ;; new left press, if the release was not told, goes on as any.  The
-    ;; wheel and other buttons meanwhile are the drag's.
+    ;; new left press, or any event with the left button up after all, if
+    ;; the release was not told, goes on as any.  The wheel and other
+    ;; buttons meanwhile are the drag's.
     (cond ((and (eq kind :up) (eq button :button-1))
            (setf *captured-surface* nil)
            (return-from chrome-mouse-event t))
           ((or (and (eq kind :motion) (null button))
-               (and (eq kind :down) (eq button :button-1)))
+               (and (eq kind :down) (eq button :button-1))
+               (not left-button-down-p))
            (setf *captured-surface* nil))
           (t
            (return-from chrome-mouse-event t))))
@@ -473,7 +477,10 @@ chrome-mouse-event), and SDL may tell only after the release."
 (defun forget-clicks ()
   "Forget what the presses so far tell of a double-click, as when the window
 loses focus: if macOS keeps back the press that activates it again, the
-press after it must not make a double-click with one from before."
+press after it must not make a double-click with one from before.  A drag
+of the window is over too."
+  (when (eq *captured-surface* :window)
+    (setf *captured-surface* nil))
   (dolist (surface *surfaces*)
     (setf (surface-press surface) nil
           (surface-last-click surface) nil)))

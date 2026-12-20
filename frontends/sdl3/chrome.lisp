@@ -20,6 +20,7 @@
            :render-surface
            :surface-mouse-event
            :surface-double-click
+           :surface-drag-window
            :cancel-double-click
            :forget-clicks
            :release-surface
@@ -141,6 +142,17 @@ first check that the window is still at WINDOW-ORIGIN.  Called on the
 editor thread.  By default, nothing.")
   (:method (surface first second window-origin)
     (declare (ignore surface first second window-origin))))
+
+(defgeneric surface-drag-window (surface x y)
+  (:documentation "Start dragging the window with the mouse, if a left press
+on SURFACE at X, Y pixels from its top-left corner should, now that it has
+moved past +double-click-slop+, and return true if it did: the drag then
+takes the rest of the press, which is no longer SURFACE's.  Called on the
+main thread, while the motion that went past the slop is handled, so it may
+only read what SURFACE kept of the last frame.  By default, NIL.")
+  (:method (surface x y)
+    (declare (ignore surface x y))
+    nil))
 
 (defmethod surface-hit-p ((surface surface) x y)
   (declare (ignore x y))
@@ -336,6 +348,15 @@ editor's, even while it drags over chrome."
                        (integerp clicks)
                        (<= 2 clicks))
             (setf (surface-last-click other) :spoiled)))))
+    (when (and surface (window-drag-p surface kind x y button))
+      ;; The window is dragged: the press is no click, and the surface
+      ;; hears no more of it.
+      (setf (surface-press surface) nil
+            (surface-last-click surface) :spoiled
+            *captured-surface* nil
+            *hovered-surface* nil)
+      (lem:send-event (lambda () (surface-mouse-event surface :leave nil nil nil)))
+      (return-from chrome-mouse-event t))
     (let ((double-click
             (and surface (note-double-click surface kind x y button clicks window-origin))))
       (case kind
@@ -347,6 +368,18 @@ editor's, even while it drags over chrome."
                           (when double-click
                             (apply #'surface-double-click surface double-click))))
         t))))
+
+(defun window-drag-p (surface kind x y button)
+  "Return true if the mouse event KIND at X, Y on SURFACE, with BUTTON, is
+the motion that takes SURFACE's left press past +double-click-slop+ and the
+surface started dragging the window for it (see surface-drag-window)."
+  (let ((press (surface-press surface)))
+    (and (eq kind :motion)
+         button
+         press
+         (eq surface *captured-surface*)
+         (not (near-point-p press x y))
+         (surface-drag-window surface (first press) (second press)))))
 
 (defun near-point-p (point x y)
   "Return true if X, Y is within +double-click-slop+ of POINT, a list that

@@ -4,6 +4,8 @@
            :titlebar-metrics
            :window-origin
            :window-stayed-p
+           :drag-window
+           :set-window-movable
            :double-click-action
            :perform-titlebar-double-click
            :dispatch-titlebar-double-click))
@@ -15,7 +17,11 @@
 ;;; made transparent and untitled, so that only the window controls (the
 ;;; traffic lights) are left of it, over the frontend's own bar.  The
 ;;; strip the title bar took still moves the window when dragged, and
-;;; still passes clicks on to the content.
+;;; still passes clicks on to the content.  A frontend that tells clicks on
+;;; its bar from drags of it makes the window unmovable instead, with
+;;; set-window-movable, and starts the drag itself, with drag-window, so
+;;; that it knows for sure whether a press dragged the window, which macOS
+;;; may otherwise tell only after the press is over.
 ;;;
 ;;; The title bar's height and the room the controls take are read from
 ;;; the window, as rectangles, so that the frontend's bar can be just as
@@ -120,6 +126,99 @@ Returns true, or NIL if NSWINDOW is null or the change fails."
           t)
       (error (e)
         (log:error "Failed to change the window's title bar: ~A" e)
+        nil))))
+
+(defconstant +left-mouse-down+ 1 "NSEventTypeLeftMouseDown.")
+(defconstant +left-mouse-dragged+ 6 "NSEventTypeLeftMouseDragged.")
+
+(defun set-window-movable (nswindow movable)
+  "Let macOS move NSWINDOW when its title bar, or the strip it took, is
+dragged, if MOVABLE; otherwise only drag-window moves it.  Must be called
+on the main thread.  Returns true, or NIL if NSWINDOW is null or it fails."
+  (unless (null-window-p nswindow)
+    (handler-case
+        (progn
+          (cffi:foreign-funcall "objc_msgSend"
+                                :pointer nswindow
+                                :pointer (selector "setMovable:")
+                                :bool movable
+                                :void)
+          t)
+      (error (e)
+        (log:error "Failed to make the window ~:[unmovable~;movable~]: ~A" movable e)
+        nil))))
+
+(defun current-mouse-event (nswindow)
+  "Return the event the application is handling if it is a press or a drag
+of the left button, else a left drag made for NSWINDOW where the pointer is
+now, or a null pointer if none can be made.  SDL handles its events after
+the application has, so the event at hand is seldom the mouse's."
+  (let* ((app (cffi:foreign-funcall "objc_msgSend"
+                                    :pointer (cffi:foreign-funcall "objc_getClass"
+                                                                   :string "NSApplication"
+                                                                   :pointer)
+                                    :pointer (selector "sharedApplication")
+                                    :pointer))
+         (event (cffi:foreign-funcall "objc_msgSend"
+                                      :pointer app
+                                      :pointer (selector "currentEvent")
+                                      :pointer)))
+    (if (and (not (cffi:null-pointer-p event))
+             (member (cffi:foreign-funcall "objc_msgSend"
+                                           :pointer event
+                                           :pointer (selector "type")
+                                           :unsigned-long)
+                     (list +left-mouse-down+ +left-mouse-dragged+)))
+        event
+        (let ((location (cffi:foreign-funcall "objc_msgSend"
+                                              :pointer nswindow
+                                              :pointer (selector "mouseLocationOutsideOfEventStream")
+                                              (:struct ns-point)))
+              (uptime (cffi:foreign-funcall "objc_msgSend"
+                                            :pointer (cffi:foreign-funcall
+                                                      "objc_msgSend"
+                                                      :pointer (cffi:foreign-funcall "objc_getClass"
+                                                                                     :string "NSProcessInfo"
+                                                                                     :pointer)
+                                                      :pointer (selector "processInfo")
+                                                      :pointer)
+                                            :pointer (selector "systemUptime")
+                                            :double)))
+          (cffi:foreign-funcall
+           "objc_msgSend"
+           :pointer (cffi:foreign-funcall "objc_getClass" :string "NSEvent" :pointer)
+           :pointer (selector "mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:")
+           :unsigned-long +left-mouse-dragged+
+           (:struct ns-point) location
+           :unsigned-long 0
+           :double uptime
+           :long (cffi:foreign-funcall "objc_msgSend"
+                                       :pointer nswindow
+                                       :pointer (selector "windowNumber")
+                                       :long)
+           :pointer (cffi:null-pointer)
+           :long 0
+           :long 1
+           :float 1.0
+           :pointer)))))
+
+(defun drag-window (nswindow)
+  "Drag NSWINDOW with the mouse until the left button is released, as a drag
+of its own title bar does.  Must be called on the main thread, while the
+button is down.  Returns true if it dragged, or NIL if NSWINDOW is null or
+it fails."
+  (unless (null-window-p nswindow)
+    (handler-case
+        (let ((event (current-mouse-event nswindow)))
+          (unless (cffi:null-pointer-p event)
+            (cffi:foreign-funcall "objc_msgSend"
+                                  :pointer nswindow
+                                  :pointer (selector "performWindowDragWithEvent:")
+                                  :pointer event
+                                  :void)
+            t))
+      (error (e)
+        (log:error "Failed to drag the window: ~A" e)
         nil))))
 
 (defun ns-string (string)
@@ -259,6 +358,14 @@ be called on the main thread."
 (defun dispatch-titlebar-double-click (nswindow &optional press-origin)
   "No-op: a transparent title bar is only supported on macOS (arm64)."
   (declare (ignore nswindow press-origin))
+  nil)
+(defun set-window-movable (nswindow movable)
+  "No-op: a Cocoa window is made unmovable only on macOS (arm64)."
+  (declare (ignore nswindow movable))
+  nil)
+(defun drag-window (nswindow)
+  "NIL: the frontend drags a Cocoa window only on macOS (arm64)."
+  (declare (ignore nswindow))
   nil)
 (defun window-origin (nswindow)
   "NIL: a Cocoa window's frame is only read on macOS (arm64)."

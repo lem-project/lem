@@ -328,3 +328,49 @@ window being at WINDOW-ORIGIN."
       (click display 100 :clicks 2)
       (ok (null (recorder-double-clicks recorder))
           "nor when it came before the window lost focus"))))
+
+(defclass window-dragger (double-click-recorder)
+  ((drags :initform '()
+          :accessor dragger-drags
+          :documentation "Where each drag of the window started, (X Y), last
+first.")
+   (events :initform '()
+           :accessor dragger-events
+           :documentation "The kinds of mouse event the surface was told,
+last first."))
+  (:documentation "A surface that drags the window from where X is under
+100, as a title bar does from where it has no button."))
+
+(defmethod chrome:surface-drag-window ((surface window-dragger) x y)
+  (when (< x 100)
+    (push (list x y) (dragger-drags surface))
+    t))
+
+(defmethod chrome:surface-mouse-event ((surface window-dragger) kind x y button)
+  (declare (ignore x y button))
+  (push kind (dragger-events surface)))
+
+(deftest a-press-that-goes-past-the-slop-may-drag-the-window
+  (let ((chrome::*surfaces* '())
+        (chrome::*captured-surface* nil)
+        (chrome::*hovered-surface* nil)
+        (dragger (make-instance 'window-dragger)))
+    (setf chrome::*surfaces* (list dragger))
+    (let ((display (make-instance 'stub-display)))
+      (mouse display :down 50)
+      (mouse display :motion 54 :button :button-1)
+      (ok (null (dragger-drags dragger)) "not within the slop")
+      (mouse display :motion 70 :button :button-1)
+      (ok (equal (dragger-drags dragger) '((50 10))) "but past it, from where it was pressed")
+      (ok (null chrome::*captured-surface*) "and the surface no longer holds the press")
+      (ok (eq :leave (first (dragger-events dragger))) "which it is told it has left")
+      (mouse display :motion 90 :button :button-1)
+      (ok (= 1 (length (dragger-drags dragger))) "one drag for the press")
+      (click display 50 :clicks 2)
+      (ok (null (recorder-double-clicks dragger)) "and no double-click starts with it")
+      (setf (dragger-drags dragger) '())
+      (mouse display :down 150)
+      (mouse display :motion 170 :button :button-1)
+      (ok (null (dragger-drags dragger)) "nor a drag where the surface does not")
+      (ok (eq dragger chrome::*captured-surface*) "which keeps its press")
+      (mouse display :up 170))))

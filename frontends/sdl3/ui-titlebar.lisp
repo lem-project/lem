@@ -106,6 +106,12 @@ WINDOW-ORIGIN, where it was at the second press."
       (lem-darwin/titlebar:dispatch-titlebar-double-click (native-window display)
                                                           window-origin))))
 
+(defun note-titlebar-double-click (action origin)
+  "Tell chrome where a zoom of the window by a double-click on this bar left
+it, so that the move is not taken for a drag.  Called on the main thread."
+  (when (eq action :zoom)
+    (chrome:note-zoom origin)))
+
 (defun set-native-titlebar (transparent)
   "Leave the window's own title bar transparent, its controls over this
 bar, when TRANSPARENT; otherwise give it back."
@@ -171,6 +177,7 @@ edge (past the window controls)."
   (unless *titlebar*
     (setf *titlebar* (make-instance 'titlebar :size *titlebar-height* :build #'build-titlebar))
     (chrome:register-surface *titlebar*)
+    (setf lem-darwin/titlebar:*titlebar-double-click-hook* 'note-titlebar-double-click)
     (set-native-titlebar t)))
 
 (defun hide-titlebar ()

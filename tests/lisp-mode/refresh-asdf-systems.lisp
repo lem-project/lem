@@ -51,7 +51,8 @@ CL-USER as the form does."
 
 (deftest the-form-names-no-symbol-of-lem
   (let ((allowed (mapcar #'find-package '("COMMON-LISP" "COMMON-LISP-USER" "KEYWORD" "ASDF/INTERFACE"
-                                          "ASDF/SOURCE-REGISTRY" "UIOP/FILESYSTEM" "UIOP/PACKAGE"))))
+                                          "ASDF/SOURCE-REGISTRY" "UIOP/FILESYSTEM" "UIOP/PACKAGE"
+                                          "UIOP/CONFIGURATION"))))
     (ok (every (lambda (symbol)
                  (or (null (symbol-package symbol))
                      (member (symbol-package symbol) allowed)))
@@ -81,18 +82,42 @@ CL-USER as the form does."
        (with-open-file (out (merge-pathnames (format nil "~A.asd" name) directory)
                             :direction :output :if-exists :supersede)
          (format out "(defsystem ~S)~%" name))
-       ;; One local-projects directory is missing, another is a file's
-       ;; place that cannot be written to: neither stops the refresh.
+       ;; One local-projects directory is missing.  Another has a directory
+       ;; where Quicklisp writes its index, which it fails to replace.  The
+       ;; last is fine, and is still indexed.
        (let ((missing (merge-pathnames "no-such-directory/" directory))
-             (unwritable (merge-pathnames "unwritable/" directory)))
-         (ensure-directories-exist (merge-pathnames "system-index.txt/" unwritable))
+             (unindexable (merge-pathnames "unindexable/" directory))
+             (fine (merge-pathnames "fine/" directory)))
+         (ensure-directories-exist (merge-pathnames "system-index.txt/" unindexable))
+         (ensure-directories-exist fine)
+         (with-open-file (out (merge-pathnames "lem-refresh-asdf-fine.asd" fine)
+                              :direction :output :if-exists :supersede)
+           (format out "(defsystem \"lem-refresh-asdf-fine\")~%"))
          (if directories
-             (progv (list directories) (list (list missing unwritable))
+             (progv (list directories) (list (list missing unindexable fine))
                (let ((message (eval (lem-lisp-mode/internal::refresh-asdf-systems-form))))
                  (ok (search "could not index" message)
                      "it tells of the directory it could not index")
                  (ng (search "no-such-directory" message)
-                     "but not of one that does not exist, which it skips")))
+                     "but not of one that does not exist, which it skips")
+                 (ok (uiop:file-exists-p (merge-pathnames "system-index.txt" fine))
+                     "and indexes the one after it")))
              (skip "Quicklisp is not loaded"))
          (ok (asdf/source-registry:sysdef-source-registry-search name)
              "and still refreshes ASDF's source registry"))))))
+
+(deftest refreshing-keeps-the-registry-if-it-cannot-rebuild-it
+  (let ((name (random-name "lem-refresh-asdf-test-")))
+    (call-with-source-tree
+     (lambda (directory)
+       (with-open-file (out (merge-pathnames (format nil "~A.asd" name) directory)
+                            :direction :output :if-exists :supersede)
+         (format out "(defsystem ~S)~%" name))
+       (eval (lem-lisp-mode/internal::refresh-asdf-systems-form))
+       (ok (asdf/source-registry:sysdef-source-registry-search name) "found once refreshed")
+       ;; A configuration ASDF cannot read, as a broken .conf file would be.
+       (setf asdf/source-registry:*source-registry-parameter* '(:source-registry (:no-such-directive)))
+       (let ((message (eval (lem-lisp-mode/internal::refresh-asdf-systems-form))))
+         (ok (search "ASDF's source registry" message) "a refresh that cannot rebuild it tells so")
+         (ok (asdf/source-registry:sysdef-source-registry-search name)
+             "and leaves the registry as it was"))))))

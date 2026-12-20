@@ -785,11 +785,13 @@
 
 (defun refresh-asdf-systems-form ()
   "Return a form that makes the Lisp it is evaluated in find the ASDF
-systems whose .asd files were added since it last looked: it initializes
-ASDF's source registry again with the configuration it was last given, such
-as Qlot's, and scans Quicklisp's local projects again, if Quicklisp is
-loaded, each directory that exists on its own, so that one that cannot be
-indexed is told of and the others are still scanned.  It returns a message.
+systems whose .asd files were added since it last looked: it builds ASDF's
+source registry again from the configuration it was last given, such as
+Qlot's, in a new table that it puts in place only once it is built, so that
+a lookup meanwhile, or a failure, finds the old one.  Then it scans
+Quicklisp's local projects again, if Quicklisp is loaded, each directory
+that exists on its own, so that one that cannot be indexed is told of and
+the others are still scanned.  It returns a message.
 asdf:clear-source-registry is not enough: the lookup after it initializes
 the registry with no parameter, which builds the same directory listing
 again, without the new files, and forgets the configuration.
@@ -798,9 +800,19 @@ read in CL-USER, as the connection's Lisp may be another process, without
 Lem's packages."
   `(cl:let ((cl:*package* (cl:find-package "CL-USER")))
      (cl:eval (cl:read-from-string
-               "(let ((failures '()))
-                  ;; With no argument, the parameter it was last initialized with.
-                  (asdf:initialize-source-registry)
+               "(let ((failures '())
+                      (registry (make-hash-table :test 'equal)))
+                  ;; What asdf:initialize-source-registry does with no
+                  ;; argument, but into a new table.
+                  (handler-case
+                      (progn
+                        (asdf/source-registry:compute-source-registry
+                         asdf/source-registry:*source-registry-parameter* registry)
+                        (setf asdf/source-registry:*source-registry* registry))
+                    ;; ASDF signals a configuration it cannot read, a
+                    ;; warning, with error.
+                    ((or error uiop:invalid-configuration) (condition)
+                      (push (format nil \"ASDF's source registry: ~A\" condition) failures)))
                   (let* ((ql (find-package \"QUICKLISP-CLIENT\"))
                          (directories (and ql (find-symbol \"*LOCAL-PROJECT-DIRECTORIES*\" ql))))
                     (when (and directories (boundp directories))

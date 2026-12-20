@@ -109,8 +109,9 @@ WINDOW-ORIGIN, where it was at the second press."
 (defun note-titlebar-double-click (action origin)
   "Tell chrome where a zoom of the window by a double-click on this bar left
 it, so that the move is not taken for a drag.  Called on the main thread."
-  (when (eq action :zoom)
-    (chrome:note-zoom origin)))
+  (alexandria:when-let ((titlebar *titlebar*))
+    (when (eq action :zoom)
+      (chrome:note-zoom titlebar origin))))
 
 (defun set-native-titlebar (transparent)
   "Leave the window's own title bar transparent, its controls over this

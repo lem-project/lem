@@ -282,8 +282,7 @@ window being at WINDOW-ORIGIN."
   ;; zoom, which leaves it at (40 0); a drag takes it to (25 0).
   (let ((chrome::*surfaces* '())
         (chrome::*captured-surface* nil)
-        (chrome::*hovered-surface* nil)
-        (chrome::*zoom-origin* nil))
+        (chrome::*hovered-surface* nil))
     (multiple-value-bind (display recorder) (double-click-harness)
       (flet ((count-is (n description)
                (ok (= n (length (recorder-double-clicks recorder))) description))
@@ -292,7 +291,7 @@ window being at WINDOW-ORIGIN."
                (click display 100 :clicks 2 :window-origin origin))
              (zoom (to)
                ;; What the zoom's callback and SDL tell, in that order.
-               (chrome:note-zoom to)
+               (chrome:note-zoom recorder to)
                (chrome:cancel-double-click to)))
         (double-click '(0 0))
         (count-is 1 "a quintuple-click starts with a double-click")
@@ -357,7 +356,6 @@ window being at WINDOW-ORIGIN."
         (click display 130 :clicks 18)
         (count-is 9 "a press of a spent run that drags on the bar ends it")
         ;; Off macOS, nothing tells of a zoom: every move ends the run.
-        (setf chrome::*zoom-origin* nil)
         (mouse display :down 100 :clicks 19)
         (chrome:cancel-double-click nil)
         (mouse display :up 100)

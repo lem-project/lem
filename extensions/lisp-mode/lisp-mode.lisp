@@ -792,22 +792,27 @@ loaded, each directory that exists on its own, so that one that cannot be
 indexed is told of and the others are still scanned.  It returns a message.
 asdf:clear-source-registry is not enough: the lookup after it initializes
 the registry with no parameter, which builds the same directory listing
-again, without the new files, and forgets the configuration."
-  '(let ((failures '()))
-    ;; With no argument, the parameter it was last initialized with.
-    (asdf:initialize-source-registry)
-    (let* ((ql (find-package "QUICKLISP-CLIENT"))
-           (directories (and ql (find-symbol "*LOCAL-PROJECT-DIRECTORIES*" ql))))
-      (when (and directories (boundp directories))
-        (dolist (directory (symbol-value directories))
-          (when (uiop:directory-exists-p directory)
-            (handler-case
-                (progv (list directories) (list (list directory))
-                  (uiop:symbol-call ql "REGISTER-LOCAL-PROJECTS"))
-              (error (condition)
-                (push (format nil "~A: ~A" directory condition) failures)))))))
-    (format nil "Refreshed the ASDF systems~@[; could not index ~{~A~^, ~}~]"
-            (reverse failures))))
+again, without the new files, and forgets the configuration.
+The form names only symbols of COMMON-LISP and keeps the code in a string
+read in CL-USER, as the connection's Lisp may be another process, without
+Lem's packages."
+  `(cl:let ((cl:*package* (cl:find-package "CL-USER")))
+     (cl:eval (cl:read-from-string
+               "(let ((failures '()))
+                  ;; With no argument, the parameter it was last initialized with.
+                  (asdf:initialize-source-registry)
+                  (let* ((ql (find-package \"QUICKLISP-CLIENT\"))
+                         (directories (and ql (find-symbol \"*LOCAL-PROJECT-DIRECTORIES*\" ql))))
+                    (when (and directories (boundp directories))
+                      (dolist (directory (symbol-value directories))
+                        (when (uiop:directory-exists-p directory)
+                          (handler-case
+                              (progv (list directories) (list (list directory))
+                                (uiop:symbol-call ql \"REGISTER-LOCAL-PROJECTS\"))
+                            (error (condition)
+                              (push (format nil \"~A: ~A\" directory condition) failures)))))))
+                  (format nil \"Refreshed the ASDF systems~@[; could not index ~{~A~^, ~}~]\"
+                          (reverse failures)))"))))
 
 (define-command lisp-refresh-asdf-systems () ()
   "Make the current connection's Lisp find ASDF systems added since it

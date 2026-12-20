@@ -32,6 +32,31 @@ scans, besides what it scanned before, then put the registry back."
       (uiop:delete-directory-tree directory :validate t :if-does-not-exist :ignore)
       (asdf:initialize-source-registry parameter))))
 
+;;; The connection's Lisp may be another process, without Lem's packages: the
+;;; form, and the code it reads, may name only symbols that every Lisp with
+;;; ASDF has.
+(defun form-symbols (form)
+  "The symbols in FORM and in the code of the strings it reads, read in
+CL-USER as the form does."
+  (let ((symbols '()))
+    (labels ((walk (x)
+               (typecase x
+                 (symbol (push x symbols))
+                 (string (when (search "(" x)
+                           (walk (let ((*package* (find-package "CL-USER")))
+                                   (read-from-string x)))))
+                 (cons (walk (car x)) (walk (cdr x))))))
+      (walk form))
+    symbols))
+
+(deftest the-form-names-no-symbol-of-lem
+  (let ((allowed (mapcar #'find-package '("COMMON-LISP" "COMMON-LISP-USER" "KEYWORD" "ASDF/INTERFACE"
+                                          "ASDF/SOURCE-REGISTRY" "UIOP/FILESYSTEM" "UIOP/PACKAGE"))))
+    (ok (every (lambda (symbol)
+                 (or (null (symbol-package symbol))
+                     (member (symbol-package symbol) allowed)))
+               (form-symbols (lem-lisp-mode/internal::refresh-asdf-systems-form))))))
+
 (deftest refreshing-finds-a-system-added-since
   ;; Lowercase: ASDF keys the .asd files it finds by their downcased name.
   (let ((name (random-name "lem-refresh-asdf-test-")))

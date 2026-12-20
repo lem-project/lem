@@ -785,17 +785,29 @@
 
 (defun refresh-asdf-systems-form ()
   "Return a form that makes the Lisp it is evaluated in find the ASDF
-systems whose .asd files were added since it last looked: it scans
-Quicklisp's local projects again, if Quicklisp is loaded, and initializes
+systems whose .asd files were added since it last looked: it initializes
 ASDF's source registry again with the configuration it was last given, such
-as Qlot's.  asdf:clear-source-registry is not enough: the next lookup builds
-the same directory listing again, without the new files."
-  '(progn
-    (when (find-package "QUICKLISP-CLIENT")
-      (uiop:symbol-call "QUICKLISP-CLIENT" "REGISTER-LOCAL-PROJECTS"))
+as Qlot's, and scans Quicklisp's local projects again, if Quicklisp is
+loaded, each directory that exists on its own, so that one that cannot be
+indexed is told of and the others are still scanned.  It returns a message.
+asdf:clear-source-registry is not enough: the lookup after it initializes
+the registry with no parameter, which builds the same directory listing
+again, without the new files, and forgets the configuration."
+  '(let ((failures '()))
     ;; With no argument, the parameter it was last initialized with.
     (asdf:initialize-source-registry)
-    "Refreshed the ASDF systems"))
+    (let* ((ql (find-package "QUICKLISP-CLIENT"))
+           (directories (and ql (find-symbol "*LOCAL-PROJECT-DIRECTORIES*" ql))))
+      (when (and directories (boundp directories))
+        (dolist (directory (symbol-value directories))
+          (when (uiop:directory-exists-p directory)
+            (handler-case
+                (progv (list directories) (list (list directory))
+                  (uiop:symbol-call ql "REGISTER-LOCAL-PROJECTS"))
+              (error (condition)
+                (push (format nil "~A: ~A" directory condition) failures)))))))
+    (format nil "Refreshed the ASDF systems~@[; could not index ~{~A~^, ~}~]"
+            (reverse failures))))
 
 (define-command lisp-refresh-asdf-systems () ()
   "Make the current connection's Lisp find ASDF systems added since it

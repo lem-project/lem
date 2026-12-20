@@ -148,6 +148,27 @@ of the presses' (X Y) and the window's origin, last first."))
 (defmethod chrome:surface-double-click ((surface double-click-recorder) first second window-origin)
   (push (list first second window-origin) (recorder-double-clicks surface)))
 
+(defclass window-dragger (double-click-recorder)
+  ((drags :initform '()
+          :accessor dragger-drags
+          :documentation "Where each drag of the window started, (X Y), last
+first.")
+   (events :initform '()
+           :accessor dragger-events
+           :documentation "The kinds of mouse event the surface was told,
+last first."))
+  (:documentation "A surface that drags the window from where X is under
+100, as a title bar does from where it has no button."))
+
+(defmethod chrome:surface-drag-window ((surface window-dragger) x y)
+  (when (< x 100)
+    (push (list x y) (dragger-drags surface))
+    t))
+
+(defmethod chrome:surface-mouse-event ((surface window-dragger) kind x y button)
+  (declare (ignore x y button))
+  (push kind (dragger-events surface)))
+
 (defun run-queued-events ()
   "Run what chrome sent to the editor thread."
   (loop :while (plusp (lem:event-queue-length))
@@ -328,27 +349,6 @@ window being at WINDOW-ORIGIN."
       (click display 100 :clicks 2)
       (ok (null (recorder-double-clicks recorder))
           "nor when it came before the window lost focus"))))
-
-(defclass window-dragger (double-click-recorder)
-  ((drags :initform '()
-          :accessor dragger-drags
-          :documentation "Where each drag of the window started, (X Y), last
-first.")
-   (events :initform '()
-           :accessor dragger-events
-           :documentation "The kinds of mouse event the surface was told,
-last first."))
-  (:documentation "A surface that drags the window from where X is under
-100, as a title bar does from where it has no button."))
-
-(defmethod chrome:surface-drag-window ((surface window-dragger) x y)
-  (when (< x 100)
-    (push (list x y) (dragger-drags surface))
-    t))
-
-(defmethod chrome:surface-mouse-event ((surface window-dragger) kind x y button)
-  (declare (ignore x y button))
-  (push kind (dragger-events surface)))
 
 (deftest a-press-that-goes-past-the-slop-may-drag-the-window
   (let ((chrome::*surfaces* '())

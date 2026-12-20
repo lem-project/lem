@@ -137,6 +137,44 @@ surface, and that surface's pointer."
     (ok (equal (read-pixel surface 7 2) '(255 255 255 255)))
     (ok (equal (read-pixel surface 7 7) '(0 0 0 255)))))
 
+(defconstant +init-video+ #x20 "SDL_INIT_VIDEO.")
+
+(cffi:defcfun ("SDL_InitSubSystem" %init-sub-system) :bool (flags :uint32))
+(cffi:defcfun ("SDL_QuitSubSystem" %quit-sub-system) :void (flags :uint32))
+(cffi:defcfun ("SDL_ResetHint" %reset-hint) :bool (name :string))
+
+(defun call-with-dummy-video (function)
+  "Call FUNCTION with SDL's video subsystem started on its dummy driver,
+which makes windows without a screen, and stop it afterwards: the other
+tests run without video (see clipboard-text-without-video-subsystem)."
+  (ffi:set-hint "SDL_VIDEO_DRIVER" "dummy")
+  (unwind-protect
+       (progn
+         (unless (%init-sub-system +init-video+)
+           (error "SDL_InitSubSystem(VIDEO) failed on the dummy driver"))
+         (unwind-protect (funcall function)
+           (%quit-sub-system +init-video+)))
+    (%reset-hint "SDL_VIDEO_DRIVER")))
+
+(defmacro with-dummy-video (() &body body)
+  `(call-with-dummy-video (lambda () ,@body)))
+
+(deftest window-position-reads-a-real-window
+  ;; Its first version returned SDL's success flag as X, so always NIL, and
+  ;; the check that a title bar double-click did not move the window did
+  ;; nothing where the Cocoa window cannot be read.
+  (with-dummy-video ()
+    (let ((window (ffi:create-window "window-position" 100 80 :flags '(:hidden))))
+      (unwind-protect
+           (progn
+             (let ((position (ffi:window-position window)))
+               (ok (and (= 2 (length position)) (every #'integerp position))
+                   "a list of two integers"))
+             (sdl3:set-window-position window 123 45)
+             (ok (equal '(123 45) (ffi:window-position window))
+                 "where SDL_SetWindowPosition put it"))
+        (ffi:destroy-window window)))))
+
 (deftest render-output-size
   (with-software-renderer (renderer surface 20 10)
     (declare (ignorable surface))

@@ -3,6 +3,7 @@
   (:export :set-transparent-titlebar
            :titlebar-metrics
            :window-origin
+           :window-stayed-p
            :double-click-action
            :perform-titlebar-double-click
            :dispatch-titlebar-double-click))
@@ -180,10 +181,10 @@ if there is none, NSWINDOW is null or it fails."
     (unwind-protect
          ;; The window may have moved after the release was handled, if
          ;; macOS applied a drag of it late: then the press was a drag.
-         (if (and (plusp has-origin)
-                  (not (equal (list x y) (window-origin nswindow))))
-             (log:debug "No title bar double-click: the window moved")
-             (perform-titlebar-double-click nswindow))
+         (if (window-stayed-p (and (plusp has-origin) (list x y))
+                              (window-origin nswindow))
+             (perform-titlebar-double-click nswindow)
+             (log:debug "No title bar double-click: the window moved"))
       (cffi:foreign-funcall "CFRelease" :pointer nswindow :void)
       (cffi:foreign-free queued))))
 
@@ -264,6 +265,17 @@ be called on the main thread."
   (declare (ignore nswindow))
   nil)
 )
+
+(defun window-stayed-p (press-origin origin)
+  "Return true if a title bar double-click whose second press was made with
+the window at PRESS-ORIGIN may act now that the window is at ORIGIN: when
+PRESS-ORIGIN is NIL, as when it could not be read, or ORIGIN is the same
+point.  Each origin is a list (X Y) of numbers, in the same unit; ORIGIN
+NIL, unknown, is not the same point."
+  (or (null press-origin)
+      (and origin
+           (= (length press-origin) (length origin))
+           (every #'= press-origin origin))))
 
 (defun double-click-action (setting)
   "Return what a double-click on a window's title bar does for SETTING,

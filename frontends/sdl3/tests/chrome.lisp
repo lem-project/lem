@@ -169,6 +169,15 @@ last first."))
   (declare (ignore x y button))
   (push kind (dragger-events surface)))
 
+(defclass passing-overlay (chrome:surface) ()
+  (:default-initargs :side :overlay :size 0 :render-function (constantly nil))
+  (:documentation "An overlay that lets a drag pass where X is 30 or more,
+as a modal dialog does off its own elements."))
+
+(defmethod chrome:surface-passes-drag-p ((surface passing-overlay) x y)
+  (declare (ignore y))
+  (<= 30 x))
+
 (defun run-queued-events ()
   "Run what chrome sent to the editor thread."
   (loop :while (plusp (lem:event-queue-length))
@@ -422,7 +431,7 @@ window being at WINDOW-ORIGIN."
 
 (deftest an-overlay-hands-a-window-drag-to-the-surface-under-it
   (let* ((dragger (make-instance 'window-dragger))
-         (overlay (surface :overlay 0))
+         (overlay (make-instance 'passing-overlay))
          (chrome::*surfaces* (list dragger overlay))
          (chrome::*captured-surface* nil)
          (chrome::*hovered-surface* nil)
@@ -436,4 +445,10 @@ window being at WINDOW-ORIGIN."
     (mouse display :down 50 :y 300)
     (mouse display :motion 70 :y 300 :button :button-1)
     (ok (= 1 (length (dragger-drags dragger))) "but not off the bar")
-    (mouse display :up 70 :y 300)))
+    (mouse display :up 70 :y 300)
+    (mouse display :down 20)
+    (mouse display :motion 40 :button :button-1)
+    (ok (= 1 (length (dragger-drags dragger)))
+        "nor where the overlay keeps the press, as on an element of its own")
+    (ok (eq overlay chrome::*captured-surface*) "which keeps it")
+    (mouse display :up 40)))

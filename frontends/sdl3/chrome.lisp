@@ -21,6 +21,7 @@
            :surface-mouse-event
            :surface-double-click
            :surface-drag-window
+           :surface-passes-drag-p
            :cancel-double-click
            :forget-clicks
            :release-surface
@@ -152,6 +153,16 @@ moved past +double-click-slop+, and return true if it did: the drag then
 takes the rest of the press, which is no longer SURFACE's.  Called on the
 main thread, while the motion that went past the slop is handled, so it may
 only read what SURFACE kept of the last frame.  By default, NIL.")
+  (:method (surface x y)
+    (declare (ignore surface x y))
+    nil))
+
+(defgeneric surface-passes-drag-p (surface x y)
+  (:documentation "True if a left press on SURFACE, an overlay, at X, Y
+pixels from its top-left corner, that does not drag the window itself, may
+drag it from the surface under it (see surface-drag-window), as where a
+modal dialog has nothing of its own over the title bar.  Called on the main
+thread.  By default, NIL: the overlay keeps the press.")
   (:method (surface x y)
     (declare (ignore surface x y))
     nil))
@@ -394,8 +405,10 @@ while it drags over chrome."
   "Return true if the mouse event KIND at X, Y on SURFACE, with BUTTON, is
 the motion that takes SURFACE's left press past +double-click-slop+ and the
 surface started dragging the window for it (see surface-drag-window).  An
-overlay that does not hands the press to the surface under it on DISPLAY,
-as a modal dialog over the title bar does: the window still drags from it."
+overlay that does not, and lets the press pass (see surface-passes-drag-p),
+hands it to the surface under it on DISPLAY, as a modal dialog does where
+it has nothing of its own over the title bar: the window still drags from
+it."
   (let ((press (surface-press surface)))
     (and (eq kind :motion)
          button
@@ -404,6 +417,7 @@ as a modal dialog over the title bar does: the window still drags from it."
          (not (near-point-p press x y))
          (or (surface-drag-window surface (first press) (second press))
              (and (eq :overlay (surface-side surface))
+                  (surface-passes-drag-p surface (first press) (second press))
                   (multiple-value-bind (origin-x origin-y) (surface-origin surface display)
                     (multiple-value-bind (under under-x under-y)
                         (surface-under-overlays display

@@ -110,12 +110,13 @@ what is under it, such as a tooltip.")
    (press :initform nil
           :accessor surface-press
           :documentation "The left press on the surface that is down and has
-not dragged, as (X Y WINDOW-ORIGIN STATE FIRST MOVED): where it was, where
-the window was, and STATE :SECOND if it is the second press of a
+not dragged, as (X Y WINDOW-ORIGIN STATE FIRST MOVED ZOOMED): where it was,
+where the window was, and STATE :SECOND if it is the second press of a
 double-click, whose first press was at FIRST, (X Y); :SPENT if it comes in
 the same run of presses after a double-click; else NIL.  MOVED is true once
 SDL told that the window moved while it was down (see
-cancel-double-click).")
+cancel-double-click), and ZOOMED once the zoom of the run's double-click
+ran while it was down (see note-zoom).")
    (last-click :initform nil
                :accessor surface-last-click
                :documentation "What the last press tells of the next: as
@@ -391,14 +392,17 @@ arguments of surface-double-click after SURFACE, else NIL."
              (and (eq button :button-1)
                   (list x y window-origin state
                         (and (eq state :second) (list (first last) (second last)))
-                        nil))))
+                        nil nil))))
      nil)
     (:motion
      (alexandria:when-let ((press (surface-press surface)))
        ;; Once the zoom moved the window, the pointer moves over it without
        ;; moving itself: that is no drag on the surface.
        (when (and button (not (sixth press)) (not (near-point-p press x y)))
-         (setf (surface-press surface) nil)))
+         ;; A drag on the surface ends a spent run too, also if its release
+         ;; never comes, as when it goes on to drag the window.
+         (setf (surface-press surface) nil
+               (surface-last-click surface) :spoiled)))
      nil)
     (:up
      (when (eq button :button-1)
@@ -406,13 +410,14 @@ arguments of surface-double-click after SURFACE, else NIL."
          (setf (surface-press surface) nil
                (surface-last-click surface) :spoiled)
          (when press
-           (destructuring-bind (press-x press-y origin state first moved) press
+           (destructuring-bind (press-x press-y origin state first moved zoomed) press
+             (declare (ignore zoomed))
              (cond ((or moved (not (equal origin window-origin)))
                     ;; The window moved while the press was down.  Only the
                     ;; zoom of the double-click before, which a press of a
                     ;; spent run may be down for, keeps the run spent; a
                     ;; drag of the window ends it.
-                    (when (zoom-move-p surface state window-origin)
+                    (when (zoom-move-p surface press window-origin)
                       (setf (surface-last-click surface) :spent))
                     nil)
                    ((eq state :second)
@@ -426,19 +431,26 @@ arguments of surface-double-click after SURFACE, else NIL."
                     (setf (surface-last-click surface) (list press-x press-y origin))
                     nil)))))))))
 
-(defun zoom-move-p (surface state window-origin)
-  "True if a press on SURFACE in STATE whose window moved to WINDOW-ORIGIN
-was moved by the zoom of the double-click before it (see note-zoom), not
-dragged."
-  (and (eq state :spent)
-       window-origin
-       (equal window-origin (surface-zoom-origin surface))))
+(defun zoom-move-p (surface press window-origin)
+  "True if PRESS, on SURFACE, whose window moved to WINDOW-ORIGIN, is of a
+spent run and was moved by the zoom of the run's double-click (see
+note-zoom), not dragged: the zoom ran while it was down, or it left the
+window there."
+  (and (eq (fourth press) :spent)
+       (or (seventh press)
+           (and window-origin
+                (equal window-origin (surface-zoom-origin surface))))))
 
 (defun note-zoom (surface origin)
   "Note that the zoom of a double-click on SURFACE left the window at
 ORIGIN, read as the window origin given to chrome-mouse-event is.  Called on
-the main thread once the zoom is done."
-  (setf (surface-zoom-origin surface) origin))
+the main thread once the zoom is done.  A press of the run that is down
+meanwhile is the zoom's to move: no drag of the window starts in the middle
+of its zoom."
+  (setf (surface-zoom-origin surface) origin)
+  (alexandria:when-let ((press (surface-press surface)))
+    (when (eq (fourth press) :spent)
+      (setf (seventh press) t))))
 
 (defun cancel-double-click (&optional window-origin)
   "Make neither the left press that is down, if any, nor the clicks before
@@ -452,14 +464,19 @@ as moved for its release; any other move ends the run at once, so that a
 drag whose release never comes ends it too."
   (dolist (surface *surfaces*)
     (let ((press (surface-press surface)))
-      (cond ((and press (zoom-move-p surface (fourth press) window-origin))
+      (cond ((and press (zoom-move-p surface press window-origin))
              (setf (sixth press) t))
             (press
              (setf (surface-press surface) nil
                    (surface-last-click surface) :spoiled))
             ;; No press is down: the zoom moved the window after the
-            ;; double-click's release, and its run stays spent.
-            ((not (eq (surface-last-click surface) :spent))
+            ;; double-click's release, and its run stays spent.  Where the
+            ;; window settles is where the zoom left it, if macOS moved it
+            ;; again after the zoom returned, as tiling may.
+            ((eq (surface-last-click surface) :spent)
+             (when (and window-origin (surface-zoom-origin surface))
+               (setf (surface-zoom-origin surface) window-origin)))
+            (t
              (setf (surface-last-click surface) :spoiled))))))
 
 (defun forget-clicks ()

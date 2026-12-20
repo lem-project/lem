@@ -361,7 +361,48 @@ window being at WINDOW-ORIGIN."
         (mouse display :up 100)
         (click display 100 :clicks 20)
         (click display 100 :clicks 21)
-        (count-is 10 "a move whose origin is unknown ends it")))))
+        (count-is 10 "a move whose origin is unknown ends it")
+        ;; The zoom ran after the double-click's release; press 3 then
+        ;; drags the window elsewhere, its release never coming.
+        (double-click '(0 0))
+        (count-is 11 "another run makes one")
+        (zoom '(40 0))
+        (mouse display :down 100 :clicks 3 :window-origin '(40 0))
+        (chrome:cancel-double-click '(25 0))
+        (click display 100 :clicks 4 :window-origin '(25 0))
+        (click display 100 :clicks 5 :window-origin '(25 0))
+        (count-is 12 "a drag elsewhere after the zoom ends the run")
+        ;; macOS moves the window again after the zoom returned, before
+        ;; press 3: the run follows it there.
+        (double-click '(0 0))
+        (zoom '(40 0))
+        (chrome:cancel-double-click '(44 0))
+        (mouse display :down 100 :clicks 3 :window-origin '(44 0))
+        (chrome:cancel-double-click '(44 0))
+        (mouse display :up 100 :window-origin '(44 0))
+        (click display 100 :clicks 4 :window-origin '(44 0))
+        (click display 100 :clicks 5 :window-origin '(44 0))
+        (count-is 13 "a zoom whose window settles elsewhere keeps the run spent")
+        ;; The zoom runs while press 3 is down and the window settles
+        ;; elsewhere than the zoom left it.
+        (double-click '(0 0))
+        (mouse display :down 100 :clicks 3 :window-origin '(0 0))
+        (zoom '(40 0))
+        (chrome:cancel-double-click '(44 0))
+        (mouse display :up 100 :window-origin '(44 0))
+        (click display 100 :clicks 4 :window-origin '(44 0))
+        (click display 100 :clicks 5 :window-origin '(44 0))
+        (count-is 14 "nor when its zoom ran under the press")
+        ;; Press 3 drags on the bar, and on to drag the window, its release
+        ;; never coming.
+        (double-click '(44 0))
+        (count-is 15 "a run makes one")
+        (mouse display :down 100 :clicks 3 :window-origin '(44 0))
+        (mouse display :motion 130 :button :button-1)
+        (chrome:cancel-double-click '(60 0))
+        (click display 130 :clicks 4 :window-origin '(60 0))
+        (click display 130 :clicks 5 :window-origin '(60 0))
+        (count-is 16 "a drag on the bar whose release never comes ends the run")))))
 
 (deftest a-double-click-needs-its-first-press
   (let ((chrome::*surfaces* '())

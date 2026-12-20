@@ -60,6 +60,17 @@ anything. Keep the list short enough to read before each commit.
   bug, then pass with the fix.
 - **Origin:** cxxxr/lem#55 (follow-up fix commit).
 
+### Tests that look up ASDF systems
+- **Trigger:** a new or changed test that calls `asdf:find-system`,
+  `asdf:locate-system` or loads a system it expects to find (or not).
+- **Check:** run it inside an ASDF session too, as `make test` and CI run
+  `lem-tests` (`asdf:test-system`): `(asdf::with-asdf-session (:override t)
+  (rove:run-suite :PACKAGE))`. `verify tests` runs Rove outside any session.
+  Inside one, ASDF remembers a system it did not find for the rest of the
+  session, so a test that looks one up, adds it, and looks again sees it
+  missing.
+- **Origin:** #2653 (its test passed under `verify tests` and failed in CI).
+
 ## Timers
 
 ### The timer manager

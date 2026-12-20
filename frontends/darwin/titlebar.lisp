@@ -183,7 +183,12 @@ thread.  Returns true, or NIL if NSWINDOW is null or it fails."
                                            :pointer nswindow
                                            :pointer (selector "contentView")
                                            :pointer))
-               (class (cffi:foreign-funcall "object_getClass" :pointer view :pointer)))
+               ;; The view's own class, as it reports it: object_getClass
+               ;; may give a passing subclass, as key-value observing makes.
+               (class (cffi:foreign-funcall "objc_msgSend"
+                                            :pointer view
+                                            :pointer (selector "class")
+                                            :pointer)))
           ;; Once per class, and not for one that inherits the replacement
           ;; already, as a subclass made later of a replaced one does: its
           ;; method before would be the replacement itself.

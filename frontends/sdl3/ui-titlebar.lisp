@@ -113,7 +113,11 @@ set-native-titlebar), so that a press that drags the window is known for
 sure to be no click."
   (and (not (ui-surface:element-under titlebar x y))
        (alexandria:when-let ((display (display:current-display)))
-         (lem-darwin/titlebar:drag-window (native-window display)))))
+         (let ((nswindow (native-window display)))
+           ;; Not in full screen, where the window has no title bar of its
+           ;; own and is not to be moved.
+           (and (lem-darwin/titlebar:titlebar-metrics nswindow)
+                (lem-darwin/titlebar:drag-window nswindow))))))
 
 (defun set-native-titlebar (transparent)
   "Leave the window's own title bar transparent, its controls over this

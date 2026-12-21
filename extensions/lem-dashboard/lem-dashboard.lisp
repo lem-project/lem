@@ -238,6 +238,7 @@ else on the next."
 
 (defun handle-resize (window)
   "Handle resizing; in this case, redraw the dashboard to keep it centered."
+  (declare (ignore window))
   (when (get-buffer *dashboard-buffer-name*)
     (redraw-dashboard)))
 

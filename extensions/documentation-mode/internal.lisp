@@ -82,6 +82,7 @@
 
 #-sbcl
 (defun command-definition-location (command)
+  (declare (ignore command))
   (make-location :file nil
 		 :position 0
 		 :line-number 0))

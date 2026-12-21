@@ -408,7 +408,6 @@
   "Save all items from this multi-column list.
 
   Typically used in M-x list-buffers."
-  (let ((whole-items (multi-column-list-items multi-column-list)))
-    (dolist (item (checked-items multi-column-list))
-      (save-item multi-column-list item))
-    (update multi-column-list)))
+  (dolist (item (checked-items multi-column-list))
+    (save-item multi-column-list item))
+  (update multi-column-list))

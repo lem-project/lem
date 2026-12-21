@@ -31,8 +31,7 @@
 
 (defun parse-bindings (start end)
   "Parse bindings from a let-style binding vector."
-  (let ((bindings nil)
-        (current-binding nil))
+  (let ((bindings nil))
     (with-point ((p start))
       (character-offset p 1)  ; skip [
       (loop

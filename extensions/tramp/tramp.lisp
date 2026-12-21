@@ -239,7 +239,7 @@ Marks connection as needing password and prompts."
 
 ;;; Core SSH execution with lazy auth
 
-(defun %ssh-run (user host args)
+(defun %ssh-run (args)
   "Run an SSH command, returning (values exit-code stdout-string)."
   (handler-case
       (multiple-value-bind (stdout stderr exit-code)
@@ -264,7 +264,7 @@ Tries key auth first; on auth failure, clears cached password and retries.
 Signals editor-error if authentication ultimately fails."
   (labels ((run-with-password (pwd)
              (let ((args (build-ssh-args :ssh user host command :password pwd)))
-               (%ssh-run user host args)))
+               (%ssh-run args)))
            (run-with-retry (pwd)
              (multiple-value-bind (ec out) (run-with-password pwd)
                (if (ssh-auth-failure-p ec)
@@ -750,7 +750,6 @@ For TRAMP paths, skip local path merging and return the path as-is."
   "Completion function for TRAMP paths.
 Bypasses list-directory (no virtual hooks) by calling
 directory-files directly for the TRAMP directory listing."
-  (declare (ignore directory-only))
   (let* ((expanded (expand-file-name string directory))
          (input-dir (virtual-directory-namestring expanded)))
     (if (path-p expanded)

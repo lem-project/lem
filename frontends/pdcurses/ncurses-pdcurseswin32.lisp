@@ -334,6 +334,7 @@
                  (compute-border-window-position x
                                                  y
                                                  (window-border window))
+               (declare (ignore x y))
                (destructuring-bind (width height)
                    (compute-border-window-size width
                                                height

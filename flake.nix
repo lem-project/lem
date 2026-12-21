@@ -548,13 +548,93 @@
                 --prefix LD_LIBRARY_PATH : "${tree-sitter-grammars.json}:${tree-sitter-grammars.markdown}:${tree-sitter-grammars.yaml}:${tree-sitter-grammars.nix}:${tree-sitter-grammars.python}:${tree-sitter-grammars.javascript}:${tree-sitter-grammars.typescript}:${tree-sitter-grammars.go}:${tree-sitter-grammars.perl}:${tree-sitter-grammars.clojure}"
             '';
         });
+        # 4. Headless Server Variant (`make server`)
+        #
+        # The same Lisp closure as lem-ncurses -- both are lem/core plus
+        # lem/extensions -- without the ncurses-only parts, entered at
+        # lem-server:main. It speaks JSON-RPC over stdio, a websocket or a local
+        # domain socket, and a separate client draws it.
+        lem-server = lem-base.overrideLispAttrs (o: {
+          pname = "lem-server";
+          meta.mainProgram = "lem-server";
+          systems = [
+            "lem-server"
+            "tree-sitter-cl"
+            "lem-tree-sitter"
+          ];
+
+          buildScript = mkBuildScript {entryPoint = "lem-server:main";};
+
+          lispLibs = o.lispLibs ++ [lisp.pkgs.command-line-arguments];
+
+          nativeLibs =
+            [
+              pkgs.enchant
+              pkgs.tree-sitter
+              ts-wrapper
+            ]
+            # libvterm is Linux-only in nixpkgs (see lem-ncurses).
+            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [terminal-so];
+
+          # mkBuildScript always dumps an image named "lem", so rename it here.
+          # No desktop item and no icon: this variant has no window to open.
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/bin
+            install lem $out/bin/lem-server
+            wrapProgram $out/bin/lem-server \
+              --prefix LD_LIBRARY_PATH : "$LD_LIBRARY_PATH:${tree-sitter-grammars.json}:${tree-sitter-grammars.markdown}:${tree-sitter-grammars.yaml}:${tree-sitter-grammars.nix}:${tree-sitter-grammars.python}:${tree-sitter-grammars.javascript}:${tree-sitter-grammars.typescript}:${tree-sitter-grammars.go}:${tree-sitter-grammars.perl}:${tree-sitter-grammars.clojure}" \
+              --prefix DYLD_LIBRARY_PATH : "$DYLD_LIBRARY_PATH"
+            runHook postInstall
+          '';
+        });
+
+        # 5. Thin Client for lem-server (`make client`)
+        #
+        # The lem-webview system entered at webview-main instead of main: a bare
+        # webview window pointed at a --url, rather than one that starts its own
+        # server. Only the entry point and the binary name differ from
+        # lem-webview, so this overrides that derivation rather than lem-base.
+        lem-client = lem-webview.overrideLispAttrs (_: {
+          pname = "lem-client";
+          meta.mainProgram = "lem-client";
+
+          buildScript = mkBuildScript {entryPoint = "lem-webview:webview-main";};
+
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/bin
+            install lem $out/bin/lem-client
+            wrapProgram $out/bin/lem-client \
+              --prefix LD_LIBRARY_PATH : "$LD_LIBRARY_PATH" \
+              --prefix DYLD_LIBRARY_PATH : "$DYLD_LIBRARY_PATH"
+            runHook postInstall
+          '';
+
+          # As lem-webview's postInstall, against the renamed binary. No desktop
+          # item: makeLemDesktopItem hardcodes the "lem" binary, and the client
+          # needs a --url to be useful, so there is nothing to launch it with.
+          postInstall =
+            if pkgs.stdenv.hostPlatform.isLinux
+            then ''
+              wrapProgram $out/bin/lem-client \
+                --set FONTCONFIG_FILE "${pkgs.makeFontsConf {fontDirectories = [pkgs.dejavu_fonts];}}" \
+                --prefix XDG_DATA_DIRS : "${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}" \
+                --prefix XDG_DATA_DIRS : "${pkgs.gtk3}/share/gsettings-schemas/${pkgs.gtk3.name}" \
+                --prefix LD_LIBRARY_PATH : "${tree-sitter-grammars.json}:${tree-sitter-grammars.markdown}:${tree-sitter-grammars.yaml}:${tree-sitter-grammars.nix}:${tree-sitter-grammars.python}:${tree-sitter-grammars.javascript}:${tree-sitter-grammars.typescript}:${tree-sitter-grammars.go}:${tree-sitter-grammars.perl}:${tree-sitter-grammars.clojure}"
+            ''
+            else ''
+              wrapProgram $out/bin/lem-client \
+                --prefix LD_LIBRARY_PATH : "${tree-sitter-grammars.json}:${tree-sitter-grammars.markdown}:${tree-sitter-grammars.yaml}:${tree-sitter-grammars.nix}:${tree-sitter-grammars.python}:${tree-sitter-grammars.javascript}:${tree-sitter-grammars.typescript}:${tree-sitter-grammars.go}:${tree-sitter-grammars.perl}:${tree-sitter-grammars.clojure}"
+            '';
+        });
       in {
         overlayAttrs = {
-          inherit lem-ncurses lem-sdl2 lem-webview;
+          inherit lem-ncurses lem-sdl2 lem-webview lem-server lem-client;
         };
 
         packages = {
-          inherit lem-ncurses lem-sdl2 lem-webview;
+          inherit lem-ncurses lem-sdl2 lem-webview lem-server lem-client;
           default = lem-ncurses;
         };
 
@@ -570,6 +650,14 @@
           lem-webview = {
             type = "app";
             program = lem-webview;
+          };
+          lem-server = {
+            type = "app";
+            program = lem-server;
+          };
+          lem-client = {
+            type = "app";
+            program = lem-client;
           };
           default = {
             type = "app";

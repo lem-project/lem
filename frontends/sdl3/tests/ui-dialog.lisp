@@ -75,3 +75,18 @@ dialog is closed with."
     (multiple-value-bind (x y) (ui:element-box (ui-dialog::find-focusable dialog :cancel))
       (lem-sdl3/chrome:surface-mouse-event dialog :down (+ x 2) (+ y 2) :button-1))
     (ok (ui-dialog:focused-p dialog :cancel))))
+
+(deftest a-drag-passes-only-off-what-the-dialog-draws
+  (let* ((dialog (make-dialog))
+         (panel (second (ui:elements-in-draw-order (ui-surface:ui-surface-root dialog)))))
+    (ok (lem-sdl3/chrome:surface-passes-drag-p dialog 2 2)
+        "a drag on the empty root may drag the window from what is under it")
+    (multiple-value-bind (x y) (ui:element-box (ui-dialog::find-focusable dialog :ok))
+      (ng (lem-sdl3/chrome:surface-passes-drag-p dialog (+ x 2) (+ y 2)) "not on a button"))
+    (multiple-value-bind (x y width height) (ui:element-box panel)
+      (let ((corner-x (+ x width -1))
+            (corner-y (+ y height -1)))
+        (ok (null (ui-surface:element-under dialog corner-x corner-y))
+            "the panel's corner, beside the narrower buttons, has no element with an id")
+        (ng (lem-sdl3/chrome:surface-passes-drag-p dialog corner-x corner-y)
+            "but is still the dialog's: a drag there does not pass")))))

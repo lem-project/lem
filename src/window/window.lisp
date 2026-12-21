@@ -434,6 +434,7 @@ if RECENTER is true, put the cursor's row in the middle of the window instead."
                             (move-back-visual-lines window line continue-p)))))
                 (cond ((not (and top (or (<= margin top) (first-line-p view))))
                        (scroll (lambda (distance line-height)
+                                 (declare (ignore line-height))
                                  (< (+ distance row-top) margin))))
                       ((< height (+ bottom below))
                        ;; as low as the row fits, but not so low that the top margin breaks

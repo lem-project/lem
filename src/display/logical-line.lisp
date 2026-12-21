@@ -108,10 +108,12 @@ default so a cursor never appears stuck on the hidden text of a fold."
       (move-point point (overlay-end overlay))))
 
 (defun reveal-overlay-on-cursor-enter (point overlay direction)
+  (declare (ignore point direction))
   (overlay-put overlay :invisible nil)
   (overlay-put overlay :show-virtual-text nil))
 
 (defun hide-overlay-on-cursor-leave (point overlay direction)
+  (declare (ignore point direction))
   (overlay-put overlay :invisible t)
   (overlay-put overlay :show-virtual-text t))
 
@@ -223,6 +225,7 @@ the side where they are encountered."
   "Replace all items (or parts of them) from BEGIN to END with NEW-ITEMS."
   (multiple-value-bind (before rest) (split-items-at items begin)
     (multiple-value-bind (middle after) (split-items-at rest end)
+      (declare (ignore middle))
       (append before new-items after))))
 
 (defun merge-item-attribute (attr1 attr2)
@@ -367,6 +370,7 @@ is nil (virtual)."
         (last 0))
     (dolist (entry attributes)
       (destructuring-bind (start end attribute &rest _) entry
+        (declare (ignore _))
         (when (< last start)
           (push (make-logical-string
                  :string (subseq string last start)
@@ -562,6 +566,7 @@ several folds that each hide arbitrary character ranges across multiple buffer l
             (when (plusp (point-charpos point))
               (multiple-value-bind (before after)
                   (split-items-at items (point-charpos point))
+                (declare (ignore before))
                 (setf items after)))
             ;; turn tabs into items that carry spaces as their strings.
             (setf items (expand-tabs-in-items items tab-width))

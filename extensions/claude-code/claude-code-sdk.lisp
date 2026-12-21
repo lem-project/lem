@@ -88,7 +88,8 @@
           (error ()
             ;; If there is a parse error, the input is incomplete.
             )
-          (:no-error (value &rest *)
+          (:no-error (value &rest rest)
+            (declare (ignore rest))
             (return (values value t)))))
       (sleep 0.1)
       :while (async-process:process-alive-p process))))

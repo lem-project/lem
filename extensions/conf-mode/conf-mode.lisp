@@ -27,9 +27,9 @@ Used to prevent re-entrant dispatch when a mode hook calls CONF-MODE.")
   "Return a single-line string region delimited by QUOTE-CHAR.
 Unlike MAKE-TM-STRING-REGION the region also ends at end of line, so an
 unbalanced quote cannot swallow the following lines."
-  (let ((quote (string quote-char)))
-    (make-tm-region quote
-                    (concatenate 'string quote "|$")
+  (let ((delimiter (string quote-char)))
+    (make-tm-region delimiter
+                    (concatenate 'string delimiter "|$")
                     :name 'syntax-string-attribute
                     :patterns (make-tm-patterns
                                (make-tm-match "\\\\.")))))

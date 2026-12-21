@@ -80,7 +80,8 @@ After starting, connect from Claude Code with:
       (progn
         (setf *mcp-log-stream* nil)
         (message "MCP logging disabled"))
-      (let ((buffer (make-buffer "*mcp-log*")))
+      (progn
+        (make-buffer "*mcp-log*")
         (setf *mcp-log-stream*
               (make-string-output-stream))
         (message "MCP logging enabled to *mcp-log* buffer"))))

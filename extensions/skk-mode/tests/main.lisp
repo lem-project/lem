@@ -497,6 +497,7 @@
 
 (defun simulate-add-char (state char mode)
   "Simulate adding a character to preedit and converting."
+  (declare (ignore mode))
   (let ((new-preedit (concatenate 'string
                                   (skk-preedit state)
                                   (string (char-downcase char)))))

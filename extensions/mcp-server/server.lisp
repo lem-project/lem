@@ -96,8 +96,7 @@
 (defun handle-mcp-request ()
   "Handle incoming MCP HTTP request."
   (let* ((server (acceptor-mcp-server hunchentoot:*acceptor*))
-         (request-method (hunchentoot:request-method*))
-         (content-type (hunchentoot:content-type*)))
+         (request-method (hunchentoot:request-method*)))
     (cond
       ((eq request-method :post)
        (handle-post-request server))
@@ -160,6 +159,7 @@
 
 (defun handle-get-request (server)
   "Handle GET request (SSE stream for server -> client)."
+  (declare (ignore server))
   ;; For now, we don't support server-initiated messages
   ;; Return 405 to indicate SSE is not available at this endpoint
   (setf (hunchentoot:return-code*) hunchentoot:+http-method-not-allowed+)

@@ -388,8 +388,7 @@ string\"")
 (deftest test-nrepl-response-value
   (testing "Extracting value from nREPL responses"
     ;; Single response with value
-    (let* ((resp1 (make-hash-table :test 'equal))
-           (resp2 (make-hash-table :test 'equal)))
+    (let* ((resp1 (make-hash-table :test 'equal)))
       (setf (gethash "value" resp1) "42")
       (ok (string= "42" (nrepl-response-value (list resp1)))))
     ;; Multiple responses, first with value
@@ -489,6 +488,7 @@ string\"")
   (testing "Parsing empty stacktrace"
     (multiple-value-bind (frames exception-class exception-message)
         (parse-stacktrace "")
+      (declare (ignore exception-message))
       (ok (null frames))
       (ok (null exception-class)))))
 

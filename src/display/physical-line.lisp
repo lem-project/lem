@@ -1334,6 +1334,7 @@ the HEIGHT is the row's height. stops past the view's height."
                             left-side-objects
                             left-side-width
                             (lambda (side objects why)
+                              (declare (ignore why))
                               (let ((row (row-start-and-height objects side)))
                                 (push row rows)
                                 (incf total (cdr row))

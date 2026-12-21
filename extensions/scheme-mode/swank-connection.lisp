@@ -983,6 +983,7 @@
    (lambda ()
      (with-input-from-string
          (input (initialize-forms-string port))
+       (declare (ignore input))
        (multiple-value-bind (output error-output status)
 
            ;; for r7rs-swank (error check)

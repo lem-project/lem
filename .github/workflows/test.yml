@@ -68,8 +68,8 @@ jobs:
       # release page.  To update mallet, change both values.
       - name: Install mallet
         env:
-          MALLET_VERSION: 0.9.4
-          MALLET_SHA256: a4d7b7fcccfce6803a271c76a6ff6d2d38529ddc17dc6c7a0c02277e59265e33
+          MALLET_VERSION: 0.9.7
+          MALLET_SHA256: 4992ca2be92947998dc2f0df48ab623579496fcbfb28b86275c8db1c97fca20d
         run: |
           name="mallet-${MALLET_VERSION}-linux-x86_64"
           curl -fsSL -o "$RUNNER_TEMP/$name.tar.gz" \

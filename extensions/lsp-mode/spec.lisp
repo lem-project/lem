@@ -61,7 +61,7 @@ mode inherits from a parent mode that did register a spec."
   (setf (get major-mode 'spec) spec))
 
 (defmethod (setf spec-command) ((command list)
-				(spec spec))
+                                (spec spec))
   (setf (slot-value spec 'command) command))
 
 (defun get-spec-command (spec &rest args)

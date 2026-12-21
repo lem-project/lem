@@ -62,7 +62,7 @@
 
 (defun following-word (point)
   (points-to-string point
-		    (form-offset (copy-point point :temporary) 1)))
+                    (form-offset (copy-point point :temporary) 1)))
 
 (defun semicolon-p (point)
   (let ((c (character-at point -1)))

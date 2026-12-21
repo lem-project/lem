@@ -5,9 +5,9 @@
 (defun lem-relative-pathname (pathname)
   (when *deployed*
     (truename (merge-pathnames pathname
-			       #+sbcl
+                               #+sbcl
                                (uiop:pathname-directory-pathname (first sb-ext:*posix-argv*))
-			       #-sbcl
+                               #-sbcl
                                (uiop:pathname-directory-pathname (uiop/os:getcwd))))))
 
 (defun get-pid ()

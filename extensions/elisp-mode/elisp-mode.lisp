@@ -184,8 +184,8 @@
 (defvar *elisp-syntax-table*
   (let ((table (make-syntax-table
                 :space-chars '(#\space #\tab #\newline)
-		:symbol-chars '(#\+ #\- #\< #\> #\/ #\* #\& #\= #\. #\? #\_ #\! #\$ #\% #\: #\@ #\[ #\]
-				#\^ #\{ #\} #\~ #\# #\|)
+                :symbol-chars '(#\+ #\- #\< #\> #\/ #\* #\& #\= #\. #\? #\_ #\! #\$ #\% #\: #\@ #\[ #\]
+                                #\^ #\{ #\} #\~ #\# #\|)
                 :paren-pairs '((#\( . #\))
                                (#\{ . #\})
                                (#\[ . #\]))
@@ -211,7 +211,7 @@
                  :end end))
               (sort (completion (points-to-string start end)
                                 (lem-elisp-mode/rpc:get-completions (points-to-string start end)))
-		    #'string-lessp)))))
+                    #'string-lessp)))))
 
 ;;TODO: Show more information about the connection without loading jsonrpc/http
 (define-command elisp-connect () ()

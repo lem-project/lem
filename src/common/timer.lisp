@@ -208,7 +208,7 @@ abort itself.")
 (defun make-timer-instance (timer-class function name handle-function)
   (make-instance timer-class
                  :name (or name
-			   (guess-function-name function))
+                           (guess-function-name function))
                  :function function
                  :handle-function (when handle-function
                                     handle-function)))
@@ -291,7 +291,7 @@ abort itself.")
                (let ((recv-stop-msg
                        (nth-value 1
                                   (lem-mailbox:receive-message stop-mailbox
-							       :timeout seconds))))
+                                                               :timeout seconds))))
                  (when recv-stop-msg
                    (expire-timer timer)
                    (return)))

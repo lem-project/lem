@@ -107,12 +107,12 @@
      :syntax-table *ruby-syntax-table*
      :mode-hook *ruby-mode-hook*)
   (setf (variable-value 'enable-syntax-highlight) t
-		(variable-value 'indent-tabs-mode) nil
-		(variable-value 'calc-indent-function) 'ruby-calc-indent
-		(variable-value 'tab-width) 2
-		(variable-value 'line-comment) "#"
-		(variable-value 'beginning-of-defun-function) 'beginning-of-defun
-		(variable-value 'end-of-defun-function) 'end-of-defun))
+                (variable-value 'indent-tabs-mode) nil
+                (variable-value 'calc-indent-function) 'ruby-calc-indent
+                (variable-value 'tab-width) 2
+                (variable-value 'line-comment) "#"
+                (variable-value 'beginning-of-defun-function) 'beginning-of-defun
+                (variable-value 'end-of-defun-function) 'end-of-defun))
 
 (defun beginning-of-defun (point n)
   (loop :with regex = *ruby-block-start*

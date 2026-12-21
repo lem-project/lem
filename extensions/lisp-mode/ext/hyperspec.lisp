@@ -1003,12 +1003,12 @@ It can also be a path to load it locally:
 
   (let ((symbol-path (gethash symbol *symbols*)))
     (and symbol-path
-	 (format nil "~aBody/~a" *hyperspec-root* symbol-path))))
+         (format nil "~aBody/~a" *hyperspec-root* symbol-path))))
 
 (defun hload-symbols ()
   (when (= (hash-table-count *symbols*) 0)
     (loop for (key path) in *symbols-list*
-	  do  (setf (gethash key *symbols*) path))))
+          do  (setf (gethash key *symbols*) path))))
 
 (defun valid-url-p (url)
   (and (stringp url)

@@ -209,13 +209,13 @@
 
 (defun text-document/did-show-completion (client item)
   (notify client
-	  "textDocument/didShowCompletion"
-	  (hash "item" item)))
+          "textDocument/didShowCompletion"
+          (hash "item" item)))
 
 (defun $/cancel-request (client id)
   (notify client
-	  "$/cancelRequest"
-	  (hash "id" id)))
+          "$/cancelRequest"
+          (hash "id" id)))
 
 (defun default-error-callback (&rest args)
   (lem:send-event (lambda () (lem:message "~A" args))))

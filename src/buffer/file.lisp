@@ -57,7 +57,8 @@
       (with-open-virtual-file (stream filename
                                       :element-type (unless use-internal-p
                                                       '(unsigned-byte 8))
-                                      :external-format (and use-internal-p external-format)
+                                      :external-format (and use-internal-p
+                                                            (encoding-external-format encoding))
                                       :direction :input)
         (if use-internal-p
             (%encoding-read encoding point stream filename)

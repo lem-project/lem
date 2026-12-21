@@ -34,7 +34,13 @@
   (let ((symbol (gethash (string symbol) *encoding-collections* symbol)))
     (assert (symbolp symbol))
     (if (keywordp symbol)
-        (make-instance 'internal-encoding :end-of-line end-of-line :external-format symbol)
+        (make-instance 'internal-encoding
+                       :end-of-line end-of-line
+                       :external-format
+                       #+miser (if (eq end-of-line ':crlf)
+                                   (list symbol ':newline ':crlf)
+                                   symbol)
+                       #-miser symbol)
         (make-instance symbol :end-of-line end-of-line))))
 
 (defun e+ (c) (+ #xe000 c))

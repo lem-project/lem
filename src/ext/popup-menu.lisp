@@ -190,7 +190,7 @@ keyboard left it on, now that the mouse has left the menu."
                              items
                              print-spec
                              (popup-menu-focus-attribute popup-menu)
-                             (if keep-focus last-line))
+                             (when keep-focus last-line))
         (setf (popup-menu-focus-overlay popup-menu) focus-overlay)
         (let ((source-window (current-window)))
           (when (eq source-window

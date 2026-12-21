@@ -31,7 +31,7 @@
 
                          (cancel-insert)
                          (insert-character (current-point) closed-paren)
-                         (if (check-open-paren)
-                             (return t)))
+                         (when (check-open-paren)
+                           (return t)))
           (cancel-insert)
           (insert-character (current-point) c))))))

@@ -6,5 +6,4 @@
  (:disable :no-ignore-errors)
  (:disable :unused-variables)
  (:disable :asdf-component-strings)
- (:disable :missing-else)
  (:disable :no-eval))

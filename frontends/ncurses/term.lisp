@@ -49,7 +49,7 @@
 (defun init-colors (n)
 
   ;; limit max colors
-  (if (> n 256) (setf n 256))
+  (when (> n 256) (setf n 256))
 
   (let ((counter 0))
     (flet ((add-color (r g b)

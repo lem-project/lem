@@ -3253,7 +3253,7 @@
               (lem:register-icon name code
                                  :font font
                                  :offset-x (or (getf properties :offset-x)
-                                               (if (and (getf properties :v-adjust)
-                                                        (= 0.0 (getf properties :v-adjust)))
-                                                   0.3)))
+                                               (when (and (getf properties :v-adjust)
+                                                          (= 0.0 (getf properties :v-adjust)))
+                                                 0.3)))
               (lem:register-icon-ext ext name))))

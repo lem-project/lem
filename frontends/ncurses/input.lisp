@@ -10,6 +10,11 @@
 ;;   and causes the display confliction by two threads)
 (defvar *padwin* nil)
 
+;; Miser delivers the editor's exit interrupt only after wgetch returns to
+;; Lisp, so wake up periodically even when there is no input.
+(defconstant +input-timeout-ms+ #+miser 100 #-miser -1
+  "Default time in milliseconds to wait for input, or -1 to wait indefinitely.")
+
 (defparameter *paste-end* #(27 91 50 48 49 126)
   "ESC [ 2 0 1 ~, which ends a bracketed paste.")
 
@@ -17,14 +22,14 @@
   (unless *padwin*
     (setf *padwin* (charms/ll:newpad 1 1))
     (charms/ll:keypad *padwin* 1)
-    (charms/ll:wtimeout *padwin* -1))
+    (charms/ll:wtimeout *padwin* +input-timeout-ms+))
   (charms/ll:wgetch *padwin*))
 
 (defmacro with-getch-input-timeout ((time) &body body)
   `(progn
      (charms/ll:wtimeout *padwin* ,time)
      (unwind-protect (progn ,@body)
-       (charms/ll:wtimeout *padwin* -1))))
+       (charms/ll:wtimeout *padwin* +input-timeout-ms+))))
 
 (defun utf8-bytes (c)
   (cond

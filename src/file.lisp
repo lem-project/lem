@@ -116,7 +116,9 @@
 
 ;;;
 (defun detect-external-format-from-file (pathname)
-  (values (inq:dependent-name (inq:detect-encoding (pathname pathname) :jp))
+  ;; Inquisitor has no implementation-specific encoding names for Miser.
+  (values #+miser ':utf-8
+          #-miser (inq:dependent-name (inq:detect-encoding (pathname pathname) :jp))
           (or (inq:detect-end-of-line (pathname pathname)) :lf)))
 
 (setf *external-format-function* 'detect-external-format-from-file)

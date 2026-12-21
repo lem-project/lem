@@ -20,6 +20,8 @@
            :render-surface
            :surface-mouse-event
            :surface-double-click
+           :surface-drag-window
+           :surface-passes-drag-p
            :cancel-double-click
            :forget-clicks
            :release-surface
@@ -41,7 +43,9 @@ double-click and its release before it is a drag instead.")
 
 (defvar *captured-surface* nil
   "The surface a mouse button was pressed on, which gets the mouse's events
-until the button is released, or NIL.")
+until the button is released; :WINDOW while the press drags the window (see
+surface-drag-window), which chrome takes the mouse's events for until then;
+or NIL.")
 
 (defvar *hovered-surface* nil
   "The surface the pointer was last over, or NIL, told with a :leave event
@@ -141,6 +145,27 @@ first check that the window is still at WINDOW-ORIGIN.  Called on the
 editor thread.  By default, nothing.")
   (:method (surface first second window-origin)
     (declare (ignore surface first second window-origin))))
+
+(defgeneric surface-drag-window (surface x y)
+  (:documentation "Start dragging the window with the mouse, if a left press
+on SURFACE at X, Y pixels from its top-left corner should, now that it has
+moved past +double-click-slop+, and return true if it did: the drag then
+takes the rest of the press, which is no longer SURFACE's.  Called on the
+main thread, while the motion that went past the slop is handled, so it may
+only read what SURFACE kept of the last frame.  By default, NIL.")
+  (:method (surface x y)
+    (declare (ignore surface x y))
+    nil))
+
+(defgeneric surface-passes-drag-p (surface x y)
+  (:documentation "True if a left press on SURFACE, an overlay, at X, Y
+pixels from its top-left corner, that does not drag the window itself, may
+drag it from the surface under it (see surface-drag-window), as where a
+modal dialog has nothing of its own over the title bar.  Called on the main
+thread.  By default, NIL: the overlay keeps the press.")
+  (:method (surface x y)
+    (declare (ignore surface x y))
+    nil))
 
 (defmethod surface-hit-p ((surface surface) x y)
   (declare (ignore x y))
@@ -290,10 +315,13 @@ a surface that gives the point to the editor."
     (values (first rect) (second rect))))
 
 (defun chrome-mouse-event (display kind pixel-x pixel-y button
-                           &key (clicks 1) window-origin)
+                           &key (clicks 1) window-origin (left-button-down-p (constantly t)))
   "Give the mouse event KIND at PIXEL-X, PIXEL-Y (DISPLAY's pixels) to the
 chrome it belongs to, and return true if chrome took it.  CLICKS counts the
-presses in a row for :down.  The release of the second press of the left
+presses in a row for :down.  LEFT-BUTTON-DOWN-P is a function of no
+arguments that tells whether the left button is down now, as the platform
+has it: called during a drag of the window, its NIL ends a drag whose
+release was not told.  The release of the second press of the left
 button is also told to the surface with surface-double-click, if both
 presses were on the surface, close together, and neither dragged or moved
 the window: WINDOW-ORIGIN, where the window is on the screen at a :down or
@@ -304,8 +332,24 @@ the zoom of the double-click may move the window under the next press, and
 SDL's run ends at a press counted 1 anyway, which a drag of the window,
 being longer than the double-click time, nearly always comes before.  A
 press on a surface is that surface's until the button is released, as is
-everything the mouse does meanwhile; a press on the editor stays the
-editor's, even while it drags over chrome."
+everything the mouse does meanwhile, unless the surface drags the window
+for it (see surface-drag-window): then chrome takes the rest of the press,
+and no one hears of it.  A press on the editor stays the editor's, even
+while it drags over chrome."
+  (when (eq *captured-surface* :window)
+    ;; The left release, or a motion with no button held, ends the drag; a
+    ;; new left press, or any event with the left button up after all, if
+    ;; the release was not told, goes on as any.  The wheel and other
+    ;; buttons meanwhile are the drag's.
+    (cond ((and (eq kind :up) (eq button :button-1))
+           (setf *captured-surface* nil)
+           (return-from chrome-mouse-event t))
+          ((or (and (eq kind :motion) (null button))
+               (and (eq kind :down) (eq button :button-1))
+               (not (funcall left-button-down-p)))
+           (setf *captured-surface* nil))
+          (t
+           (return-from chrome-mouse-event t))))
   (multiple-value-bind (surface x y)
       (if *captured-surface*
           (multiple-value-bind (origin-x origin-y) (surface-origin *captured-surface* display)
@@ -336,6 +380,15 @@ editor's, even while it drags over chrome."
                        (integerp clicks)
                        (<= 2 clicks))
             (setf (surface-last-click other) :spoiled)))))
+    (when (and surface (window-drag-p display surface kind x y button))
+      ;; The window is dragged: the press is no click (its :down already
+      ;; left no click to start a double-click with), and the surface hears
+      ;; no more of it.
+      (setf (surface-press surface) nil
+            *captured-surface* :window
+            *hovered-surface* nil)
+      (lem:send-event (lambda () (surface-mouse-event surface :leave nil nil nil)))
+      (return-from chrome-mouse-event t))
     (let ((double-click
             (and surface (note-double-click surface kind x y button clicks window-origin))))
       (case kind
@@ -347,6 +400,39 @@ editor's, even while it drags over chrome."
                           (when double-click
                             (apply #'surface-double-click surface double-click))))
         t))))
+
+(defun window-drag-p (display surface kind x y button)
+  "Return true if the mouse event KIND at X, Y on SURFACE, with BUTTON, is
+the motion that takes SURFACE's left press past +double-click-slop+ and the
+surface started dragging the window for it (see surface-drag-window).  An
+overlay that does not, and lets the press pass (see surface-passes-drag-p),
+hands it to the surface under it on DISPLAY, as a modal dialog does where
+it has nothing of its own over the title bar: the window still drags from
+it."
+  (let ((press (surface-press surface)))
+    (and (eq kind :motion)
+         button
+         press
+         (eq surface *captured-surface*)
+         (not (near-point-p press x y))
+         (or (surface-drag-window surface (first press) (second press))
+             (and (eq :overlay (surface-side surface))
+                  (surface-passes-drag-p surface (first press) (second press))
+                  (multiple-value-bind (origin-x origin-y) (surface-origin surface display)
+                    (multiple-value-bind (under under-x under-y)
+                        (surface-under-overlays display
+                                                (+ origin-x (first press))
+                                                (+ origin-y (second press)))
+                      (and under (surface-drag-window under under-x under-y)))))))))
+
+(defun surface-under-overlays (display pixel-x pixel-y)
+  "Return the topmost surface other than an overlay under PIXEL-X, PIXEL-Y
+on DISPLAY and the point's position from its top-left corner, or NIL."
+  (loop :for (surface x y width height) :in (reverse (surface-rects *surfaces* display))
+        :when (and (not (eq :overlay (surface-side surface)))
+                   (<= x pixel-x) (< pixel-x (+ x width))
+                   (<= y pixel-y) (< pixel-y (+ y height)))
+          :return (values surface (- pixel-x x) (- pixel-y y))))
 
 (defun near-point-p (point x y)
   "Return true if X, Y is within +double-click-slop+ of POINT, a list that
@@ -424,7 +510,10 @@ chrome-mouse-event), and SDL may tell only after the release."
 (defun forget-clicks ()
   "Forget what the presses so far tell of a double-click, as when the window
 loses focus: if macOS keeps back the press that activates it again, the
-press after it must not make a double-click with one from before."
+press after it must not make a double-click with one from before.  A drag
+of the window is over too."
+  (when (eq *captured-surface* :window)
+    (setf *captured-surface* nil))
   (dolist (surface *surfaces*)
     (setf (surface-press surface) nil
           (surface-last-click surface) nil)))

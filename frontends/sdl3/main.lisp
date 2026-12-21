@@ -330,7 +330,11 @@ it is chrome's (see chrome:chrome-mouse-event), and return true if it was."
                              ;; Only a press and a release need it: whether
                              ;; the press dragged the window.
                              :window-origin (and (member kind '(:down :up))
-                                                 (window-origin display))))
+                                                 (window-origin display))
+                             ;; Whether a drag of the window whose release
+                             ;; was not told is still on (see
+                             ;; chrome:chrome-mouse-event).
+                             :left-button-down-p #'lem-darwin/titlebar:left-button-down-p))
 
 (defun on-mouse-button-down (display button x y clicks)
   (show-cursor)

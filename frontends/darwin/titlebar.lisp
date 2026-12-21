@@ -4,10 +4,22 @@
            :titlebar-metrics
            :window-origin
            :window-stayed-p
+           :drag-window
+           :left-button-down-p
+           :refuse-window-drag
            :double-click-action
            :perform-titlebar-double-click
            :dispatch-titlebar-double-click))
 (in-package :lem-darwin/titlebar)
+
+(defvar *drag-refused-windows* '()
+  "The windows that refuse-window-drag stops macOS dragging from their
+content while they are key: a registry, as the Objective-C method that
+reads it is called by AppKit, with no argument of Lem's.")
+
+(defvar *view-can-move-window* '()
+  "An alist from each content view class whose mouseDownCanMoveWindow
+refuse-window-drag replaced to the implementation it had before.")
 
 ;;; A Cocoa window whose title bar is drawn by the frontend, as Zed's is.
 ;;;
@@ -15,7 +27,12 @@
 ;;; made transparent and untitled, so that only the window controls (the
 ;;; traffic lights) are left of it, over the frontend's own bar.  The
 ;;; strip the title bar took still moves the window when dragged, and
-;;; still passes clicks on to the content.
+;;; still passes clicks on to the content.  A frontend that tells clicks on
+;;; its bar from drags of it stops that instead, with refuse-window-drag,
+;;; and starts the drag itself, with drag-window, so that it knows for sure
+;;; whether a press dragged the window, which macOS may otherwise tell only
+;;; after the press is over.  The window stays movable: macOS's own moves
+;;; of it, such as tiling, still work.
 ;;;
 ;;; The title bar's height and the room the controls take are read from
 ;;; the window, as rectangles, so that the frontend's bar can be just as
@@ -120,6 +137,165 @@ Returns true, or NIL if NSWINDOW is null or the change fails."
           t)
       (error (e)
         (log:error "Failed to change the window's title bar: ~A" e)
+        nil))))
+
+(defconstant +left-mouse-down+ 1 "NSEventTypeLeftMouseDown.")
+(defconstant +left-mouse-dragged+ 6 "NSEventTypeLeftMouseDragged.")
+
+(cffi:defcallback view-can-move-window :char ((view :pointer) (command :pointer))
+  ;; The mouseDownCanMoveWindow of a content view refuse-window-drag
+  ;; replaced: NO for a window it refuses while that window is key, else
+  ;; what the view's class answered before.
+  (let ((nswindow (cffi:foreign-funcall "objc_msgSend"
+                                        :pointer view
+                                        :pointer (selector "window")
+                                        :pointer)))
+    (if (and (member nswindow *drag-refused-windows* :test #'cffi:pointer-eq)
+             (cffi:foreign-funcall "objc_msgSend"
+                                   :pointer nswindow
+                                   :pointer (selector "isKeyWindow")
+                                   :bool))
+        0
+        (let ((original (replaced-implementation
+                         (cffi:foreign-funcall "object_getClass" :pointer view :pointer))))
+          (if original
+              (cffi:foreign-funcall-pointer original () :pointer view :pointer command :char)
+              1)))))
+
+(defun replaced-implementation (class)
+  "Return the mouseDownCanMoveWindow that CLASS, or the nearest of its
+superclasses whose method refuse-window-drag replaced, had before, or NIL."
+  (loop :for c := class :then (cffi:foreign-funcall "class_getSuperclass" :pointer c :pointer)
+        :until (cffi:null-pointer-p c)
+        :do (alexandria:when-let ((entry (assoc c *view-can-move-window* :test #'cffi:pointer-eq)))
+              (return (cdr entry)))))
+
+(defun refuse-window-drag (nswindow refuse)
+  "Stop macOS dragging NSWINDOW from its content, the strip its title bar
+took included, while it is key, if REFUSE; otherwise let it again.  In the
+background it still drags, as the press that brings the window forward is
+not passed on.  The window stays movable otherwise, by drag-window, by its
+own title bar and by macOS, as when tiling.  Must be called on the main
+thread.  Returns true, or NIL if NSWINDOW is null or it fails."
+  (unless (null-window-p nswindow)
+    (handler-case
+        (let* ((view (cffi:foreign-funcall "objc_msgSend"
+                                           :pointer nswindow
+                                           :pointer (selector "contentView")
+                                           :pointer))
+               ;; The view's own class, as it reports it: object_getClass
+               ;; may give a passing subclass, as key-value observing makes.
+               (class (cffi:foreign-funcall "objc_msgSend"
+                                            :pointer view
+                                            :pointer (selector "class")
+                                            :pointer)))
+          ;; Once per class, and not for one that inherits the replacement
+          ;; already, as a subclass made later of a replaced one does: its
+          ;; method before would be the replacement itself.  Known by the
+          ;; registry, not the callback's address, which a reload of this
+          ;; file changes.
+          (unless (replaced-implementation class)
+            (push (cons class (cffi:foreign-funcall "class_getMethodImplementation"
+                                                    :pointer class
+                                                    :pointer (selector "mouseDownCanMoveWindow")
+                                                    :pointer))
+                  *view-can-move-window*)
+            (cffi:foreign-funcall "class_replaceMethod"
+                                  :pointer class
+                                  :pointer (selector "mouseDownCanMoveWindow")
+                                  :pointer (cffi:callback view-can-move-window)
+                                  :string "c@:"
+                                  :pointer))
+          (setf *drag-refused-windows*
+                (if refuse
+                    (adjoin nswindow *drag-refused-windows* :test #'cffi:pointer-eq)
+                    (remove nswindow *drag-refused-windows* :test #'cffi:pointer-eq)))
+          t)
+      (error (e)
+        (log:error "Failed to ~:[let~;stop~] macOS drag the window: ~A" refuse e)
+        nil))))
+
+(defun left-button-down-p ()
+  "Return true if the left mouse button is down now, not as the events so
+far tell: SDL may hand on a motion after the release that followed it."
+  (logtest 1 (cffi:foreign-funcall "objc_msgSend"
+                                   :pointer (cffi:foreign-funcall "objc_getClass"
+                                                                  :string "NSEvent"
+                                                                  :pointer)
+                                   :pointer (selector "pressedMouseButtons")
+                                   :unsigned-long)))
+
+(defun current-mouse-event (nswindow)
+  "Return the event the application is handling if it is a press or a drag
+of the left button, else a left drag made for NSWINDOW where the pointer is
+now, or a null pointer if none can be made.  SDL handles its events after
+the application has, so the event at hand is seldom the mouse's."
+  (let* ((app (cffi:foreign-funcall "objc_msgSend"
+                                    :pointer (cffi:foreign-funcall "objc_getClass"
+                                                                   :string "NSApplication"
+                                                                   :pointer)
+                                    :pointer (selector "sharedApplication")
+                                    :pointer))
+         (event (cffi:foreign-funcall "objc_msgSend"
+                                      :pointer app
+                                      :pointer (selector "currentEvent")
+                                      :pointer)))
+    (if (and (not (cffi:null-pointer-p event))
+             (member (cffi:foreign-funcall "objc_msgSend"
+                                           :pointer event
+                                           :pointer (selector "type")
+                                           :unsigned-long)
+                     (list +left-mouse-down+ +left-mouse-dragged+)))
+        event
+        (let ((location (cffi:foreign-funcall "objc_msgSend"
+                                              :pointer nswindow
+                                              :pointer (selector "mouseLocationOutsideOfEventStream")
+                                              (:struct ns-point)))
+              (uptime (cffi:foreign-funcall "objc_msgSend"
+                                            :pointer (cffi:foreign-funcall
+                                                      "objc_msgSend"
+                                                      :pointer (cffi:foreign-funcall "objc_getClass"
+                                                                                     :string "NSProcessInfo"
+                                                                                     :pointer)
+                                                      :pointer (selector "processInfo")
+                                                      :pointer)
+                                            :pointer (selector "systemUptime")
+                                            :double)))
+          (cffi:foreign-funcall
+           "objc_msgSend"
+           :pointer (cffi:foreign-funcall "objc_getClass" :string "NSEvent" :pointer)
+           :pointer (selector "mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:")
+           :unsigned-long +left-mouse-dragged+
+           (:struct ns-point) location
+           :unsigned-long 0
+           :double uptime
+           :long (cffi:foreign-funcall "objc_msgSend"
+                                       :pointer nswindow
+                                       :pointer (selector "windowNumber")
+                                       :long)
+           :pointer (cffi:null-pointer)
+           :long 0
+           :long 1
+           :float 1.0
+           :pointer)))))
+
+(defun drag-window (nswindow)
+  "Drag NSWINDOW with the mouse until the left button is released, as a drag
+of its own title bar does, if the button is down.  Must be called on the
+main thread.  Returns true if it dragged, or NIL if NSWINDOW is null, the
+button is up or it fails."
+  (unless (null-window-p nswindow)
+    (handler-case
+        (let ((event (and (left-button-down-p) (current-mouse-event nswindow))))
+          (unless (or (null event) (cffi:null-pointer-p event))
+            (cffi:foreign-funcall "objc_msgSend"
+                                  :pointer nswindow
+                                  :pointer (selector "performWindowDragWithEvent:")
+                                  :pointer event
+                                  :void)
+            t))
+      (error (e)
+        (log:error "Failed to drag the window: ~A" e)
         nil))))
 
 (defun ns-string (string)
@@ -259,6 +435,17 @@ be called on the main thread."
 (defun dispatch-titlebar-double-click (nswindow &optional press-origin)
   "No-op: a transparent title bar is only supported on macOS (arm64)."
   (declare (ignore nswindow press-origin))
+  nil)
+(defun refuse-window-drag (nswindow refuse)
+  "No-op: macOS's drag of a Cocoa window is refused only on macOS (arm64)."
+  (declare (ignore nswindow refuse))
+  nil)
+(defun left-button-down-p ()
+  "NIL: the mouse's buttons are read only on macOS (arm64)."
+  nil)
+(defun drag-window (nswindow)
+  "NIL: the frontend drags a Cocoa window only on macOS (arm64)."
+  (declare (ignore nswindow))
   nil)
 (defun window-origin (nswindow)
   "NIL: a Cocoa window's frame is only read on macOS (arm64)."

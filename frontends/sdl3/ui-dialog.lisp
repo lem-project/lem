@@ -109,6 +109,19 @@ caret while it has the focus.  Clicking it focuses it."
              (setf (field-value dialog focus)
                    (concatenate 'string (field-value dialog focus) (string character))))))))
 
+(defmethod chrome:surface-passes-drag-p ((dialog dialog) x y)
+  "Let a drag at X, Y, where DIALOG has nothing of its own but its
+full-window root, drag the window from what is under it, such as the title
+bar: not on its panel, a label or anything else it draws, with an id or
+not."
+  (alexandria:when-let ((root (ui-surface:ui-surface-root dialog)))
+    (notany (lambda (element)
+              (and (not (eq element root))
+                   (multiple-value-bind (left top width height) (ui:element-box element)
+                     (and (<= left x) (< x (+ left width))
+                          (<= top y) (< y (+ top height))))))
+            (ui:elements-in-draw-order root))))
+
 (defmethod chrome:surface-mouse-event :after ((dialog dialog) kind x y button)
   ;; A press on something that can be clicked focuses it, as Tab would.
   (when (and (eq kind :down) (eq button :button-1))

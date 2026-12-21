@@ -106,12 +106,29 @@ WINDOW-ORIGIN, where it was at the second press."
       (lem-darwin/titlebar:dispatch-titlebar-double-click (native-window display)
                                                           window-origin))))
 
+(defmethod chrome:surface-drag-window ((titlebar titlebar) x y)
+  "Drag the window, as its own title bar would, for a press on TITLEBAR at
+X, Y that was not on a button.  macOS does not drag it from the bar (see
+set-native-titlebar), so that a press that drags the window is known for
+sure to be no click."
+  (and (not (ui-surface:element-under titlebar x y))
+       (alexandria:when-let ((display (display:current-display)))
+         (let ((nswindow (native-window display)))
+           ;; Not in full screen, where the window has no title bar of its
+           ;; own and is not to be moved.
+           (and (lem-darwin/titlebar:titlebar-metrics nswindow)
+                (lem-darwin/titlebar:drag-window nswindow))))))
+
 (defun set-native-titlebar (transparent)
   "Leave the window's own title bar transparent, its controls over this
-bar, when TRANSPARENT; otherwise give it back."
+bar, when TRANSPARENT, and drag the window from this bar instead of letting
+macOS while the window is key (see chrome:surface-drag-window); otherwise
+give it back."
   (alexandria:when-let ((display (display:current-display)))
     (ffi:in-main-thread ()
-      (lem-darwin/titlebar:set-transparent-titlebar (native-window display) transparent))))
+      (let ((window (native-window display)))
+        (lem-darwin/titlebar:set-transparent-titlebar window transparent)
+        (lem-darwin/titlebar:refuse-window-drag window transparent)))))
 
 (defun fit-native-titlebar (titlebar height)
   "Make TITLEBAR as high as the window's own title bar, HEIGHT points (or

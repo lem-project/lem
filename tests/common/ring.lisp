@@ -19,7 +19,7 @@
                    (loop :for v :across "abcdefghijklmnopqrstuvwxyz"
                          :do (ring-push ring v)
                              (format out "~A~%" ring)))
-		 #+(or sbcl ccl)
+                 #+(or sbcl ccl)
                  "#<RING data: #(a 0 0 0 0 0 0 0 0 0) front: 0 rear: 1>
 #<RING data: #(a b 0 0 0 0 0 0 0 0) front: 0 rear: 2>
 #<RING data: #(a b c 0 0 0 0 0 0 0) front: 0 rear: 3>
@@ -47,7 +47,7 @@
 #<RING data: #(u v w x y p q r s t) front: 5 rear: 5>
 #<RING data: #(u v w x y z q r s t) front: 6 rear: 6>
 "
-		 #+abcl
+                 #+abcl
                  "#<RING data: #(a NIL NIL NIL NIL NIL NIL NIL NIL NIL) front: 0 rear: 1>
 #<RING data: #(a b NIL NIL NIL NIL NIL NIL NIL NIL) front: 0 rear: 2>
 #<RING data: #(a b c NIL NIL NIL NIL NIL NIL NIL) front: 0 rear: 3>

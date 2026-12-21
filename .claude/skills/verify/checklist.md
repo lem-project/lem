@@ -354,3 +354,13 @@ anything. Keep the list short enough to read before each commit.
   incidents.
 - **Origin:** per-pane tab bars, which need rows the core keeps at the top
   of each window.
+
+## Input
+
+### Optional ncurses mouse parser
+- **Trigger:** changes to ncurses escape-sequence dispatch or mouse parsing.
+- **Check:** in a real ncurses Lem without `lem-mouse-sgr1006`, send SGR
+  press, release and wheel reports; the editor must stay alive and preserve
+  the following typed key. Also check a partial report and a normal modified
+  arrow key, then repeat a mouse event with the optional parser loaded.
+- **Origin:** #2560 (an uninstalled optional parser made the input loop exit).

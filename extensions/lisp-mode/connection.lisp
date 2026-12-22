@@ -53,6 +53,9 @@
            (*print-readably* nil))
        ,@body)))
 
+(defparameter *connection-info-timeout* 10
+  "Seconds to wait for a server to answer the first request of a connection.")
+
 (defvar *connection* nil)
 
 (defun current-connection ()
@@ -137,6 +140,10 @@
   (setf (getf (connection-plist connection) key) value))
 
 (defun new-connection (hostname port)
+  "Connect to the Lisp server at HOSTNAME and PORT and return the connection.
+Signals an error, with the socket closed, when the server closes the connection
+or does not answer: a port can accept connections before its server is up, as
+one published by Docker does."
   (log:debug "Connecting to SWANK"
              hostname
              port)
@@ -144,8 +151,15 @@
          (connection (make-instance 'connection
                                     :hostname hostname
                                     :port port
-                                    :socket socket)))
-    (setup connection)
+                                    :socket socket))
+         (successp nil))
+    (unwind-protect
+         (progn
+           (setup connection)
+           (setf successp t))
+      (unless successp
+        ;; Closing flushes the output, which fails if the server is gone.
+        (ignore-errors (usocket:socket-close socket))))
 
     (when (and (member (connection-hostname connection) '("127.0.0.1" "localhost") :test 'equal)
                (equal (connection-pid connection)
@@ -174,36 +188,34 @@
 
   (remote-eval connection `(micros:connection-info))
 
-  (loop :for message := (read-message connection)
-        :repeat 1000 ;; avoid infinite loop just in case
-        :do (log:debug "Received: ~A" message)
-            (when (eq (first message) :return)
-              (let* ((info message)
-                     (data (getf (getf info :return) :ok))
-                     (impl (getf data :lisp-implementation))
-                     (machine (getf data :machine)))
-                (setf (connection-info connection) info)
-                (setf (connection-pid connection)
-                      (getf data :pid)
-                      (connection-implementation-name connection)
-                      (getf impl :name)
-                      (connection-implementation-version connection)
-                      (getf impl :version)
-                      (connection-machine-type connection)
-                      (getf machine :type)
-                      (connection-machine-version connection)
-                      (getf machine :version)
-                      (connection-swank-version connection)
-                      (getf data :version)
-                      (connection-features connection)
-                      (getf data :features)
-                      (connection-package connection)
-                      (getf (getf data :package) :name)
-                      (connection-prompt-string connection)
-                      (getf (getf data :package) :prompt)
-                      (connection-system-file-patterns connection)
-                      (getf data :system-file-patterns)))
-              (return)))
+  (let* ((info (or (read-return-message connection :timeout *connection-info-timeout*)
+                   (error "No answer from the Lisp server at ~A:~A"
+                          (connection-hostname connection)
+                          (connection-port connection))))
+         (data (getf (getf info :return) :ok))
+         (impl (getf data :lisp-implementation))
+         (machine (getf data :machine)))
+    (setf (connection-info connection) info)
+    (setf (connection-pid connection)
+          (getf data :pid)
+          (connection-implementation-name connection)
+          (getf impl :name)
+          (connection-implementation-version connection)
+          (getf impl :version)
+          (connection-machine-type connection)
+          (getf machine :type)
+          (connection-machine-version connection)
+          (getf machine :version)
+          (connection-swank-version connection)
+          (getf data :version)
+          (connection-features connection)
+          (getf data :features)
+          (connection-package connection)
+          (getf (getf data :package) :name)
+          (connection-prompt-string connection)
+          (getf (getf data :package) :prompt)
+          (connection-system-file-patterns connection)
+          (getf data :system-file-patterns)))
 
   (log:debug "Creating the REPL: ~A" connection)
   (remote-eval-from-string connection "(micros/repl:create-repl nil :coding-system \"utf-8-unix\")")

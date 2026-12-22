@@ -1003,17 +1003,93 @@ lisp-quickload can load them."
    :timeout 1
    :style '(:gravity :center)))
 
-(defun connect-to-micros (hostname port)
+(defun open-connection (hostname port)
+  "Connect to HOSTNAME and PORT and make that the current connection.
+Signals the error of the attempt as it is; see connect-to-micros."
   (let ((connection
-          (handler-case (if (eq hostname *localhost*)
-                            (or (ignore-errors (new-connection "127.0.0.1" port))
-                                (new-connection "localhost" port))
-                            (new-connection hostname port))
-            (error (c)
-              (editor-error "~A" c)))))
+          (if (eq hostname *localhost*)
+              (or (ignore-errors (new-connection "127.0.0.1" port))
+                  (new-connection "localhost" port))
+              (new-connection hostname port))))
     (add-and-change-connection connection)
     (start-thread)
     connection))
+
+(defun connect-to-micros (hostname port)
+  (handler-case (open-connection hostname port)
+    (error (c)
+      (editor-error "~A" c))))
+
+(defclass pending-connection ()
+  ((hostname :initarg :hostname :reader pending-connection-hostname)
+   (port :initarg :port :reader pending-connection-port)
+   (start-repl :initarg :start-repl :reader pending-connection-start-repl-p)
+   (timer :accessor pending-connection-timer)
+   (spinner :accessor pending-connection-spinner))
+  (:documentation "A connection that slime-connect keeps trying to make."))
+
+(defvar *pending-connection* nil
+  "The pending-connection being retried, or NIL.")
+
+(defun open-connection-if-ready (hostname port)
+  "Connect as open-connection does, but return NIL if no server is up there yet.
+That is when nothing listens on the port, or when what does (Docker, for a port
+it publishes) drops the connection.  Other errors, such as an unknown host or a
+server that does not answer, are signaled: trying again would not help, or would
+block the editor each time."
+  (handler-case (open-connection hostname port)
+    ((or disconnected
+         stream-error
+         usocket:connection-refused-error
+         usocket:connection-reset-error
+         usocket:connection-aborted-error)
+      ()
+      nil)))
+
+(defun stop-pending-connection ()
+  "Stop retrying the pending connection, if there is one, and return it."
+  (alexandria:when-let (pending *pending-connection*)
+    (setf *pending-connection* nil)
+    (stop-timer (pending-connection-timer pending))
+    (stop-loading-spinner (pending-connection-spinner pending))
+    pending))
+
+(defun retry-pending-connection (pending)
+  "Try to make the connection PENDING once, and stop retrying unless no server is
+up yet."
+  ;; An attempt queued before the retries were stopped can still come here.
+  (when (eq pending *pending-connection*)
+    (handler-case (open-connection-if-ready (pending-connection-hostname pending)
+                                            (pending-connection-port pending))
+      (error (c)
+        (stop-pending-connection)
+        (display-message "~A" c))
+      (:no-error (connection)
+        (when connection
+          (stop-pending-connection)
+          ;; The user may be working elsewhere by now: keep the current window.
+          (when (pending-connection-start-repl-p pending)
+            (with-current-window (current-window) (start-lisp-repl)))
+          (connected-slime-message connection))))))
+
+(defun start-pending-connection (hostname port start-repl)
+  "Retry connecting to HOSTNAME and PORT in the background until it succeeds."
+  (let ((pending (make-instance 'pending-connection
+                                :hostname hostname
+                                :port port
+                                :start-repl start-repl)))
+    (setf (pending-connection-spinner pending)
+          (start-loading-spinner :modeline
+                                 :buffer (current-buffer)
+                                 :loading-message (format nil "Waiting for ~A:~A" hostname port))
+          (pending-connection-timer pending)
+          (start-timer (make-timer (lambda () (retry-pending-connection pending))
+                                   :name "slime-connect")
+                       1000
+                       :repeat t)
+          *pending-connection* pending)
+    (display-message "Waiting for the Lisp server at ~A:~A (M-x slime-connect-cancel to stop)"
+                     hostname port)))
 
 (define-command slime-connect (hostname port &optional (start-repl t))
     ((:splice
@@ -1021,9 +1097,27 @@ lisp-quickload can load them."
             (parse-integer
              (prompt-for-string "Port: "
                                 :initial-value (princ-to-string *default-port*))))))
-  (let ((connection (connect-to-micros hostname port)))
-    (when start-repl (start-lisp-repl))
-    (connected-slime-message connection)))
+  "Connect to the Lisp server at HOSTNAME and PORT.
+If the server is not up yet, keep trying in the background until it is, or until
+slime-connect-cancel."
+  (stop-pending-connection)
+  (let ((connection (handler-case (open-connection-if-ready hostname port)
+                      (error (c)
+                        (editor-error "~A" c)))))
+    (cond (connection
+           (when start-repl (start-lisp-repl))
+           (connected-slime-message connection))
+          (t
+           (start-pending-connection hostname port start-repl)))))
+
+(define-command slime-connect-cancel () ()
+  "Stop waiting for the Lisp server that slime-connect is trying to connect to."
+  (let ((pending (stop-pending-connection)))
+    (if pending
+        (display-message "Stopped waiting for ~A:~A"
+                         (pending-connection-hostname pending)
+                         (pending-connection-port pending))
+        (editor-error "Not waiting for a Lisp server"))))
 
 (defun connect-to-multiple-servers (host-and-ports)
   (dolist (host-and-port host-and-ports)

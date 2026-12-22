@@ -57,7 +57,8 @@
                 :components ((:file "indent-test")
                              (:file "defstruct-to-defclass")))
                (:module "lisp-mode"
-                :components ((:file "package-inferred-system")
+                :components ((:file "connection")
+                             (:file "package-inferred-system")
                              (:file "file-conversion")
                              (:file "refresh-asdf-systems")))
                (:module "tree-sitter"

@@ -23,6 +23,7 @@
            :connection-plist
            :self-connection-p)
   (:export :new-connection
+           :close-connection
            :read-message-string
            :send-message-string
            :send-message
@@ -158,8 +159,7 @@ one published by Docker does."
            (setup connection)
            (setf successp t))
       (unless successp
-        ;; Closing flushes the output, which fails if the server is gone.
-        (ignore-errors (usocket:socket-close socket))))
+        (close-connection connection)))
 
     (when (and (member (connection-hostname connection) '("127.0.0.1" "localhost") :test 'equal)
                (equal (connection-pid connection)
@@ -168,12 +168,29 @@ one published by Docker does."
 
     connection))
 
+(defun close-connection (connection)
+  "Close the socket of CONNECTION, whose server may be gone already."
+  ;; Closing flushes the output, which fails if the server is gone.
+  (ignore-errors (usocket:socket-close (connection-socket connection))))
+
+(defun wait-for-message (connection timeout)
+  "Wait up to TIMEOUT seconds for a message from CONNECTION; return true if there
+is one.  Unlike message-waiting-p, whose wait a signal (a garbage collection, say)
+can end early, it returns NIL only after TIMEOUT."
+  (loop :with deadline := (+ (get-internal-real-time)
+                             (* timeout internal-time-units-per-second))
+        :for rest := (/ (- deadline (get-internal-real-time))
+                        internal-time-units-per-second)
+        :when (message-waiting-p connection :timeout (max 0 rest))
+          :return t
+        :while (plusp rest)))
+
 (defun read-return-message (connection &key (timeout 5))
   "Read only ':return' message. Other messages such as ':indentation-update' are dropped."
   (log:debug "Waiting for response")
 
   (loop :with info
-        :for waiting := (message-waiting-p connection :timeout timeout)
+        :for waiting := (wait-for-message connection timeout)
         :do (unless waiting
               (log:debug "Read timeout")
               (return nil))
@@ -283,9 +300,12 @@ to check if input is available."
 ;;; Sending messages
 
 (defvar *request-id-counter* 0)
+(defvar *request-id-lock* (bt2:make-lock :name "lisp-mode request id"))
 
 (defun new-request-id ()
-  (incf *request-id-counter*))
+  "Return a new request ID.  Connections can be made in other threads."
+  (bt2:with-lock-held (*request-id-lock*)
+    (incf *request-id-counter*)))
 
 (defun remote-eval-from-string (connection
                                 string
@@ -329,9 +349,17 @@ to check if input is available."
       (funcall (cdr elt) value))))
 
 (defun abort-all (connection condition)
-  (loop :for (id . fn) :in (connection-continuations connection)
-        :do (funcall fn `(:abort ,condition)))
-  (setf (connection-continuations connection) nil))
+  "Call the continuations of the requests CONNECTION has not answered with
+(:abort CONDITION).  An error of one is signaled after all of them were called."
+  (let ((continuations (connection-continuations connection))
+        (first-error nil))
+    (setf (connection-continuations connection) nil)
+    (loop :for (nil . fn) :in continuations
+          :do (handler-case (funcall fn `(:abort ,condition))
+                (error (c)
+                  (unless first-error (setf first-error c)))))
+    (when first-error
+      (error first-error))))
 
 (defun request-listener-eval (connection string &optional continuation window-width)
   "Request that Swank evaluate a string of code in the REPL."

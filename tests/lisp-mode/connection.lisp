@@ -4,12 +4,17 @@
   (:import-from :lem-fake-interface
                 :with-fake-interface)
   (:import-from :lem-lisp-mode/internal
-                :open-connection-if-ready
+                :make-connection-if-ready
+                :*localhost*
+                :finish-pending-connection
                 :slime-connect
                 :slime-connect-cancel)
   (:import-from :lem-lisp-mode/connection
                 :new-connection
-                :*connection-info-timeout*))
+                :*connection-info-timeout*
+                :abort-all
+                :connection
+                :connection-continuations))
 (in-package :lem-tests/lisp-mode/connection)
 
 (defclass quiet-timer-manager (lem/common/timer:timer-manager) ()
@@ -61,19 +66,64 @@ the one connection it accepts."
                       (lambda (port)
                         (ok (search "No answer" (connection-error port)))))))
 
+(deftest an-interrupted-wait-goes-on
+  (let ((*connection-info-timeout* 0.5)
+        (client (bt2:current-thread))
+        (start (get-internal-real-time)))
+    (call-with-server (lambda (socket)
+                        (read-request socket)
+                        (bt2:interrupt-thread client (lambda ()))
+                        (read-until-closed socket))
+                      (lambda (port)
+                        (ok (search "No answer" (connection-error port)))
+                        (ok (<= 0.5 (/ (- (get-internal-real-time) start)
+                                       internal-time-units-per-second)))))))
+
 (deftest server-not-up-yet
   (testing "the connection is dropped"
     (call-with-server #'read-request
                       (lambda (port)
-                        (ok (null (open-connection-if-ready "127.0.0.1" port))))))
+                        (ok (null (make-connection-if-ready "127.0.0.1" port))))))
   (testing "nothing listens on the port"
-    (ok (null (open-connection-if-ready "127.0.0.1"
+    (ok (null (make-connection-if-ready "127.0.0.1"
                                         (lem/common/socket:random-available-port)))))
   (testing "a server that does not answer is an error, not retried"
     (let ((*connection-info-timeout* 0.1))
       (call-with-server #'read-until-closed
                         (lambda (port)
-                          (ok (signals (open-connection-if-ready "127.0.0.1" port))))))))
+                          (ok (signals (make-connection-if-ready "127.0.0.1" port)))))))
+  (testing "nor is \"localhost\" tried after it"
+    (let ((*connection-info-timeout* 0.1))
+      (call-with-server #'read-until-closed
+                        (lambda (port)
+                          (ok (signals (make-connection-if-ready *localhost* port))))))))
+
+;; The server's thread ends only when the client closes its socket.
+(deftest connection-made-after-the-cancel-is-closed
+  (call-with-server #'read-until-closed
+                    (lambda (port)
+                      (finish-pending-connection
+                       :canceled
+                       (make-instance 'connection
+                                      :hostname "127.0.0.1"
+                                      :port port
+                                      :socket (usocket:socket-connect
+                                               "127.0.0.1" port
+                                               :element-type '(unsigned-byte 8))))
+                      (pass "closed"))))
+
+(deftest abort-all-calls-every-continuation
+  (let ((connection (make-instance 'connection))
+        (calls 0))
+    (flet ((fail (value)
+             (declare (ignore value))
+             (incf calls)
+             (error "aborted")))
+      (setf (connection-continuations connection)
+            (list (cons 1 #'fail) (cons 2 #'fail))))
+    (ok (signals (abort-all connection "test")))
+    (ok (= calls 2))
+    (ok (null (connection-continuations connection)))))
 
 (deftest slime-connect-waits-until-canceled
   (with-fake-interface ()

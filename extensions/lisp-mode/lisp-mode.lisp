@@ -189,20 +189,24 @@
           (context-menu-browse-class-as-tree)))))
 
 (defun change-current-connection (connection)
-  (when (current-connection)
-    (abort-all (current-connection) "change connection")
-    (notify-change-connection-to-wait-message-thread))
-  (setf (current-connection) connection)
-  (when (repl-buffer)
-    (write-string-to-repl
-     (if (self-connection-p connection)
-         (format nil
-                 "~%; changed connection (self connection)")
-         (format nil
-                 "~%; changed connection (~A ~A)"
-                 (connection-implementation-name connection)
-                 (connection-implementation-version connection)))
-     :attribute 'syntax-comment-attribute)))
+  (let ((old-connection (current-connection)))
+    (when old-connection
+      (notify-change-connection-to-wait-message-thread))
+    (setf (current-connection) connection)
+    (when (repl-buffer)
+      (write-string-to-repl
+       (if (self-connection-p connection)
+           (format nil
+                   "~%; changed connection (self connection)")
+           (format nil
+                   "~%; changed connection (~A ~A)"
+                   (connection-implementation-name connection)
+                   (connection-implementation-version connection)))
+       :attribute 'syntax-comment-attribute))
+    ;; Last, as it can signal an error: a synchronous evaluation waiting for the
+    ;; old connection ends by one.
+    (when old-connection
+      (abort-all old-connection "change connection"))))
 
 (defmethod switch-connection ((connection connection))
   (change-current-connection connection))
@@ -1003,41 +1007,43 @@ lisp-quickload can load them."
    :timeout 1
    :style '(:gravity :center)))
 
-(defun open-connection (hostname port)
-  "Connect to HOSTNAME and PORT and make that the current connection.
-Signals the error of the attempt as it is; see connect-to-micros."
-  (let ((connection
-          (if (eq hostname *localhost*)
-              (or (ignore-errors (new-connection "127.0.0.1" port))
-                  (new-connection "localhost" port))
-              (new-connection hostname port))))
-    (add-and-change-connection connection)
-    (start-thread)
-    connection))
+(defun make-connection (hostname port)
+  "Return a new connection to HOSTNAME and PORT, not used by the editor yet.
+Can be called in any thread."
+  (if (eq hostname *localhost*)
+      (handler-case (new-connection "127.0.0.1" port)
+        (usocket:connection-refused-error ()
+          (new-connection "localhost" port)))
+      (new-connection hostname port)))
+
+(defun use-connection (connection)
+  "Make the new CONNECTION the current one."
+  (unwind-protect (add-and-change-connection connection)
+    (start-thread)))
 
 (defun connect-to-micros (hostname port)
-  (handler-case (open-connection hostname port)
-    (error (c)
-      (editor-error "~A" c))))
+  (let ((connection (handler-case (make-connection hostname port)
+                      (error (c)
+                        (editor-error "~A" c)))))
+    (use-connection connection)
+    connection))
 
 (defclass pending-connection ()
   ((hostname :initarg :hostname :reader pending-connection-hostname)
    (port :initarg :port :reader pending-connection-port)
    (start-repl :initarg :start-repl :reader pending-connection-start-repl-p)
-   (timer :accessor pending-connection-timer)
-   (spinner :accessor pending-connection-spinner))
+   (spinner :initarg :spinner :reader pending-connection-spinner))
   (:documentation "A connection that slime-connect keeps trying to make."))
 
 (defvar *pending-connection* nil
-  "The pending-connection being retried, or NIL.")
+  "The pending-connection being retried, or NIL.
+Global because slime-connect, its thread and slime-connect-cancel share it.")
 
-(defun open-connection-if-ready (hostname port)
-  "Connect as open-connection does, but return NIL if no server is up there yet.
-That is when nothing listens on the port, or when what does (Docker, for a port
-it publishes) drops the connection.  Other errors, such as an unknown host or a
-server that does not answer, are signaled: trying again would not help, or would
-block the editor each time."
-  (handler-case (open-connection hostname port)
+(defun make-connection-if-ready (hostname port)
+  "Return a new connection as make-connection does, or NIL if no server is up
+there yet: nothing listens on the port, or what does (Docker, for a port it
+publishes) drops the connection.  Other errors are signaled."
+  (handler-case (make-connection hostname port)
     ((or disconnected
          stream-error
          usocket:connection-refused-error
@@ -1050,44 +1056,63 @@ block the editor each time."
   "Stop retrying the pending connection, if there is one, and return it."
   (alexandria:when-let (pending *pending-connection*)
     (setf *pending-connection* nil)
-    (stop-timer (pending-connection-timer pending))
     (stop-loading-spinner (pending-connection-spinner pending))
     pending))
 
+(defun announce-connection (connection start-repl)
+  "Tell the user of CONNECTION, made in the background, and show a REPL if
+START-REPL is true.  The user may be working elsewhere: keep the current window,
+and leave a REPL that exists alone, as there may be input in it."
+  (connected-slime-message connection)
+  (when (and start-repl (not (repl-buffer)))
+    ;; A floating window (a prompt, the filer) cannot be split for the REPL.
+    (with-current-window (if (floating-window-p (current-window))
+                             (first (window-list))
+                             (current-window))
+      (start-lisp-repl))))
+
+(defun finish-pending-connection (pending connection)
+  "Use CONNECTION, which was made for PENDING, unless that was canceled."
+  (cond ((eq pending *pending-connection*)
+         (stop-pending-connection)
+         ;; An event of its own: use-connection signals an error when it aborts
+         ;; an evaluation that waits for the old connection.
+         (send-event (lambda ()
+                       (announce-connection connection
+                                            (pending-connection-start-repl-p pending))))
+         (use-connection connection))
+        (t
+         (close-connection connection))))
+
 (defun retry-pending-connection (pending)
-  "Try to make the connection PENDING once, and stop retrying unless no server is
-up yet."
-  ;; An attempt queued before the retries were stopped can still come here.
-  (when (eq pending *pending-connection*)
-    (handler-case (open-connection-if-ready (pending-connection-hostname pending)
-                                            (pending-connection-port pending))
-      (error (c)
-        (stop-pending-connection)
-        (display-message "~A" c))
-      (:no-error (connection)
-        (when connection
-          (stop-pending-connection)
-          ;; The user may be working elsewhere by now: keep the current window.
-          (when (pending-connection-start-repl-p pending)
-            (with-current-window (current-window) (start-lisp-repl)))
-          (connected-slime-message connection))))))
+  "Try to make the connection PENDING until it succeeds or is canceled.
+Runs in a thread of its own, as an attempt can block for minutes.  Any error is
+taken for a server that is not up yet: the user sees the spinner, and can cancel."
+  (loop
+    (sleep 1)
+    (unless (eq pending *pending-connection*)
+      (return))
+    (alexandria:when-let
+        (connection (ignore-errors
+                     (make-connection (pending-connection-hostname pending)
+                                      (pending-connection-port pending))))
+      (send-event (lambda () (finish-pending-connection pending connection)))
+      (return))))
 
 (defun start-pending-connection (hostname port start-repl)
-  "Retry connecting to HOSTNAME and PORT in the background until it succeeds."
+  "Keep trying to connect to HOSTNAME and PORT in the background."
   (let ((pending (make-instance 'pending-connection
                                 :hostname hostname
                                 :port port
-                                :start-repl start-repl)))
-    (setf (pending-connection-spinner pending)
-          (start-loading-spinner :modeline
-                                 :buffer (current-buffer)
-                                 :loading-message (format nil "Waiting for ~A:~A" hostname port))
-          (pending-connection-timer pending)
-          (start-timer (make-timer (lambda () (retry-pending-connection pending))
-                                   :name "slime-connect")
-                       1000
-                       :repeat t)
-          *pending-connection* pending)
+                                :start-repl start-repl
+                                :spinner (start-loading-spinner
+                                          :modeline
+                                          :buffer (current-buffer)
+                                          :loading-message (format nil "Waiting for ~A:~A"
+                                                                   hostname port)))))
+    (setf *pending-connection* pending)
+    (bt2:make-thread (lambda () (retry-pending-connection pending))
+                     :name "slime-connect")
     (display-message "Waiting for the Lisp server at ~A:~A (M-x slime-connect-cancel to stop)"
                      hostname port)))
 
@@ -1101,10 +1126,11 @@ up yet."
 If the server is not up yet, keep trying in the background until it is, or until
 slime-connect-cancel."
   (stop-pending-connection)
-  (let ((connection (handler-case (open-connection-if-ready hostname port)
+  (let ((connection (handler-case (make-connection-if-ready hostname port)
                       (error (c)
                         (editor-error "~A" c)))))
     (cond (connection
+           (use-connection connection)
            (when start-repl (start-lisp-repl))
            (connected-slime-message connection))
           (t

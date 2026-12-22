@@ -96,7 +96,9 @@ the one connection it accepts."
     (let ((*connection-info-timeout* 0.1))
       (call-with-server #'read-until-closed
                         (lambda (port)
-                          (ok (signals (make-connection-if-ready *localhost* port))))))))
+                          (ok (search "at 127.0.0.1:"
+                                      (handler-case (make-connection-if-ready *localhost* port)
+                                        (error (c) (princ-to-string c))))))))))
 
 ;; The server's thread ends only when the client closes its socket.
 (deftest connection-made-after-the-cancel-is-closed

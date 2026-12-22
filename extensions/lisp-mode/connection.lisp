@@ -59,6 +59,9 @@
 
 (defvar *connection* nil)
 
+(defvar *request-id-counter* 0)
+(defvar *request-id-lock* (bt2:make-lock :name "lisp-mode request id"))
+
 (defun current-connection ()
   *connection*)
 
@@ -298,9 +301,6 @@ to check if input is available."
         nil)))
 
 ;;; Sending messages
-
-(defvar *request-id-counter* 0)
-(defvar *request-id-lock* (bt2:make-lock :name "lisp-mode request id"))
 
 (defun new-request-id ()
   "Return a new request ID.  Connections can be made in other threads."

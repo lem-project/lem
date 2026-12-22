@@ -189,11 +189,15 @@
           (context-menu-browse-class-as-tree)))))
 
 (defun change-current-connection (connection)
-  (let ((old-connection (current-connection)))
-    (when old-connection
+  "Make CONNECTION current, or no connection if it is NIL."
+  (unwind-protect
+       (when (current-connection)
+         (abort-all (current-connection) "change connection"))
+    ;; Also when aborting a request signals an error.
+    (when (current-connection)
       (notify-change-connection-to-wait-message-thread))
     (setf (current-connection) connection)
-    (when (repl-buffer)
+    (when (and connection (repl-buffer))
       (write-string-to-repl
        (if (self-connection-p connection)
            (format nil
@@ -202,11 +206,7 @@
                    "~%; changed connection (~A ~A)"
                    (connection-implementation-name connection)
                    (connection-implementation-version connection)))
-       :attribute 'syntax-comment-attribute))
-    ;; Last, as it can signal an error: a synchronous evaluation waiting for the
-    ;; old connection ends by one.
-    (when old-connection
-      (abort-all old-connection "change connection"))))
+       :attribute 'syntax-comment-attribute))))
 
 (defmethod switch-connection ((connection connection))
   (change-current-connection connection))
@@ -315,24 +315,33 @@
 
 (defun lisp-eval-internal (emacs-rex-fun rex-arg package)
   (let ((tag (gensym))
-        (thread-id (current-micros-thread)))
-    (catch tag
-      (funcall emacs-rex-fun
-               (current-connection)
-               rex-arg
-               :continuation (lambda (result)
-                               (alexandria:destructuring-ecase result
-                                 ((:ok value)
-                                  (throw tag value))
-                                 ((:abort condition)
-                                  (declare (ignore condition))
-                                  (editor-error "Synchronous Lisp Evaluation aborted"))))
-               :package package
-               :thread thread-id)
-      (handler-case (loop (sit-for 10 nil))
-        (editor-abort ()
-          (send-message-string (current-connection) (format nil "(:emacs-interrupt ~D)" thread-id))
-          (keyboard-quit))))))
+        (thread-id (current-micros-thread))
+        (waiting t))
+    (flet ((abort-evaluation ()
+             (when waiting
+               (editor-error "Synchronous Lisp Evaluation aborted"))))
+      (catch tag
+        (funcall emacs-rex-fun
+                 (current-connection)
+                 rex-arg
+                 :continuation (lambda (result)
+                                 (alexandria:destructuring-ecase result
+                                   ((:ok value)
+                                    (throw tag value))
+                                   ((:abort condition)
+                                    (declare (ignore condition))
+                                    ;; Not signaled here: that would unwind
+                                    ;; the caller too, which may be in the
+                                    ;; middle of changing the connection.
+                                    (send-event #'abort-evaluation))))
+                 :package package
+                 :thread thread-id)
+        (unwind-protect
+             (handler-case (loop (sit-for 10 nil))
+               (editor-abort ()
+                 (send-message-string (current-connection) (format nil "(:emacs-interrupt ~D)" thread-id))
+                 (keyboard-quit)))
+          (setf waiting nil))))))
 
 (defun lisp-eval-from-string (string &optional (package (current-package)))
   (lisp-eval-internal 'remote-eval-from-string string package))
@@ -923,7 +932,7 @@ lisp-quickload can load them."
                                         start
                                         end))))
                            ((:abort condition)
-                            (editor-error "abort ~A" condition))))
+                            (display-message "Completion aborted on ~A." condition))))
          :thread (current-micros-thread)
          :package (current-package))
         (funcall then '()))))
@@ -1018,8 +1027,8 @@ Can be called in any thread."
 
 (defun use-connection (connection)
   "Make the new CONNECTION the current one."
-  (unwind-protect (add-and-change-connection connection)
-    (start-thread)))
+  (add-and-change-connection connection)
+  (start-thread))
 
 (defun connect-to-micros (hostname port)
   (let ((connection (handler-case (make-connection hostname port)
@@ -1075,12 +1084,8 @@ and leave a REPL that exists alone, as there may be input in it."
   "Use CONNECTION, which was made for PENDING, unless that was canceled."
   (cond ((eq pending *pending-connection*)
          (stop-pending-connection)
-         ;; An event of its own: use-connection signals an error when it aborts
-         ;; an evaluation that waits for the old connection.
-         (send-event (lambda ()
-                       (announce-connection connection
-                                            (pending-connection-start-repl-p pending))))
-         (use-connection connection))
+         (use-connection connection)
+         (announce-connection connection (pending-connection-start-repl-p pending)))
         (t
          (close-connection connection))))
 

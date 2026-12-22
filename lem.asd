@@ -35,7 +35,7 @@
                "cl-mustache"
                ;; "lem-encodings"
                #+sbcl
-               sb-concurrency
+               "sb-concurrency"
                "lem-mailbox"
                #+sbcl
                "sb-sprof")

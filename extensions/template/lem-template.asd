@@ -2,7 +2,7 @@
   :author "garlic0x1"
   :license "MIT"
   :description "A system for snippets and new file templates."
-  :depends-on (:cl-template)
+  :depends-on ("cl-template")
   :components ((:file "utils")
                (:file "render")
                (:file "prompt")

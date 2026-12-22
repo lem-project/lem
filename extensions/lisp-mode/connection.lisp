@@ -59,8 +59,12 @@
 
 (defvar *connection* nil)
 
-(defvar *request-id-counter* 0)
-(defvar *request-id-lock* (bt2:make-lock :name "lisp-mode request id"))
+(defvar *request-id-counter* 0
+  "The last request ID given.  Global because all connections share it.")
+
+(defvar *request-id-lock* (bt2:make-lock :name "lisp-mode request id")
+  "Held to change *request-id-counter*: slime-connect makes connections in a
+thread of its own, while the editor thread sends requests.")
 
 (defun current-connection ()
   *connection*)

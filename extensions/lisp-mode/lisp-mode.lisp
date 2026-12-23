@@ -320,30 +320,35 @@
          (waiting t)
          (result
            (catch tag
-             (funcall emacs-rex-fun
-                      (current-connection)
-                      rex-arg
-                      :continuation (lambda (result)
-                                      (alexandria:destructuring-ecase result
-                                        ((:ok value)
-                                         (throw tag value))
-                                        ((:abort condition)
-                                         (declare (ignore condition))
-                                         ;; Not thrown here: that would unwind
-                                         ;; the caller too, which may be in the
-                                         ;; middle of changing the connection.
-                                         ;; The throw also leaves a prompt that
-                                         ;; the evaluation opened.
-                                         (send-event (lambda ()
-                                                       (when waiting
-                                                         (throw tag tag)))))))
-                      :package package
-                      :thread thread-id)
+             ;; Around the request too: its continuation stays registered when
+             ;; sending it fails, and is called with :abort later.
              (unwind-protect
-                  (handler-case (loop (sit-for 10 nil))
-                    (editor-abort ()
-                      (send-message-string (current-connection) (format nil "(:emacs-interrupt ~D)" thread-id))
-                      (keyboard-quit)))
+                  (progn
+                    (funcall emacs-rex-fun
+                             (current-connection)
+                             rex-arg
+                             :continuation (lambda (result)
+                                             (alexandria:destructuring-ecase result
+                                               ((:ok value)
+                                                (throw tag value))
+                                               ((:abort condition)
+                                                (declare (ignore condition))
+                                                ;; Not thrown here: that would
+                                                ;; unwind the caller too, which
+                                                ;; may be in the middle of
+                                                ;; changing the connection.
+                                                ;; The throw also leaves a
+                                                ;; prompt that the evaluation
+                                                ;; opened.
+                                                (send-event (lambda ()
+                                                              (when waiting
+                                                                (throw tag tag)))))))
+                             :package package
+                             :thread thread-id)
+                    (handler-case (loop (sit-for 10 nil))
+                      (editor-abort ()
+                        (send-message-string (current-connection) (format nil "(:emacs-interrupt ~D)" thread-id))
+                        (keyboard-quit))))
                (setf waiting nil)))))
     ;; The tag itself stands for an aborted evaluation.
     (if (eq result tag)

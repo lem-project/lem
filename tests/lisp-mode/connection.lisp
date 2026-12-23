@@ -11,17 +11,20 @@
                 :slime-connect-cancel
                 :switch-connection
                 :current-connection
+                :remove-and-change-connection
                 :lisp-eval-internal)
   (:import-from :lem-lisp-mode/connection
                 :new-connection
                 :*connection-info-timeout*
                 :abort-all
+                :close-connection
+                :connection-port
                 :connection
                 :connection-continuations))
 (in-package :lem-tests/lisp-mode/connection)
 
 (defclass quiet-timer-manager (lem/common/timer:timer-manager) ()
-  (:documentation "Drops the timers' notifications: no retry runs in a test."))
+  (:documentation "Drops the timers' notifications: the spinner does not run in a test."))
 
 (defmethod lem/common/timer:send-timer-notification ((manager quiet-timer-manager) function)
   (declare (ignore function)))
@@ -168,3 +171,43 @@ the one connection it accepts."
               nil
               "CL-USER")))
       (ok (signals (evaluate) 'lem:editor-error)))))
+
+(deftest evaluation-that-was-not-sent-is-aborted-later
+  (with-fake-interface ()
+    (let ((abort nil))
+      (ok (signals (lisp-eval-internal
+                    (lambda (connection arg &key continuation &allow-other-keys)
+                      (declare (ignore connection arg))
+                      (setf abort continuation)
+                      (error "broken pipe"))
+                    nil
+                    "CL-USER")))
+      (funcall abort '(:abort "test"))
+      (ok (null (lem:receive-event 0.1)) "the event does nothing"))))
+
+(deftest slime-connect-connects-once-the-server-is-up
+  (with-fake-interface ()
+    (lem/common/timer:with-timer-manager (make-instance 'quiet-timer-manager)
+      (let ((old-connection (current-connection))
+            (port (lem/common/socket:random-available-port)))
+        (flet ((connected-p ()
+                 (and (current-connection)
+                      (not (eq (current-connection) old-connection)))))
+          (slime-connect "127.0.0.1" port nil)
+          (ok (not (connected-p)))
+          (micros:create-server :port port :dont-close t)
+          (unwind-protect
+               (progn
+                 (loop :repeat 100
+                       :until (connected-p)
+                       :do (lem:receive-event 0.1))
+                 (ok (connected-p))
+                 (ok (eql port (connection-port (current-connection))))
+                 (ok (signals (slime-connect-cancel) 'lem:editor-error)
+                     "the wait is over"))
+            (when (connected-p)
+              (let ((connection (current-connection)))
+                (remove-and-change-connection connection)
+                (close-connection connection)))
+            (setf (current-connection) old-connection)
+            (micros:stop-server port)))))))

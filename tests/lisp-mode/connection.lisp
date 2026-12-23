@@ -8,7 +8,10 @@
                 :*localhost*
                 :finish-pending-connection
                 :slime-connect
-                :slime-connect-cancel)
+                :slime-connect-cancel
+                :switch-connection
+                :current-connection
+                :lisp-eval-internal)
   (:import-from :lem-lisp-mode/connection
                 :new-connection
                 :*connection-info-timeout*
@@ -135,3 +138,33 @@ the one connection it accepts."
         (slime-connect-cancel)
         (ok (signals (slime-connect-cancel) 'lem:editor-error)
             "nothing is left to cancel")))))
+
+(deftest choosing-another-connection-stops-the-wait
+  (with-fake-interface ()
+    (lem/common/timer:with-timer-manager (make-instance 'quiet-timer-manager)
+      (let ((old-connection (current-connection)))
+        (unwind-protect
+             (progn
+               (slime-connect "127.0.0.1" (lem/common/socket:random-available-port))
+               (switch-connection (make-instance 'connection))
+               (ok (signals (slime-connect-cancel) 'lem:editor-error)
+                   "nothing is left to cancel"))
+          (setf (current-connection) old-connection))))))
+
+;; An event loop inside the evaluation, as that of a prompt it opened, takes
+;; the event that ends the evaluation.
+(deftest evaluation-aborted-during-its-prompt-ends
+  (with-fake-interface ()
+    (flet ((evaluate ()
+             (lisp-eval-internal
+              (lambda (connection arg &key continuation &allow-other-keys)
+                (declare (ignore connection arg))
+                (lem:send-event
+                 (lambda ()
+                   (funcall continuation '(:abort "test"))
+                   (handler-case (lem:receive-event 1)
+                     (lem:editor-error ()))
+                   (return-from evaluate :still-waiting))))
+              nil
+              "CL-USER")))
+      (ok (signals (evaluate) 'lem:editor-error)))))

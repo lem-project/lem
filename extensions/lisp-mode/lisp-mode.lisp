@@ -209,6 +209,7 @@
        :attribute 'syntax-comment-attribute))))
 
 (defmethod switch-connection ((connection connection))
+  (cancel-pending-connection)
   (change-current-connection connection))
 
 (defun connected-p ()
@@ -314,34 +315,40 @@
   `(call-with-remote-eval ,form ,continuation ,@args))
 
 (defun lisp-eval-internal (emacs-rex-fun rex-arg package)
-  (let ((tag (gensym))
-        (thread-id (current-micros-thread))
-        (waiting t))
-    (flet ((abort-evaluation ()
-             (when waiting
-               (editor-error "Synchronous Lisp Evaluation aborted"))))
-      (catch tag
-        (funcall emacs-rex-fun
-                 (current-connection)
-                 rex-arg
-                 :continuation (lambda (result)
-                                 (alexandria:destructuring-ecase result
-                                   ((:ok value)
-                                    (throw tag value))
-                                   ((:abort condition)
-                                    (declare (ignore condition))
-                                    ;; Not signaled here: that would unwind
-                                    ;; the caller too, which may be in the
-                                    ;; middle of changing the connection.
-                                    (send-event #'abort-evaluation))))
-                 :package package
-                 :thread thread-id)
-        (unwind-protect
-             (handler-case (loop (sit-for 10 nil))
-               (editor-abort ()
-                 (send-message-string (current-connection) (format nil "(:emacs-interrupt ~D)" thread-id))
-                 (keyboard-quit)))
-          (setf waiting nil))))))
+  (let* ((tag (gensym))
+         (thread-id (current-micros-thread))
+         (waiting t)
+         (result
+           (catch tag
+             (funcall emacs-rex-fun
+                      (current-connection)
+                      rex-arg
+                      :continuation (lambda (result)
+                                      (alexandria:destructuring-ecase result
+                                        ((:ok value)
+                                         (throw tag value))
+                                        ((:abort condition)
+                                         (declare (ignore condition))
+                                         ;; Not thrown here: that would unwind
+                                         ;; the caller too, which may be in the
+                                         ;; middle of changing the connection.
+                                         ;; The throw also leaves a prompt that
+                                         ;; the evaluation opened.
+                                         (send-event (lambda ()
+                                                       (when waiting
+                                                         (throw tag tag)))))))
+                      :package package
+                      :thread thread-id)
+             (unwind-protect
+                  (handler-case (loop (sit-for 10 nil))
+                    (editor-abort ()
+                      (send-message-string (current-connection) (format nil "(:emacs-interrupt ~D)" thread-id))
+                      (keyboard-quit)))
+               (setf waiting nil)))))
+    ;; The tag itself stands for an aborted evaluation.
+    (if (eq result tag)
+        (editor-error "Synchronous Lisp Evaluation aborted")
+        result)))
 
 (defun lisp-eval-from-string (string &optional (package (current-package)))
   (lisp-eval-internal 'remote-eval-from-string string package))
@@ -1068,6 +1075,16 @@ publishes) drops the connection.  Other errors are signaled."
     (stop-loading-spinner (pending-connection-spinner pending))
     pending))
 
+(defun cancel-pending-connection ()
+  "Stop retrying the pending connection, if there is one, tell the user, and
+return it.  For commands that choose another connection: the pending one must
+not replace that later."
+  (alexandria:when-let (pending (stop-pending-connection))
+    (display-message "Stopped waiting for ~A:~A"
+                     (pending-connection-hostname pending)
+                     (pending-connection-port pending))
+    pending))
+
 (defun announce-connection (connection start-repl)
   "Tell the user of CONNECTION, made in the background, and show a REPL if
 START-REPL is true.  The user may be working elsewhere: keep the current window,
@@ -1128,8 +1145,9 @@ taken for a server that is not up yet: the user sees the spinner, and can cancel
              (prompt-for-string "Port: "
                                 :initial-value (princ-to-string *default-port*))))))
   "Connect to the Lisp server at HOSTNAME and PORT.
-If the server is not up yet, keep trying in the background until it is, or until
-slime-connect-cancel."
+If the server is not up yet, keep trying in the background until it is, until
+slime-connect-cancel, or until another connection is chosen (slime,
+slime-self-connect, lisp-connection-list)."
   (stop-pending-connection)
   (let ((connection (handler-case (make-connection-if-ready hostname port)
                       (error (c)
@@ -1143,14 +1161,11 @@ slime-connect-cancel."
 
 (define-command slime-connect-cancel () ()
   "Stop waiting for the Lisp server that slime-connect is trying to connect to."
-  (let ((pending (stop-pending-connection)))
-    (if pending
-        (display-message "Stopped waiting for ~A:~A"
-                         (pending-connection-hostname pending)
-                         (pending-connection-port pending))
-        (editor-error "Not waiting for a Lisp server"))))
+  (unless (cancel-pending-connection)
+    (editor-error "Not waiting for a Lisp server")))
 
 (defun connect-to-multiple-servers (host-and-ports)
+  (cancel-pending-connection)
   (dolist (host-and-port host-and-ports)
     (destructuring-bind (&key host port) host-and-port
       (connect-to-micros host port)))
@@ -1296,6 +1311,7 @@ slime-connect-cancel."
    (format nil "(micros:create-server :port ~D :dont-close t)~%" port)))
 
 (defun run-slime (command &key (directory (buffer-directory)))
+  (cancel-pending-connection)
   (let* ((port (lem/common/socket:random-available-port))
          (process (run-lisp :command command :directory directory :port port)))
     (send-micros-create-server process port)
@@ -1391,6 +1407,7 @@ slime-connect-cancel."
         (run-slime last-command :directory directory)))))
 
 (define-command slime-self-connect (&optional (start-repl t)) ()
+  (cancel-pending-connection)
   (unless (self-connected-p)
     (self-connect))
   (when start-repl (start-lisp-repl)))

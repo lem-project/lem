@@ -71,6 +71,7 @@
    :connect-to-micros
    :connect-to-multiple-servers
    :slime-connect
+   :slime-connect-cancel
    :show-source-location
    :source-location-to-xref-location
    :get-lisp-command

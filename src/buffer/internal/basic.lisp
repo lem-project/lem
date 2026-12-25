@@ -353,10 +353,10 @@ Return NIL if the end of the buffer has been reached before deleting 'n' charact
 
 (defun point-column (point)
   "Return the horizontal position of POINT.  Beginning of lines is column 0."
-  (string-width (line-string point)
-                :start 0
-                :end (point-charpos point)
-                :tab-size (variable-value 'tab-width :default point)))
+  (let ((*literal-private-use* (buffer-value point :literal-private-use)))
+    (string-width (line-string point)
+                  :end (point-charpos point)
+                  :tab-size (variable-value 'tab-width :default point))))
 
 (defun move-to-column (point column &optional force)
   "Move POINT to COLUMN in the current line.
@@ -366,7 +366,8 @@ tab character, either change it to spaces, or insert enough spaces before it
 reach COLUMN (otherwise).  In addition, if FORCE is t, and the lines is too
 short to reach COLUMN, add spaces/tabs to get there."
   (line-end point)
-  (let ((cur-column (point-column point)))
+  (let ((cur-column (point-column point))
+        (*literal-private-use* (buffer-value point :literal-private-use)))
     (cond ((< column cur-column)
            (setf (point-charpos point)
                  (wide-index (line-string point)

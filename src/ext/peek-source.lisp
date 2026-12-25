@@ -68,9 +68,19 @@
 
 (defvar *is-finalizing* nil)
 
+(defvar *show-matched-line-timer* nil
+  "The idle timer that shows the selected line in *SOURCE-WINDOW*, or NIL.
+It is stopped when the peek windows are deleted, as it uses them.")
+
+(defun stop-show-matched-line-timer ()
+  (when *show-matched-line-timer*
+    (stop-timer *show-matched-line-timer*)
+    (setf *show-matched-line-timer* nil)))
+
 (defun finalize-peek-source ()
   (when (and *parent-window* (not *is-finalizing*))
     (let ((*is-finalizing* t))
+      (stop-show-matched-line-timer)
       (setf (current-window) *parent-window*)
       (setf *parent-window* nil)
       (finalize-highlight-overlays)
@@ -200,8 +210,11 @@
 
 (defmethod execute :after ((mode peek-source-mode) command argument)
   (when (eq (current-window) *peek-window*)
-    (start-timer (make-idle-timer (lambda () (show-matched-line)))
-                 100)))
+    (stop-show-matched-line-timer)
+    (setf *show-matched-line-timer*
+          (start-timer (make-idle-timer (lambda () (show-matched-line))
+                                        :name "show-matched-line")
+                       100))))
 
 (defun highlight-matched-line (point)
   (let ((overlay (make-line-overlay point 'highlight)))

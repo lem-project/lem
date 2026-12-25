@@ -21,7 +21,7 @@
   ((hostname :initarg :hostname)
    (port :initarg :port))
   (:report (lambda (c s)
-             (with-slots (hostname port retry-count retry-interval) c
+             (with-slots (hostname port) c
                (format s
                        "Give Up connection to server ~A:~D"
                        hostname port)))))

@@ -79,7 +79,6 @@ and
 (define-key *legit-rebase-mode-keymap* "C-Return" 'rebase-continue)
 (define-key *legit-rebase-mode-keymap* "M-q" 'rebase-abort)
 (define-key *legit-rebase-mode-keymap* "C-c C-k" 'rebase-abort)
-;; xxx: with validation.
 (define-key *legit-rebase-mode-keymap* "Escape" 'rebase-abort-yes-or-no)
 (define-key *legit-rebase-mode-keymap* "q" 'rebase-abort-yes-or-no)
 
@@ -98,6 +97,10 @@ and
     (when (get-buffer "git-rebase-todo")
       (kill-buffer "git-rebase-todo"))
     (message "rebase aborted.")))
+
+(define-command rebase-abort-yes-or-no () ()
+  (when (prompt-for-y-or-n-p "Abort rebase?")
+    (rebase-abort)))
 
 (define-command rebase-continue () ()
   (with-current-project (vcs)

@@ -20,7 +20,6 @@
   (:import-from :lem-skk-mode/display
                 :update-skk-display
                 :clear-skk-display
-                :skk-modeline-string
                 :update-skk-cursor
                 :restore-default-cursor
                 :save-default-cursor-color)

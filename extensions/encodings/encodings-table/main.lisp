@@ -4,13 +4,13 @@
 (in-package :lem-encodings-table/main)
 
 (defun generate-table ()
-  (lem-encodings-table/sjis:generate-table 
+  (lem-encodings-table/sjis:generate-table
    (asdf:system-relative-pathname :lem-encodings "cp932.table")
    "CP932")
   (lem-encodings-table/euc:generate-table
    (asdf:system-relative-pathname :lem-encodings "gb2312.table")
    "GB2312")
-  (lem-encodings-table/euc:generate-table 
+  (lem-encodings-table/euc:generate-table
    (asdf:system-relative-pathname :lem-encodings "euc-jp.table")
    "EUC-JP" :country :jp)
   (lem-encodings-table/8bit:generate-table

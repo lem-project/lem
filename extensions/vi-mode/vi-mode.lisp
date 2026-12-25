@@ -7,9 +7,7 @@
                 :option-value)
   (:import-from :lem-vi-mode/leader
                 :leader-key)
-  (:import-from :lem-vi-mode/commands
-                :vi-open-below
-                :vi-open-above)
+  (:import-from :lem-vi-mode/commands)
   (:import-from :lem-vi-mode/commands/utils
                 :fall-within-line
                 :define-motion

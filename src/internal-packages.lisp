@@ -19,6 +19,29 @@
    :image-object-height
    :image-object-image
    :image-object-width
+   :image-object-visible-width
+   :image-object-ascent
+   :image-draw-width
+   :image-draw-height
+   :object-ascent
+   :object-height
+   :object-width
+   :row-metrics-of-objects
+   :layout-row
+   :translate-row
+   :row
+   :row-top
+   :row-height
+   :row-baseline
+   :row-objects
+   :row-right-objects
+   :row-placements
+   :row-fill-x
+   :row-fill-color
+   :placement
+   :placement-object
+   :placement-x
+   :placement-top
    :line-end-object
    :line-end-object-offset
    :text-object
@@ -52,6 +75,7 @@
   ;; reexport lem/common/command.lisp
   (:export
    :primary-command
+   :command-documentation
    :make-command-table
    :add-command
    :remove-command
@@ -223,6 +247,9 @@
    :frame-window-tree
    :frame-floating-windows
    :frame-header-windows
+   :add-header-window
+   :remove-header-window
+   :notify-header-window-modified
    :frame-floating-prompt-window
    :frame-prompt-window
    :frame-message-window
@@ -250,6 +277,7 @@
    :receive-mouse-button-down
    :receive-mouse-button-up
    :receive-mouse-motion
+   :receive-mouse-leave
    :receive-mouse-wheel
    :set-hover-message
    :get-point-from-window-with-coordinates
@@ -340,6 +368,11 @@
    :window-leave-hook
    :window-use-modeline-p
    :window-height-without-modeline
+   :window-header-rows
+   :window-text-y
+   :window-header-rows-changed
+   :frame-enable-window-modeline-per-window
+   :focus-separator-position
    :window-redraw
    :current-window
    :last-focused-window
@@ -393,10 +426,11 @@
    :grow-window-height
    :shrink-window-height
    :grow-window-width
-   :shrink-window-width
-   :window-offset-view)
+   :shrink-window-width)
   ;; virtual-line
   (:export
+   :visual-line-beginning
+   :window-first-clipped-row
    :window-recenter
    :window-recenter-top-bottom
    :window-cursor-x
@@ -468,7 +502,8 @@
    :modeline-version
    :modeline-version-attribute
    :inactive-modeline-version-attribute
-   :convert-modeline-element)
+   :convert-modeline-element
+   :modeline-elements)
   ;; command.lisp
   (:export
    :*pre-command-hook*
@@ -692,7 +727,8 @@
    :do-each-cursors)
   ;; highlight-line.lisp
   (:export
-   :highlight-line)
+   :highlight-line
+   :highlight-line-color)
   ;; display/base.lisp
   (:export
    :wrap-line-character
@@ -718,9 +754,11 @@
    :redraw-after-modifying-floating-window
    :support-floating-window
    :support-pixel-positioning-p
+   :implementation-modeline-per-window-p
    :support-proportional-text-p
    :html-support-p
    :underline-color-support-p
+   :image-support-p
    :no-force-needed-p
    :set-foreground
    :set-background
@@ -811,6 +849,8 @@
   (:use)
   (:export
    :*background-color-of-drawing-window*
+   :window-header-rows
+   :floating-window-background-color
    :invoke
    :get-background-color
    :get-foreground-color
@@ -861,14 +901,18 @@
    :get-font-by-name-and-style
    :get-font
    :get-mouse-position
-   :get-char-width
+   :cell-width
+   :cell-height
+   :cell-pixel-size
+   :font-em-pixels
    :char-pixel-width
-   :get-char-height
    :clear-to-end-of-window
    :js-eval
-   :render-line
-   :render-line-on-modeline
+   :render-row
+   :render-modeline-row
    :object-width
    :object-height
+   :object-ascent
+   :image-natural-size
    :point-at-window-position
    :set-frame-color))

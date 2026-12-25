@@ -1,13 +1,10 @@
 (defpackage :lem-clojure-mode/tools
   (:use :cl :lem)
   (:import-from :lem-clojure-mode
-                :clojure-mode
-                :clojure-current-namespace
                 :*clojure-mode-keymap*)
   (:import-from :lem-clojure-mode/nrepl-client
                 :check-nrepl-connection
-                :nrepl-eval-sync
-                :nrepl-response-value)
+                :nrepl-eval-sync)
   (:export :clojure-align-let
            :clojure-align-map
            :clojure-cycle-privacy
@@ -34,8 +31,7 @@
 
 (defun parse-bindings (start end)
   "Parse bindings from a let-style binding vector."
-  (let ((bindings nil)
-        (current-binding nil))
+  (let ((bindings nil))
     (with-point ((p start))
       (character-offset p 1)  ; skip [
       (loop

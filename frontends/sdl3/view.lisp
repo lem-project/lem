@@ -143,16 +143,17 @@ otherwise its cell size times DISPLAY's cell size."
       (view-pixel-width view) (view-pixel-height view)))
 
 (defun edge-extra (view display)
-  "Return the pixels VIEW extends past its cells to reach DISPLAY's right
-and bottom edges, as values X and Y.  The window's pixel size is rarely a
-whole number of cells; a view placed by cells whose cells reach the last
-column or row takes the remainder, so nothing is left unpainted."
+  "Return the pixels VIEW extends past its cells to reach the right and
+bottom edges of DISPLAY's editor area (see display:display-editor-width), as
+values X and Y.  That area's pixel size is rarely a whole number of cells; a
+view placed by cells whose cells reach the last column or row takes the
+remainder, so nothing is left unpainted."
   (if (pixel-overrides-p view)
       (values 0 0)
       (let ((char-width (display:display-char-width display))
             (char-height (display:display-char-height display))
-            (display-width (display:display-width display))
-            (display-height (display:display-height display)))
+            (display-width (display:display-editor-width display))
+            (display-height (display:display-editor-height display)))
         (values (if (<= (floor display-width char-width) (+ (view-x view) (view-width view)))
                     (mod display-width char-width)
                     0)
@@ -163,15 +164,18 @@ column or row takes the remainder, so nothing is left unpainted."
 (defun view-pixel-rect (view display)
   "Return VIEW's rectangle on DISPLAY as values X, Y, WIDTH and HEIGHT in
 pixels, modeline included.  The position is VIEW's pixel override if it has
-one, and otherwise its cell position times DISPLAY's cell size.  The size is
-view-layout-size, plus the remainder past the last cell when VIEW reaches
-the right or bottom edge (see edge-extra)."
+one, and otherwise its cell position times DISPLAY's cell size, either one
+moved past the chrome at the left and top (see display:display-insets).  The
+size is view-layout-size, plus the remainder past the last cell when VIEW
+reaches the right or bottom edge (see edge-extra)."
   (multiple-value-bind (width height) (view-layout-size view display)
     (multiple-value-bind (extra-x extra-y) (edge-extra view display)
-      (values (or (view-pixel-x view)
-                  (* (view-x view) (display:display-char-width display)))
-              (or (view-pixel-y view)
-                  (* (view-y view) (display:display-char-height display)))
+      (values (+ (display:display-inset-left display)
+                 (or (view-pixel-x view)
+                     (* (view-x view) (display:display-char-width display))))
+              (+ (display:display-inset-top display)
+                 (or (view-pixel-y view)
+                     (* (view-y view) (display:display-char-height display))))
               (+ width extra-x)
               (+ height extra-y)))))
 
@@ -336,11 +340,19 @@ pixel position overrides."
                                        :border-type (lem:floating-window-border-shape window)))))
 
 (defmethod draw-window-border (view display (window lem:window))
-  (when (< 0 (lem:window-x window))
-    (lem-sdl3/ffi:set-render-target (display:display-renderer display) (display:display-texture display))
-    (multiple-value-bind (x y width height) (view-pixel-rect view display)
-      (declare (ignore width))
-      (display:render-margin-line display x y height))))
+  (let ((left (< 0 (lem:window-x window)))
+        (below (and (not (view-use-modeline view)) (lem:down-window window))))
+    (when (or left below)
+      (lem-sdl3/ffi:set-render-target (display:display-renderer display) (display:display-texture display))
+      (multiple-value-bind (x y width height) (view-pixel-rect view display)
+        (when left
+          (display:render-margin-line display x y height))
+        (when below
+          ;; Under the separator at the left too, so the two meet.
+          (let ((x (if left (- x (display:display-char-width display)) x)))
+            (display:render-bottom-margin-line
+             display x (+ y height)
+             (+ width (if left (display:display-char-width display) 0)))))))))
 
 (defmethod render-border-using-view ((view view) display)
   (draw-window-border view display (view-window view)))

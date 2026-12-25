@@ -78,20 +78,20 @@
 (define-command elisp-eval-region (start end) (:region)
   (unless (alive-process-p)
     (editor-error "Emacs Lisp Terminal process doesn't exist."))
-  (lem-process:process-send-input *process* 
+  (lem-process:process-send-input *process*
                                   (format nil "~a ~c" (points-to-string start end) #\Newline)))
 
 
 (define-command elisp-eval-defun () ()
   (unless (alive-process-p)
     (editor-error "Emacs Lisp Terminal process doesn't exist."))
-  
+
   (with-point ((point (current-point)))
     (lem-lisp-syntax:top-of-defun point)
     (with-point ((start point)
                  (end point))
       (scan-lists end 1 0)
-      (lem-process:process-send-input *process* 
+      (lem-process:process-send-input *process*
                                       (format nil "~a ~c" (points-to-string start end) #\Newline)))))
 
 (define-command elisp-load-file (filename)
@@ -102,10 +102,10 @@
   "Load the Lisp file named FILENAME."
   (unless (alive-process-p)
     (editor-error "Emacs Lisp Terminal process doesn't exist."))
-  
+
   (when (uiop:file-exists-p filename)
-      (lem-process:process-send-input *process* 
-                                      (format nil "(load-file \"~a\")~c" 
+      (lem-process:process-send-input *process*
+                                      (format nil "(load-file \"~a\")~c"
                                               filename #\Newline))))
 
 

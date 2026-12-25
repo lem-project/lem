@@ -46,10 +46,10 @@
                         (else (rec (1+ i) end)))
                    `(if (<= ,a ,code ,b)
                         t
-                        ,(if (or then else)
-                             `(if (< ,code ,a)
-                                  ,then
-                                  ,else)))))))
+                        ,(when (or then else)
+                           `(if (< ,code ,a)
+                                ,then
+                                ,else)))))))
       (rec 0 (1- (length vector))))))
 
 (defmacro %eastasian-code-p (code)

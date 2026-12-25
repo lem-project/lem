@@ -1252,7 +1252,7 @@ the rest is the bar.  A header that is not the tabs is drawn as any row."
 
 (defun pixel-column (screen x)
   "The cells from the display's left edge to X px of the page, a fraction:
-Lem's \"pixel\" x of the mouse (lem-if:get-char-width is 1), which places
+Lem's \"pixel\" x of the mouse (lem-if:cell-width is 1), which places
 a click in proportional text."
   (max 0 (/ (- x (car *margin*)) (screen-cell-width screen))))
 
@@ -1262,7 +1262,7 @@ a click in proportional text."
     (when button
       (setf (screen-pressed-button screen) button
             (screen-pointer-cell screen) cell)
-      ;; Lem counts in cells here (lem-if:get-char-width is 1), and so do
+      ;; Lem counts in cells here (lem-if:cell-width is 1), and so do
       ;; its "pixels".
       (lem:receive-mouse-button-down (car cell) (cdr cell)
                                      (pixel-column screen x) (cdr cell)

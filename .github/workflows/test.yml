@@ -64,18 +64,30 @@ jobs:
             exit 1
           fi
 
+      # The release tarball of mallet, checked against the digest of its
+      # release page.  To update mallet, change both values.
+      - name: Install mallet
+        env:
+          MALLET_VERSION: 0.9.7
+          MALLET_SHA256: 4992ca2be92947998dc2f0df48ab623579496fcbfb28b86275c8db1c97fca20d
+        run: |
+          name="mallet-${MALLET_VERSION}-linux-x86_64"
+          curl -fsSL -o "$RUNNER_TEMP/$name.tar.gz" \
+            "https://github.com/cxxxr/mallet/releases/download/${MALLET_VERSION}/$name.tar.gz"
+          echo "${MALLET_SHA256}  $RUNNER_TEMP/$name.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name/bin" >> "$GITHUB_PATH"
+
+      - name: Lint - mallet
+        run: make mallet
+
       - uses: docker/setup-buildx-action@v4
 
-      # The layers before `COPY . .` (apt, npm, Go, tree-sitter) take about
-      # three minutes to build: keep them in the GitHub Actions cache.  They
-      # install the newest npm packages, gopls and grammars, which a cached
-      # layer would keep forever, so the cache key changes every week.  This
-      # workflow runs on push only for main, so a pull request reads main's
-      # cache (or its base branch's, if a manual run made one there), and
-      # writes its own that no other pull request can read: in a new week,
-      # until a run on main fills main's cache (a push not covered by
-      # paths-ignore, or a manual run), the first run of each pull request
-      # builds the layers again.
+      # The layers before `COPY . .` take about three minutes to build.  The
+      # key changes every week, so that the npm packages, gopls and grammars
+      # they install get updated.  Pull requests only read the cache: theirs
+      # could not be read by other pull requests, and filled the 10 GB of the
+      # repository's caches, evicting those of ci.yml.
       - name: Cache key of the test image
         id: image-cache
         run: echo "scope=lem-tests-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
@@ -90,10 +102,18 @@ jobs:
           tags: lem-tests
           load: true
           cache-from: type=gha,scope=${{ steps.image-cache.outputs.scope }}
-          cache-to: type=gha,scope=${{ steps.image-cache.outputs.scope }},mode=max,ignore-error=true
+          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,scope={0},mode=max,ignore-error=true', steps.image-cache.outputs.scope) || '' }}
 
       - name: Run tests
         run: docker run --rm lem-tests
+
+      # These frontend tests stub native input and do not open a curses display.
+      - name: Run ncurses input tests
+        run: |
+          docker run --rm lem-tests exec sbcl --noinform --non-interactive \
+            --load .qlot/setup.lisp \
+            --eval '(ql:quickload :rove :silent t)' \
+            --eval '(unless (rove:run :lem-ncurses/tests) (uiop:quit 1))'
 
   # The SDL3 frontend tests draw with SDL's software renderer and open no
   # window.  The test image (Debian 12) and Ubuntu 24.04 have no SDL3, so

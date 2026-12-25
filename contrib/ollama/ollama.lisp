@@ -1,13 +1,13 @@
-(defpackage #:lem-ollama 
+(defpackage #:lem-ollama
   (:use :cl :lem :alexandria)
-  (:export #:*host* 
-           #:*model* 
+  (:export #:*host*
+           #:*model*
            #:*ollama-mode-keymap*
-           #:ollama-prompt 
+           #:ollama-prompt
            #:ollama-request-and-handle))
 (in-package :lem-ollama)
 
-(define-major-mode ollama-mode nil 
+(define-major-mode ollama-mode nil
     (:name "ollama"
      :keymap *ollama-mode-keymap*))
 
@@ -62,9 +62,9 @@
 
 (defun ollama-request-and-handle (prompt output &key close-hook)
   (setf *resp* (ollama-request prompt))
-  (setf *handler* 
-        (bt2:make-thread 
-         (lambda () 
+  (setf *handler*
+        (bt2:make-thread
+         (lambda ()
            (handle-stream output))))
   (ignore-errors (bt2:join-thread *handler*))
   (when close-hook (funcall close-hook)))
@@ -75,8 +75,8 @@
     (unless (eq (buffer-major-mode buf) 'ollama-mode)
       (change-buffer-mode buf 'ollama-mode))
     (pop-to-buffer buf)
-    (bt2:make-thread 
-     (lambda () 
+    (bt2:make-thread
+     (lambda ()
        (ignore-errors
          (with-open-stream (out (make-buffer-output-stream (buffer-point buf)))
            (ollama-request-and-handle prompt out)))))))

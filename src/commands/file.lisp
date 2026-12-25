@@ -424,7 +424,7 @@ Supported modes include: c-mode with clang-format, go-mode with gofmt, js-mode a
 (defvar *files-history*)
 (defvar *file-history-limit* 10
   "The maximum number of files to keep in the file history.")
-  
+
 (defun file-history ()
   "Return or create the files' history struct.
   The history file is saved on (lem-home)/history/files"
@@ -438,7 +438,7 @@ Supported modes include: c-mode with clang-format, go-mode with gofmt, js-mode a
   "Add the buffer's filename to the file history."
   (let ((filename (buffer-filename buffer)))
     (when filename
-      (lem/common/history:add-history (file-history) 
+      (lem/common/history:add-history (file-history)
                                       (namestring filename)
                                       :allow-duplicates nil
                                       :move-to-top t)

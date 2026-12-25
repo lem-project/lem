@@ -27,11 +27,11 @@ can delay by much more than the timer's own interval.")
          (value (timer-name timer)))
     (ok (string= "TESTING-TIMER" value)))
   (let* ((timer (make-timer
-		 #+sbcl
-		 (sb-int:named-lambda hello ())
-		 #-sbcl
-		 (alexandria:named-lambda hello ())
-		 ))
+                 #+sbcl
+                 (sb-int:named-lambda hello ())
+                 #-sbcl
+                 (alexandria:named-lambda hello ())
+                 ))
          (value (timer-name timer)))
     (ok (string= "HELLO" value)))
   (let* ((timer (make-timer 'testing-timer :name "foo"))

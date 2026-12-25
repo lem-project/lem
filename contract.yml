@@ -102,6 +102,9 @@ validation:
           Prefer explicit function arguments over dynamic variables.
           Avoid using `defvar` for state passed between functions.
           Exception: Well-documented cases like `*current-buffer*`, constants, and configuration variables (not meant to be modified at runtime).
+          Exception: State that outlives a command, when separate commands, timers or threads must
+          share it and no argument can carry it from one to the other (e.g., `*wait-message-thread*`,
+          a background job that another command cancels). It needs a docstring.
 
       - name: dynamic_symbol_call_rule
         prompt: |
@@ -127,6 +130,5 @@ validation:
           (defmacro with-foo (() &body body)
             `(call-with-foo (lambda () ,@body)))
           ```
-          Prefer `list` over backquote outside macros.
 
           Exception: In major-mode files, macro patterns that are standard in other major-modes (e.g., clojure-mode, python-mode) are acceptable.

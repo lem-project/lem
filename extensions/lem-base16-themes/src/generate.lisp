@@ -15,8 +15,8 @@
     (loop :for scheme-dir :in (uiop:subdirectories (merge-pathnames "schemes/" cl-base16:*source-dir*))
           :do (unless (uiop:string-prefix-p "." (first (last (pathname-directory scheme-dir))))
                 (loop :for scheme :in (uiop:directory-files scheme-dir)
-                      :do (if (string= "yaml" (pathname-type scheme))
-                              (format out "~%~A" (mustache:render* template (cl-base16::load-scheme scheme)))))))))
+                      :do (when (string= "yaml" (pathname-type scheme))
+                            (format out "~%~A" (mustache:render* template (cl-base16::load-scheme scheme)))))))))
 
 (defun regenerate-themes ()
   (with-open-file (out (merge-pathnames "src/themes.lisp" *base-dir*)

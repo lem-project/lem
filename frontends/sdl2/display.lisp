@@ -116,7 +116,7 @@ Retina to a 1x display).")
                  :documentation
                  "Pre-allocated SDL_Rect reused across all render calls to
 avoid heap-allocating a new rect + Lisp wrapper on every draw-rect,
-fill-to-end-of-line, render-texture, etc.  Mutated in-place by
+fill-row, render-texture, etc.  Mutated in-place by
 `call-with-scratch-rect' / `with-scratch-rect'; do not rely on its
 contents outside the dynamic extent of that call.")))
 
@@ -450,6 +450,6 @@ event handler pattern in `on-windowevent')."
 (defmethod lem-if:set-font-name ((implementation lem-sdl2/sdl2:sdl2) font-name)
   (lem-sdl2/display:change-font
     (lem-sdl2/display:current-display)
-    (lem-sdl2/font:make-font-config 
+    (lem-sdl2/font:make-font-config
       :latin-normal-file (lem-if:get-font-by-name-and-style font-name "Regular")
       :latin-bold-file (lem-if:get-font-by-name-and-style font-name "Bold"))))

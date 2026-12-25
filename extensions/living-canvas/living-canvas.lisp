@@ -11,8 +11,7 @@
                 #:analyze-file
                 #:analyze-system)
   (:import-from #:lem-living-canvas/language
-                #:detect-language
-                #:language-for-file)
+                #:detect-language)
   (:import-from #:lem-living-canvas/buffer
                 #:canvas-buffer
                 #:make-canvas-buffer)

@@ -100,7 +100,8 @@
 (defmethod convert-modeline-element ((element (eql 'lisp-mode)) window)
   (format nil "  ~A~A" (buffer-package (window-buffer window) "CL-USER")
           (if (current-connection)
-              (format nil " ~A:~A"
+              ;; Two spaces part it from the package (in the SDL3 status bar too).
+              (format nil "  ~A:~A"
                       (connection-implementation-name (current-connection))
                       (if (self-connection-p (current-connection))
                           "SELF"
@@ -188,22 +189,27 @@
           (context-menu-browse-class-as-tree)))))
 
 (defun change-current-connection (connection)
-  (when (current-connection)
-    (abort-all (current-connection) "change connection")
-    (notify-change-connection-to-wait-message-thread))
-  (setf (current-connection) connection)
-  (when (repl-buffer)
-    (write-string-to-repl
-     (if (self-connection-p connection)
-         (format nil
-                 "~%; changed connection (self connection)")
-         (format nil
-                 "~%; changed connection (~A ~A)"
-                 (connection-implementation-name connection)
-                 (connection-implementation-version connection)))
-     :attribute 'syntax-comment-attribute)))
+  "Make CONNECTION current, or no connection if it is NIL."
+  (unwind-protect
+       (when (current-connection)
+         (abort-all (current-connection) "change connection"))
+    ;; Also when aborting a request signals an error.
+    (when (current-connection)
+      (notify-change-connection-to-wait-message-thread))
+    (setf (current-connection) connection)
+    (when (and connection (repl-buffer))
+      (write-string-to-repl
+       (if (self-connection-p connection)
+           (format nil
+                   "~%; changed connection (self connection)")
+           (format nil
+                   "~%; changed connection (~A ~A)"
+                   (connection-implementation-name connection)
+                   (connection-implementation-version connection)))
+       :attribute 'syntax-comment-attribute))))
 
 (defmethod switch-connection ((connection connection))
+  (cancel-pending-connection)
   (change-current-connection connection))
 
 (defun connected-p ()
@@ -309,25 +315,45 @@
   `(call-with-remote-eval ,form ,continuation ,@args))
 
 (defun lisp-eval-internal (emacs-rex-fun rex-arg package)
-  (let ((tag (gensym))
-        (thread-id (current-micros-thread)))
-    (catch tag
-      (funcall emacs-rex-fun
-               (current-connection)
-               rex-arg
-               :continuation (lambda (result)
-                               (alexandria:destructuring-ecase result
-                                 ((:ok value)
-                                  (throw tag value))
-                                 ((:abort condition)
-                                  (declare (ignore condition))
-                                  (editor-error "Synchronous Lisp Evaluation aborted"))))
-               :package package
-               :thread thread-id)
-      (handler-case (loop (sit-for 10 nil))
-        (editor-abort ()
-          (send-message-string (current-connection) (format nil "(:emacs-interrupt ~D)" thread-id))
-          (keyboard-quit))))))
+  (let* ((tag (gensym))
+         (thread-id (current-micros-thread))
+         (waiting t)
+         (result
+           (catch tag
+             ;; Around the request too: its continuation stays registered when
+             ;; sending it fails, and is called with :abort later.
+             (unwind-protect
+                  (progn
+                    (funcall emacs-rex-fun
+                             (current-connection)
+                             rex-arg
+                             :continuation (lambda (result)
+                                             (alexandria:destructuring-ecase result
+                                               ((:ok value)
+                                                (throw tag value))
+                                               ((:abort condition)
+                                                (declare (ignore condition))
+                                                ;; Not thrown here: that would
+                                                ;; unwind the caller too, which
+                                                ;; may be in the middle of
+                                                ;; changing the connection.
+                                                ;; The throw also leaves a
+                                                ;; prompt that the evaluation
+                                                ;; opened.
+                                                (send-event (lambda ()
+                                                              (when waiting
+                                                                (throw tag tag)))))))
+                             :package package
+                             :thread thread-id)
+                    (handler-case (loop (sit-for 10 nil))
+                      (editor-abort ()
+                        (send-message-string (current-connection) (format nil "(:emacs-interrupt ~D)" thread-id))
+                        (keyboard-quit))))
+               (setf waiting nil)))))
+    ;; The tag itself stands for an aborted evaluation.
+    (if (eq result tag)
+        (editor-error "Synchronous Lisp Evaluation aborted")
+        result)))
 
 (defun lisp-eval-from-string (string &optional (package (current-package)))
   (lisp-eval-internal 'remote-eval-from-string string package))
@@ -782,6 +808,56 @@
   (check-connection)
   (eval-with-transcript `(,(uiop:find-symbol* :quickload :quicklisp) ,(string system-name))))
 
+(defun refresh-asdf-systems-form ()
+  "Return a form that makes the Lisp it is evaluated in find the ASDF
+systems whose .asd files were added since it last looked: it builds ASDF's
+source registry again from the configuration it was last given, such as
+Qlot's, in a new table that it puts in place only once it is built, so that
+a lookup meanwhile, or a failure, finds the old one.  Then it scans
+Quicklisp's local projects again, if Quicklisp is loaded, each directory
+that exists on its own, so that one that cannot be indexed is told of and
+the others are still scanned.  It returns a message.
+asdf:clear-source-registry is not enough: the lookup after it initializes
+the registry with no parameter, which builds the same directory listing
+again, without the new files, and forgets the configuration.
+The form names only symbols of COMMON-LISP and keeps the code in a string
+read in CL-USER, as the connection's Lisp may be another process, without
+Lem's packages."
+  `(cl:let ((cl:*package* (cl:find-package "CL-USER")))
+     (cl:eval (cl:read-from-string
+               "(let ((failures '())
+                      (registry (make-hash-table :test 'equal)))
+                  ;; What asdf:initialize-source-registry does with no
+                  ;; argument, but into a new table.
+                  (handler-case
+                      (progn
+                        (asdf/source-registry:compute-source-registry
+                         asdf/source-registry:*source-registry-parameter* registry)
+                        (setf asdf/source-registry:*source-registry* registry))
+                    ;; ASDF signals a configuration it cannot read, a
+                    ;; warning, with error.
+                    ((or error uiop:invalid-configuration) (condition)
+                      (push (format nil \"ASDF's source registry: ~A\" condition) failures)))
+                  (let* ((ql (find-package \"QUICKLISP-CLIENT\"))
+                         (directories (and ql (find-symbol \"*LOCAL-PROJECT-DIRECTORIES*\" ql))))
+                    (when (and directories (boundp directories))
+                      (dolist (directory (symbol-value directories))
+                        (when (uiop:directory-exists-p directory)
+                          (handler-case
+                              (progv (list directories) (list (list directory))
+                                (uiop:symbol-call ql \"REGISTER-LOCAL-PROJECTS\"))
+                            (error (condition)
+                              (push (format nil \"~A: ~A\" directory condition) failures)))))))
+                  (format nil \"Refreshed the ASDF systems~@[; could not index ~{~A~^, ~}~]\"
+                          (reverse failures)))"))))
+
+(define-command lisp-refresh-asdf-systems () ()
+  "Make the current connection's Lisp find ASDF systems added since it
+started, such as a project just put in a local-projects directory, so that
+lisp-quickload can load them."
+  (check-connection)
+  (eval-with-transcript (refresh-asdf-systems-form)))
+
 (defun prompt-for-symbol-name (prompt &optional (initial ""))
   (let ((package (current-package)))
     (prompt-for-string prompt
@@ -868,7 +944,7 @@
                                         start
                                         end))))
                            ((:abort condition)
-                            (editor-error "abort ~A" condition))))
+                            (display-message "Completion aborted on ~A." condition))))
          :thread (current-micros-thread)
          :package (current-package))
         (funcall then '()))))
@@ -952,17 +1028,120 @@
    :timeout 1
    :style '(:gravity :center)))
 
+(defun make-connection (hostname port)
+  "Return a new connection to HOSTNAME and PORT, not used by the editor yet.
+Can be called in any thread."
+  (if (eq hostname *localhost*)
+      (handler-case (new-connection "127.0.0.1" port)
+        (usocket:connection-refused-error ()
+          (new-connection "localhost" port)))
+      (new-connection hostname port)))
+
+(defun use-connection (connection)
+  "Make the new CONNECTION the current one."
+  (add-and-change-connection connection)
+  (start-thread))
+
 (defun connect-to-micros (hostname port)
-  (let ((connection
-          (handler-case (if (eq hostname *localhost*)
-                            (or (ignore-errors (new-connection "127.0.0.1" port))
-                                (new-connection "localhost" port))
-                            (new-connection hostname port))
-            (error (c)
-              (editor-error "~A" c)))))
-    (add-and-change-connection connection)
-    (start-thread)
+  (let ((connection (handler-case (make-connection hostname port)
+                      (error (c)
+                        (editor-error "~A" c)))))
+    (use-connection connection)
     connection))
+
+(defclass pending-connection ()
+  ((hostname :initarg :hostname :reader pending-connection-hostname)
+   (port :initarg :port :reader pending-connection-port)
+   (start-repl :initarg :start-repl :reader pending-connection-start-repl-p)
+   (spinner :initarg :spinner :reader pending-connection-spinner))
+  (:documentation "A connection that slime-connect keeps trying to make."))
+
+(defvar *pending-connection* nil
+  "The pending-connection being retried, or NIL.
+Global because slime-connect, its thread and slime-connect-cancel share it.")
+
+(defun make-connection-if-ready (hostname port)
+  "Return a new connection as make-connection does, or NIL if no server is up
+there yet: nothing listens on the port, or what does (Docker, for a port it
+publishes) drops the connection.  Other errors are signaled."
+  (handler-case (make-connection hostname port)
+    ((or disconnected
+         stream-error
+         usocket:connection-refused-error
+         usocket:connection-reset-error
+         usocket:connection-aborted-error)
+      ()
+      nil)))
+
+(defun stop-pending-connection ()
+  "Stop retrying the pending connection, if there is one, and return it."
+  (alexandria:when-let (pending *pending-connection*)
+    (setf *pending-connection* nil)
+    (stop-loading-spinner (pending-connection-spinner pending))
+    pending))
+
+(defun cancel-pending-connection ()
+  "Stop retrying the pending connection, if there is one, tell the user, and
+return it.  For commands that choose another connection: the pending one must
+not replace that later."
+  (alexandria:when-let (pending (stop-pending-connection))
+    (display-message "Stopped waiting for ~A:~A"
+                     (pending-connection-hostname pending)
+                     (pending-connection-port pending))
+    pending))
+
+(defun announce-connection (connection start-repl)
+  "Tell the user of CONNECTION, made in the background, and show a REPL if
+START-REPL is true.  The user may be working elsewhere: keep the current window,
+and leave a REPL that exists alone, as there may be input in it."
+  (connected-slime-message connection)
+  (when (and start-repl (not (repl-buffer)))
+    ;; A floating window (a prompt, the filer) cannot be split for the REPL.
+    (with-current-window (if (floating-window-p (current-window))
+                             (first (window-list))
+                             (current-window))
+      (start-lisp-repl))))
+
+(defun finish-pending-connection (pending connection)
+  "Use CONNECTION, which was made for PENDING, unless that was canceled."
+  (cond ((eq pending *pending-connection*)
+         (stop-pending-connection)
+         (use-connection connection)
+         (announce-connection connection (pending-connection-start-repl-p pending)))
+        (t
+         (close-connection connection))))
+
+(defun retry-pending-connection (pending)
+  "Try to make the connection PENDING until it succeeds or is canceled.
+Runs in a thread of its own, as an attempt can block for minutes.  Any error is
+taken for a server that is not up yet: the user sees the spinner, and can cancel."
+  (loop
+    (sleep 1)
+    (unless (eq pending *pending-connection*)
+      (return))
+    (alexandria:when-let
+        (connection (ignore-errors
+                     (make-connection (pending-connection-hostname pending)
+                                      (pending-connection-port pending))))
+      (send-event (lambda () (finish-pending-connection pending connection)))
+      (return))))
+
+(defun start-pending-connection (hostname port start-repl)
+  "Keep trying to connect to HOSTNAME and PORT in the background."
+  (let ((pending (make-instance 'pending-connection
+                                :hostname hostname
+                                :port port
+                                :start-repl start-repl
+                                :spinner (start-loading-spinner
+                                          :modeline
+                                          :buffer (current-buffer)
+                                          :loading-message (format nil "Waiting for ~A:~A"
+                                                                   hostname port)))))
+    (setf *pending-connection* pending)
+    (bt2:make-thread (lambda () (retry-pending-connection pending))
+                     :name "slime-connect")
+    (display-message "Waiting for the Lisp server at ~A:~A (M-x slime-connect-cancel to stop)"
+                     hostname port)))
 
 (define-command slime-connect (hostname port &optional (start-repl t))
     ((:splice
@@ -970,11 +1149,28 @@
             (parse-integer
              (prompt-for-string "Port: "
                                 :initial-value (princ-to-string *default-port*))))))
-  (let ((connection (connect-to-micros hostname port)))
-    (when start-repl (start-lisp-repl))
-    (connected-slime-message connection)))
+  "Connect to the Lisp server at HOSTNAME and PORT.
+If the server is not up yet, keep trying in the background until it is, until
+slime-connect-cancel, or until another connection is chosen (slime,
+slime-self-connect, lisp-connection-list)."
+  (stop-pending-connection)
+  (let ((connection (handler-case (make-connection-if-ready hostname port)
+                      (error (c)
+                        (editor-error "~A" c)))))
+    (cond (connection
+           (use-connection connection)
+           (when start-repl (start-lisp-repl))
+           (connected-slime-message connection))
+          (t
+           (start-pending-connection hostname port start-repl)))))
+
+(define-command slime-connect-cancel () ()
+  "Stop waiting for the Lisp server that slime-connect is trying to connect to."
+  (unless (cancel-pending-connection)
+    (editor-error "Not waiting for a Lisp server")))
 
 (defun connect-to-multiple-servers (host-and-ports)
+  (cancel-pending-connection)
   (dolist (host-and-port host-and-ports)
     (destructuring-bind (&key host port) host-and-port
       (connect-to-micros host port)))
@@ -1120,6 +1316,7 @@
    (format nil "(micros:create-server :port ~D :dont-close t)~%" port)))
 
 (defun run-slime (command &key (directory (buffer-directory)))
+  (cancel-pending-connection)
   (let* ((port (lem/common/socket:random-available-port))
          (process (run-lisp :command command :directory directory :port port)))
     (send-micros-create-server process port)
@@ -1215,6 +1412,7 @@
         (run-slime last-command :directory directory)))))
 
 (define-command slime-self-connect (&optional (start-repl t)) ()
+  (cancel-pending-connection)
   (unless (self-connected-p)
     (self-connect))
   (when start-repl (start-lisp-repl)))

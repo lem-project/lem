@@ -10,6 +10,11 @@
 ;;   and causes the display confliction by two threads)
 (defvar *padwin* nil)
 
+;; Miser delivers the editor's exit interrupt only after wgetch returns to
+;; Lisp, so wake up periodically even when there is no input.
+(defconstant +input-timeout-ms+ #+miser 100 #-miser -1
+  "Default time in milliseconds to wait for input, or -1 to wait indefinitely.")
+
 (defparameter *paste-end* #(27 91 50 48 49 126)
   "ESC [ 2 0 1 ~, which ends a bracketed paste.")
 
@@ -17,14 +22,14 @@
   (unless *padwin*
     (setf *padwin* (charms/ll:newpad 1 1))
     (charms/ll:keypad *padwin* 1)
-    (charms/ll:wtimeout *padwin* -1))
+    (charms/ll:wtimeout *padwin* +input-timeout-ms+))
   (charms/ll:wgetch *padwin*))
 
 (defmacro with-getch-input-timeout ((time) &body body)
   `(progn
      (charms/ll:wtimeout *padwin* ,time)
      (unwind-protect (progn ,@body)
-       (charms/ll:wtimeout *padwin* -1))))
+       (charms/ll:wtimeout *padwin* +input-timeout-ms+))))
 
 (defun utf8-bytes (c)
   (cond
@@ -86,6 +91,25 @@ bracketed paste, other buffers insert it as one yank."
            (= (getch) #.(char-code #\~)))
       (paste-event (read-pasted-text))
       (get-key-from-name "escape")))
+
+(defun read-sgr-mouse-event (read-code unread-code)
+  "Read an SGR mouse event with the optional mouse parser, or discard it.
+READ-CODE must have a timeout. Without the parser, keep an unexpected key
+queued through UNREAD-CODE rather than losing it with an incomplete report."
+  (let* ((package (find-package :lem-mouse-sgr1006))
+         (symbol (and package (find-symbol "PARSE-MOUSE-EVENT" package))))
+    (if (and symbol (fboundp symbol))
+        (funcall symbol read-code)
+        (loop :for code := (funcall read-code)
+              :do (cond ((or (= code -1)
+                             (= code #.(char-code #\M))
+                             (= code #.(char-code #\m)))
+                         (return nil))
+                        ((or (<= #.(char-code #\0) code #.(char-code #\9))
+                             (= code #.(char-code #\;))))
+                        (t
+                         (funcall unread-code code)
+                         (return nil)))))))
 
 (defun get-key (code)
   (let ((nbytes (utf8-bytes code)))
@@ -179,10 +203,8 @@ bracketed paste, other buffers insert it as one yank."
                           (with-getch-input-timeout (100)
                             (case (getch)
                               (#.(char-code #\<)
-                                 ;;sgr(1006)
-                                 (uiop:symbol-call :lem-mouse-sgr1006
-                                                   :parse-mouse-event
-                                                   #'getch))
+                                 (or (read-sgr-mouse-event #'getch #'charms/ll:ungetch)
+                                     (go :start)))
                               (#.(char-code #\1)
                                  (csi\[1))
                               (#.(char-code #\2)

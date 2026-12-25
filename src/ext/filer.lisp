@@ -150,7 +150,7 @@ keymap to ensure Filer bindings remain reachable.")
 
 (defmethod render-item (point (item directory-item) depth)
   (insert-string point
-                 (uiop:strcat 
+                 (uiop:strcat
                   (if (directory-item-open-p item)
                       (icon-string "down-pointing-triangle")
                       (icon-string "right-pointing-triangle"))
@@ -163,7 +163,7 @@ keymap to ensure Filer bindings remain reachable.")
 
 (defun call-with-fix-scroll (function)
   (let ((n (if (lem-core::frame-leftside-window (current-frame))
-               (1- (line-number-at-point 
+               (1- (line-number-at-point
                     (window-view-point
                      (lem-core::frame-leftside-window (current-frame)))))
                0)))

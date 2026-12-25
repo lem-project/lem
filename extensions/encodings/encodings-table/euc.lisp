@@ -20,8 +20,8 @@
                                  do (funcall fun b1 b2 b3)))))))
 
 (defun generate-table (file code &key country)
-  (with-open-file (out file 
-                       :direction :output 
+  (with-open-file (out file
+                       :direction :output
                        :if-exists :supersede)
     (map-bytes
      (lambda (&rest x)

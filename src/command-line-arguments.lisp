@@ -83,19 +83,19 @@ Options:
 
 (defun apply-args (args)
   (declare (command-line-arguments args))
-  
+
   (if (and (use-splash-screen-p args)
            *splash-function*)
       (funcall *splash-function*)
       (loop :for filename :in (command-line-arguments-filenames args)
             :do (uiop:symbol-call :lem :find-file (merge-pathnames filename (uiop:getcwd)))))
 
-  
+
   (let (form-str form)
     (setf form-str (command-line-arguments-eval-form-str args))
-    (when form-str 
+    (when form-str
       (setf form (read-from-string form-str nil))
-    
+
       (if form
           (eval form)
           (editor-error "WARNING: -e/--eval supplied, but no form was provided!")))))

@@ -57,7 +57,8 @@
       (with-open-virtual-file (stream filename
                                       :element-type (unless use-internal-p
                                                       '(unsigned-byte 8))
-                                      :external-format (and use-internal-p external-format)
+                                      :external-format (and use-internal-p
+                                                            (encoding-external-format encoding))
                                       :direction :input)
         (if use-internal-p
             (%encoding-read encoding point stream filename)
@@ -172,8 +173,8 @@
       (map-region start end check)) ;; throw condition?
     (with-open-virtual-file (out filename
                                  :element-type (unless use-internal '(unsigned-byte 8))
-                                 :external-format (if (and use-internal encoding)
-                                                      (encoding-external-format encoding))
+                                 :external-format (when (and use-internal encoding)
+                                                    (encoding-external-format encoding))
                                  :direction :output)
       (map-region start end
                   (if use-internal
@@ -184,11 +185,11 @@
                       (%%write-region-to-file encoding out))))))
 
 (defun file-write-date* (buffer)
-  (if (virtual-probe-file (buffer-filename buffer))
-      (or (loop :for f :in *virtual-file-metadata-functions*
-                :for result := (funcall f (buffer-filename buffer) :write-date)
-                :when result :do (return result))
-          (file-write-date (buffer-filename buffer)))))
+  (when (virtual-probe-file (buffer-filename buffer))
+    (or (loop :for f :in *virtual-file-metadata-functions*
+              :for result := (funcall f (buffer-filename buffer) :write-date)
+              :when result :do (return result))
+        (file-write-date (buffer-filename buffer)))))
 
 (defun update-changed-disk-date (buffer)
   (setf (buffer-last-write-date buffer)

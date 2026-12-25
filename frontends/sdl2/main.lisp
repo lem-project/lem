@@ -311,7 +311,7 @@ nothing. Can be called from any thread."
         (display:with-renderer (display)
           ;; always send :desktop over :fullscreen due to weird bugs on macOS
           (sdl2:set-window-fullscreen (display:display-window display)
-                                      (if fullscreen-p :desktop)))))))
+                                      (when fullscreen-p :desktop)))))))
 
 (defmethod lem-if:maximize-frame ((implementation sdl2))
   (with-debug ("lem-if:maximize-frame")
@@ -480,13 +480,26 @@ nothing. Can be called from any thread."
           (values (display:scaled-char-width display x)
                   (display:scaled-char-height display y))))))
 
-(defmethod lem-if:get-char-width ((implementation sdl2))
+(defmethod lem-if:cell-width ((implementation sdl2))
   (display:with-display (display)
     (display:display-char-width display)))
 
-(defmethod lem-if:get-char-height ((implementation sdl2))
+(defmethod lem-if:cell-height ((implementation sdl2))
   (display:with-display (display)
     (display:display-char-height display)))
+
+(defmethod lem-if:cell-pixel-size ((implementation sdl2))
+  (display:with-display (display)
+    (values (display:display-char-width display)
+            (display:display-char-height display)
+            (display:display-font-ascent display))))
+
+(defmethod lem-if:font-em-pixels ((implementation sdl2))
+  (display:with-display (display)
+    ;; a high dpi display opens the font at a multiple of the configured size, and the cell
+    ;; metrics are measured from the font as opened, so this has to be that size and not the
+    ;; configured one.
+    (font-config-size (display:display-font-config display))))
 
 (defmethod lem-if:view-width ((implementation sdl2) view)
   (display:with-display (display)
@@ -541,7 +554,7 @@ nothing. Can be called from any thread."
 
 (defgeneric lem-if::display-borderless-p (implementation)
   (:documentation
-   "Return `t' if FRAME is borderless, `nil' otherwise. 
+   "Return `t' if FRAME is borderless, `nil' otherwise.
 Default IMPLEMENTATION should return `t' as fallback. ")
   (:method (implementation) t)
   (:method ((implementation sdl2))
@@ -557,13 +570,13 @@ Default IMPLEMENTATION should return `t' as fallback. ")
   (with-debug ("(setf lem-if::display-borderless-p)")
     (sdl2:in-main-thread ()
       (display:with-display (display)
-        (sdl2-ffi.functions:sdl-set-window-bordered (display:display-window display) 
+        (sdl2-ffi.functions:sdl-set-window-bordered (display:display-window display)
                                                     (if boolean 0 1))))))
 
 (in-package :lem-core)
 
 (defun lem-core::display-borderless-p ()
-  "Get/Set current display if borderless. 
+  "Get/Set current display if borderless.
 Return `t' for borderless (no-titlebar), `nil' for otherwise. "
   (lem-if::display-borderless-p (implementation)))
 

@@ -3,7 +3,6 @@
         :lem)
   (:import-from :lem-vi-mode/core
                 :*this-motion-command*
-                :vi-command
                 :vi-motion
                 :vi-motion-type
                 :vi-motion-default-n-arg
@@ -12,7 +11,6 @@
                 :current-state
                 :with-temporary-state
                 :range
-                :make-range
                 :range-beginning
                 :range-end
                 :range-type
@@ -33,7 +31,6 @@
   (:import-from :lem/common/command
                 :ensure-command)
   (:import-from :alexandria
-                :with-gensyms
                 :ensure-list
                 :ignore-some-conditions)
   (:export :bolp

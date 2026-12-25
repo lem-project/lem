@@ -12,11 +12,11 @@
   (:documentation "A fake interface that measures in pixels, as GUI
 frontends do: each cell is 10 by 10 pixels."))
 
-(defmethod lem-if:get-char-width ((implementation pixel-fake-interface))
+(defmethod lem-if:cell-width ((implementation pixel-fake-interface))
   "Cells are 10 pixels wide."
   10)
 
-(defmethod lem-if:get-char-height ((implementation pixel-fake-interface))
+(defmethod lem-if:cell-height ((implementation pixel-fake-interface))
   "Cells are 10 pixels high."
   10)
 
@@ -38,10 +38,11 @@ frontends do: each cell is 10 by 10 pixels."))
   "Every object is one cell high."
   10)
 
-(defmethod lem-if:render-line ((implementation pixel-fake-interface) view x y objects height)
+(defmethod lem-if:render-row ((implementation pixel-fake-interface) view row)
   "Record the row's text at Y instead of drawing it (see rendered-rows)."
-  (push (cons y (format nil "~{~A~}"
-                        (loop :for object :in objects
+  (push (cons (lem-core/display:row-top row) (format nil "~{~A~}"
+                        (loop :for placement :in (lem-core/display:row-placements row)
+                              :for object := (lem-core/display:placement-object placement)
                               :when (typep object 'lem-core/display:text-object)
                                 :collect (lem-core/display:text-object-string object))))
         (rendered-rows implementation)))

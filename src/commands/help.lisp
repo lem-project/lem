@@ -20,7 +20,7 @@
                *documentation-output-style*))
 (defvar *documentation-output-style* nil
   "When non nil, describe commands will always
-   send their information to this type of output, 
+   send their information to this type of output,
    allowing the user to, for example, always output
    documentation descriptions to a full buffer, rather
    then just a temporary message or popup.
@@ -61,7 +61,7 @@
   `(call-with-describe-output-stream ,requested-output-type ,buffer-name
                                      (lambda (,var)
                                        ,@body)))
-  
+
 (define-command describe-key () ()
   "Tell what is the command associated to a keybinding."
   (show-message "describe-key: ")
@@ -196,7 +196,7 @@
   "Returns a list of all strings that represent lem variables"
   (loop
     :for pkg :in (list-all-packages)
-    :appending 
+    :appending
        (loop
          :for sym :being :the external-symbols :of (find-package pkg)
          :when (lem-variable-p sym)
@@ -206,7 +206,7 @@
                            (symbol-name sym))))
     :into syms
     :finally (return syms)))
-  
+
 
 
 (define-command describe-lem-variable () ()
@@ -228,7 +228,7 @@
            (describe editor-variable out))
           ((lem-variable-p sym)
            (describe sym out))
-          (t 
+          (t
            (format out "~a does not describe any variable" sym)))))))
 
 (define-command lem-version () ()

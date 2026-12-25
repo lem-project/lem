@@ -2,7 +2,7 @@
 
 ;; Splash
 (defclass dashboard-splash (dashboard-item)
-  ((splash-texts :initarg :splash-texts :accessor splash-texts 
+  ((splash-texts :initarg :splash-texts :accessor splash-texts
                  :initform '("Welcome!"))
    (selected-splash :initarg :selected-splash :accessor selected-splash
                     :initform nil)
@@ -23,8 +23,9 @@ when the frontend draws images.")
            (insert-splash-image (implementation) point (splash-image item)))
       (progn
         ;; The line of the image is several rows high, and so is a cursor on
-        ;; it: an empty line above it, where the cursor starts, as above the
-        ;; default text.
+        ;; it: an empty line above it, as above the default text, so that the
+        ;; first line, where the cursor is when no item can be selected, is
+        ;; one row high.
         (with-point ((start point))
           (insert-character (line-start start) #\Newline))
         (insert-character point #\Newline)
@@ -35,7 +36,7 @@ when the frontend draws images.")
           (insert-character point #\Newline)))
       (progn
         (unless (selected-splash item)
-          (setf (selected-splash item) 
+          (setf (selected-splash item)
                 (nth (random (length (splash-texts item))) (splash-texts item))))
         (dolist (line (str:lines (selected-splash item)))
           (insert-string point (create-centered-string line) :attribute (item-attribute item))
@@ -90,10 +91,10 @@ when the frontend draws images.")
 
 (defmethod draw-dashboard-item ((item dashboard-footer-message) point)
   (unless (selected-message item)
-    (setf (selected-message item) 
+    (setf (selected-message item)
           (nth (random (length (messages item))) (messages item))))
-  (insert-string point 
-                 (create-centered-string (format nil "> ~A" (selected-message item))) 
+  (insert-string point
+                 (create-centered-string (format nil "> ~A" (selected-message item)))
                  :attribute (item-attribute item)))
 
 ;; Command
@@ -133,7 +134,17 @@ when the frontend draws images.")
                     (project (text-property-at point :project-path)))
                (when project
                  (uiop:with-current-directory (project)
-                   (project:project-find-file project)))))))
+                   (lem-core/commands/project:project-find-file project)))))))
+
+(defgeneric dashboard-item-shown-entries (item)
+  (:documentation "The entries ITEM lists, as it shows them: the paths of
+the recent projects or files, up to its count.")
+  (:method ((item dashboard-item))
+    '()))
+
+(defmethod dashboard-item-shown-entries ((item dashboard-recent-projects))
+  (let ((projects (reverse (lem-core/commands/project:saved-projects))))
+    (subseq projects 0 (min (project-count item) (length projects)))))
 
 (define-command dashboard-move-to-recent-projects () ()
   (let ((point (buffer-point (current-buffer))))
@@ -148,8 +159,7 @@ when the frontend draws images.")
     (insert-string point title-line :attribute 'document-header1-attribute)
     (insert-character point #\Newline)
     (insert-character point #\Newline)
-    (let* ((projects (reverse (project:saved-projects)))
-           (display-projects (subseq projects 0 (min (project-count item) (length projects)))))
+    (let ((display-projects (dashboard-item-shown-entries item)))
       (when display-projects
         (let* ((longest-project (reduce #'(lambda (a b) (if (> (length a) (length b)) a b)) display-projects))
                (max-length (length longest-project))
@@ -166,7 +176,7 @@ when the frontend draws images.")
                           (let ((p project))
                             (lambda ()
                               (uiop:with-current-directory (p)
-                                (project:project-find-file p)))))))
+                                (lem-core/commands/project:project-find-file p)))))))
                      (insert-character point #\Newline))))))))
 (defun split-display-text (text)
   "Splits TEXT into three parts: a leading icon/glyph prefix, the main text,
@@ -203,6 +213,10 @@ Returns three values: prefix, main-text, suffix."
                (when file
                  (find-file file))))))
 
+(defmethod dashboard-item-shown-entries ((item dashboard-recent-files))
+  (let ((files (lem-core/commands/file:recent-files)))
+    (subseq files 0 (min (file-count item) (length files)))))
+
 (define-command dashboard-move-to-recent-files () ()
   (let ((point (buffer-point (current-buffer))))
     (buffer-start point)
@@ -212,12 +226,11 @@ Returns three values: prefix, main-text, suffix."
 
 (defmethod draw-dashboard-item ((item dashboard-recent-files) point)
   (let* ((title (format nil "~A Recent Files (f)" (icon-string "file-text")))
-         (title-line (create-centered-string title))
-         (recent-files (lem-core/commands/file:recent-files)))
+         (title-line (create-centered-string title)))
     (insert-string point title-line :attribute 'document-header1-attribute)
     (insert-character point #\Newline)
     (insert-character point #\Newline)
-    (let ((display-files (subseq recent-files 0 (min (file-count item) (length recent-files)))))
+    (let ((display-files (dashboard-item-shown-entries item)))
       (when display-files
         (let* ((longest-file (reduce #'(lambda (a b) (if (> (length a) (length b)) a b)) display-files))
                (max-length (length longest-file))

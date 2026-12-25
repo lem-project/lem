@@ -8,7 +8,6 @@
                 :text-object-abort)
   (:import-from :lem-vi-mode/visual
                 :visual
-                :visual-p
                 :visual-char-p
                 :visual-range
                 :vi-visual-char)
@@ -661,6 +660,7 @@ Returns four values: outer-start, outer-end, inner-start, inner-end."
     (dotimes (i count)
       (multiple-value-bind (outer-start outer-end)
           (%find-tag-around-point p)
+        (declare (ignore outer-end))
         (unless outer-start
           (error 'text-object-abort))
         (when (> i 0)
@@ -679,7 +679,7 @@ Returns four values: outer-start, outer-end, inner-start, inner-end."
     (dotimes (i count)
       (multiple-value-bind (outer-start outer-end inner-start inner-end)
           (%find-tag-around-point p)
-        (declare (ignore outer-end))
+        (declare (ignore outer-end inner-start inner-end))
         (unless outer-start
           (error 'text-object-abort))
         (when (> i 0)

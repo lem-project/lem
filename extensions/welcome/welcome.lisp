@@ -1,4 +1,4 @@
-(defpackage #:lem-welcome 
+(defpackage #:lem-welcome
   (:use :cl :lem)
   (:export #:*enable-welcome* #:*message-width* #:*message-content*))
 (in-package :lem-welcome)
@@ -10,7 +10,8 @@
 (defparameter *message-width* 45)
 
 ;; Modify the welcome content (make sure to also change the width if needed)
-(defparameter *message-content* 
+;; mallet:disable trailing-whitespace
+(defparameter *message-content*
 "
                Welcome to Lem!
                 
@@ -37,6 +38,7 @@
            ...........;xKKKKK0            
                 ...';ckKKKKKK0            
                     .lOKx'                ")
+;; mallet:enable trailing-whitespace
 
 (defun display-welcome ()
   (when *enable-welcome*

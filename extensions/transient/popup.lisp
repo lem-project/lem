@@ -236,6 +236,7 @@ or ACTIVE-KEYMAP itself if no such ancestor exists."
     active-keymap))
 
 (defmethod prefix-render :around ((prefix prefix) &optional matched-depth)
+  (declare (ignore matched-depth))
   (let ((item (call-next-method)))
     (when item
       (unless (prefix-active-p prefix)
@@ -477,6 +478,7 @@ prefixes marked as :intermediate-p are flattened and shown with concatenated key
 
 (defun transient-scroll-status (window)
   "modeline status function showing scroll position when the transient buffer overflows."
+  (declare (ignore window))
   (when (transient-window-alive-p)
     (let* ((tw *transient-popup-window*)
            (nlines (buffer-nlines (window-buffer tw)))

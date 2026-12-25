@@ -206,6 +206,7 @@
     (let* ((result (mcp-tool-call "buffer_get_content"
                      '(("buffer_name" . "key-test"))))
            (text (extract-text-content result)))
+      (declare (ignore text))
       ;; Note: The buffer might have the text if it was the active buffer
       ;; This test verifies the keys were processed
       (ok (not (result-is-error-p result))
@@ -261,6 +262,7 @@
     ;; Get screen state
     (let* ((result (mcp-tool-call "editor_get_screen" nil))
            (screen (parse-json-content result)))
+      (declare (ignore screen))
       (ok (not (result-is-error-p result))
           "Can get screen after buffer modification"))))
 

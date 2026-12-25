@@ -243,7 +243,7 @@ when it was killed by a signal, or -1 when unknown."
   (out :pointer)
   (out-size :int))
 
-;; Zero-allocation: extracts into the terminal's per-terminal C buffer,
+;; Extracts into the terminal's reusable C buffer (allocated on growth),
 ;; returns pointer. Trailing ASCII spaces are stripped during extraction.
 (cffi:defcfun ("terminal_sb_line_extract" terminal-sb-line-extract) :pointer
   (terminal :pointer)

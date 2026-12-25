@@ -144,28 +144,28 @@
         (with-vi-buffer (#?"あいうえお\nか[き]くけこ\nさしすせそ\n")
           (cmd "<C-v>jh")
           (ok (buf= #?"あいうえお\n<かき>くけこ\n<[さ]し>すせそ\n")))))
-    
+
     (testing "削除"
       (testing "右下"
         (with-vi-buffer (#?"あいうえお\nか[き]くけこ\nさしすせそ\n")
           (cmd "<C-v>jlx")
           (ok (buf= #?"あいうえお\nか[け]こ\nさせそ\n"))))
-      
+
       (testing "右上"
         (with-vi-buffer (#?"あいうえお\nか[き]くけこ\nさしすせそ\n")
           (cmd "<C-v>lkx")
           (ok (buf= #?"あ[え]お\nかけこ\nさしすせそ\n"))))
-      
+
       (testing "左上"
         (with-vi-buffer (#?"あいうえお\nか[き]くけこ\nさしすせそ\n")
           (cmd "<C-v>hkx")
           (ok (buf= #?"[う]えお\nくけこ\nさしすせそ\n"))))
-      
+
       (testing "左下"
         (with-vi-buffer (#?"あいうえお\nか[き]くけこ\nさしすせそ\n")
           (cmd "<C-v>hjx")
           (ok (buf= #?"あいうえお\n[く]けこ\nすせそ\n")))))
-    
+
     (testing "挿入"
       (testing "右"
         (with-vi-buffer (#?"あいうえお\nか[き]くけこ\nさしすせそ\n")

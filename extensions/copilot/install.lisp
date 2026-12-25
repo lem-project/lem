@@ -1,8 +1,6 @@
 (uiop:define-package :lem-copilot/install
   (:use :cl :lem)
-  (:local-nicknames (:client :lem-copilot/client)
-                    (:logger :lem-copilot/logger)
-                    (:copilot :lem-copilot))
+  (:local-nicknames (:copilot :lem-copilot))
   (:export :copilot-install-server))
 (in-package :lem-copilot/install)
 

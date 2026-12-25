@@ -14,6 +14,19 @@
         :while line
         :collect (lem/buffer/line:line-plist line)))
 
+(deftest utf-8-crlf-round-trip
+  (uiop:with-temporary-file (:pathname file)
+    (let* ((letter (code-char #x3bb))
+           (bytes (babel:string-to-octets (format nil "~C~C~%b" letter #\Return)
+                                          :encoding ':utf-8)))
+      (alexandria:write-byte-vector-into-file bytes file :if-exists :supersede)
+      (let ((buffer (lem:find-file-buffer file :temporary t)))
+        (ok (string= (format nil "~C~%b" letter) (lem:buffer-text buffer)))
+        (lem:write-region-to-file (lem:buffer-start-point buffer)
+                                  (lem:buffer-end-point buffer)
+                                  file)
+        (ok (equalp bytes (alexandria:read-file-into-byte-vector file)))))))
+
 (deftest insert-newline-test
   ;; Arrange
   (let* ((buffer (lem:make-buffer "test" :temporary t))

@@ -168,7 +168,7 @@
                           (coerce string 'list)
                           (list #\newline))))
            (trivial-gray-streams:stream-read-char stream))
-          ((eql c #\eot)
+          ((eql c (code-char 4)) ; EOT
            :eof)
           (c))))
 

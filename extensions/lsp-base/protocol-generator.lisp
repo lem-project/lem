@@ -468,7 +468,8 @@
         (mapc (rcurry #'newline-and-pretty-print output-stream) structures)
         (mapc (rcurry #'newline-and-pretty-print output-stream) type-aliases)
         (mapc (rcurry #'newline-and-pretty-print output-stream) requests)
-        (mapc (rcurry #'newline-and-pretty-print output-stream) notifications))))
+        (mapc (rcurry #'newline-and-pretty-print output-stream) notifications)
+        (terpri output-stream))))
   (format t "~&generated ~S~%" output-file)
   (values))
 

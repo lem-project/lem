@@ -1,7 +1,6 @@
 (defpackage :lem-tests/prompt
   (:use :cl :rove)
   (:import-from :lem-fake-interface
-                :fake-interface
                 :with-fake-interface))
 (in-package :lem-tests/prompt)
 

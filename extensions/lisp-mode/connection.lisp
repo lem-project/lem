@@ -1,9 +1,7 @@
 (uiop:define-package :lem-lisp-mode/connection
   (:use :cl
         :lem-lisp-mode/errors)
-  (:import-from :trivial-types
-                :association-list
-                :proper-list)
+  (:import-from :trivial-types)
   (:import-from :lem-lisp-mode/rpc
                 :write-message-to-stream
                 :read-message-from-stream)
@@ -25,6 +23,7 @@
            :connection-plist
            :self-connection-p)
   (:export :new-connection
+           :close-connection
            :read-message-string
            :send-message-string
            :send-message
@@ -55,7 +54,17 @@
            (*print-readably* nil))
        ,@body)))
 
+(defparameter *connection-info-timeout* 10
+  "Seconds to wait for a server to answer the first request of a connection.")
+
 (defvar *connection* nil)
+
+(defvar *request-id-counter* 0
+  "The last request ID given.  Global because all connections share it.")
+
+(defvar *request-id-lock* (bt2:make-lock :name "lisp-mode request id")
+  "Held to change *request-id-counter*: slime-connect makes connections in a
+thread of its own, while the editor thread sends requests.")
 
 (defun current-connection ()
   *connection*)
@@ -139,6 +148,10 @@
   (setf (getf (connection-plist connection) key) value))
 
 (defun new-connection (hostname port)
+  "Connect to the Lisp server at HOSTNAME and PORT and return the connection.
+Signals an error, with the socket closed, when the server closes the connection
+or does not answer: a port can accept connections before its server is up, as
+one published by Docker does."
   (log:debug "Connecting to SWANK"
              hostname
              port)
@@ -146,8 +159,14 @@
          (connection (make-instance 'connection
                                     :hostname hostname
                                     :port port
-                                    :socket socket)))
-    (setup connection)
+                                    :socket socket))
+         (successp nil))
+    (unwind-protect
+         (progn
+           (setup connection)
+           (setf successp t))
+      (unless successp
+        (close-connection connection)))
 
     (when (and (member (connection-hostname connection) '("127.0.0.1" "localhost") :test 'equal)
                (equal (connection-pid connection)
@@ -156,12 +175,29 @@
 
     connection))
 
+(defun close-connection (connection)
+  "Close the socket of CONNECTION, whose server may be gone already."
+  ;; Closing flushes the output, which fails if the server is gone.
+  (ignore-errors (usocket:socket-close (connection-socket connection))))
+
+(defun wait-for-message (connection timeout)
+  "Wait up to TIMEOUT seconds for a message from CONNECTION; return true if there
+is one.  Unlike message-waiting-p, whose wait a signal (a garbage collection, say)
+can end early, it returns NIL only after TIMEOUT."
+  (loop :with deadline := (+ (get-internal-real-time)
+                             (* timeout internal-time-units-per-second))
+        :for rest := (/ (- deadline (get-internal-real-time))
+                        internal-time-units-per-second)
+        :when (message-waiting-p connection :timeout (max 0 rest))
+          :return t
+        :while (plusp rest)))
+
 (defun read-return-message (connection &key (timeout 5))
   "Read only ':return' message. Other messages such as ':indentation-update' are dropped."
   (log:debug "Waiting for response")
 
   (loop :with info
-        :for waiting := (message-waiting-p connection :timeout timeout)
+        :for waiting := (wait-for-message connection timeout)
         :do (unless waiting
               (log:debug "Read timeout")
               (return nil))
@@ -176,36 +212,34 @@
 
   (remote-eval connection `(micros:connection-info))
 
-  (loop :for message := (read-message connection)
-        :repeat 1000 ;; avoid infinite loop just in case
-        :do (log:debug "Received: ~A" message)
-            (when (eq (first message) :return)
-              (let* ((info message)
-                     (data (getf (getf info :return) :ok))
-                     (impl (getf data :lisp-implementation))
-                     (machine (getf data :machine)))
-                (setf (connection-info connection) info)
-                (setf (connection-pid connection)
-                      (getf data :pid)
-                      (connection-implementation-name connection)
-                      (getf impl :name)
-                      (connection-implementation-version connection)
-                      (getf impl :version)
-                      (connection-machine-type connection)
-                      (getf machine :type)
-                      (connection-machine-version connection)
-                      (getf machine :version)
-                      (connection-swank-version connection)
-                      (getf data :version)
-                      (connection-features connection)
-                      (getf data :features)
-                      (connection-package connection)
-                      (getf (getf data :package) :name)
-                      (connection-prompt-string connection)
-                      (getf (getf data :package) :prompt)
-                      (connection-system-file-patterns connection)
-                      (getf data :system-file-patterns)))
-              (return)))
+  (let* ((info (or (read-return-message connection :timeout *connection-info-timeout*)
+                   (error "No answer from the Lisp server at ~A:~A"
+                          (connection-hostname connection)
+                          (connection-port connection))))
+         (data (getf (getf info :return) :ok))
+         (impl (getf data :lisp-implementation))
+         (machine (getf data :machine)))
+    (setf (connection-info connection) info)
+    (setf (connection-pid connection)
+          (getf data :pid)
+          (connection-implementation-name connection)
+          (getf impl :name)
+          (connection-implementation-version connection)
+          (getf impl :version)
+          (connection-machine-type connection)
+          (getf machine :type)
+          (connection-machine-version connection)
+          (getf machine :version)
+          (connection-swank-version connection)
+          (getf data :version)
+          (connection-features connection)
+          (getf data :features)
+          (connection-package connection)
+          (getf (getf data :package) :name)
+          (connection-prompt-string connection)
+          (getf (getf data :package) :prompt)
+          (connection-system-file-patterns connection)
+          (getf data :system-file-patterns)))
 
   (log:debug "Creating the REPL: ~A" connection)
   (remote-eval-from-string connection "(micros/repl:create-repl nil :coding-system \"utf-8-unix\")")
@@ -272,10 +306,10 @@ to check if input is available."
 
 ;;; Sending messages
 
-(defvar *request-id-counter* 0)
-
 (defun new-request-id ()
-  (incf *request-id-counter*))
+  "Return a new request ID.  Connections can be made in other threads."
+  (bt2:with-lock-held (*request-id-lock*)
+    (incf *request-id-counter*)))
 
 (defun remote-eval-from-string (connection
                                 string
@@ -319,9 +353,17 @@ to check if input is available."
       (funcall (cdr elt) value))))
 
 (defun abort-all (connection condition)
-  (loop :for (id . fn) :in (connection-continuations connection)
-        :do (funcall fn `(:abort ,condition)))
-  (setf (connection-continuations connection) nil))
+  "Call the continuations of the requests CONNECTION has not answered with
+(:abort CONDITION).  An error of one is signaled after all of them were called."
+  (let ((continuations (connection-continuations connection))
+        (first-error nil))
+    (setf (connection-continuations connection) nil)
+    (loop :for (nil . fn) :in continuations
+          :do (handler-case (funcall fn `(:abort ,condition))
+                (error (c)
+                  (unless first-error (setf first-error c)))))
+    (when first-error
+      (error first-error))))
 
 (defun request-listener-eval (connection string &optional continuation window-width)
   "Request that Swank evaluate a string of code in the REPL."

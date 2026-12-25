@@ -113,8 +113,8 @@
                      `(:sequence ";")
                      "$"
                      :name 'syntax-comment-attribute)
-                    (make-tm-match ":\\w+" 
-                                   :name 'syntax-constant-attribute) 
+                    (make-tm-match ":\\w+"
+                                   :name 'syntax-constant-attribute)
                     (make-tm-match "\\w+:"
                                    :name 'syntax-constant-attribute)
 
@@ -128,7 +128,7 @@
                      :captures (vector nil
                                        (make-tm-name 'syntax-keyword-attribute)
                                        (make-tm-name 'syntax-function-name-attribute)))
-                    
+
                     (make-tm-match
                      `(:sequence
                        "(" ,(lem-lisp-mode/grammar::wrap-symbol-names "defun" "cl-defmethod" "cl-defun")
@@ -170,9 +170,9 @@
                        "&" symbol
                        symbol-boundary-end)
                      :name 'syntax-constant-attribute)
-                    
+
                     (make-tm-string-region "\"")
-                    (make-tm-match (tokens :word-boundary 
+                    (make-tm-match (tokens :word-boundary
                                            (append *elisp-boolean-literals*
                                                    *elisp-null-literal*))
                                    :name 'syntax-constant-attribute)
@@ -184,8 +184,8 @@
 (defvar *elisp-syntax-table*
   (let ((table (make-syntax-table
                 :space-chars '(#\space #\tab #\newline)
-		:symbol-chars '(#\+ #\- #\< #\> #\/ #\* #\& #\= #\. #\? #\_ #\! #\$ #\% #\: #\@ #\[ #\]
-				#\^ #\{ #\} #\~ #\# #\|)
+                :symbol-chars '(#\+ #\- #\< #\> #\/ #\* #\& #\= #\. #\? #\_ #\! #\$ #\% #\: #\@ #\[ #\]
+                                #\^ #\{ #\} #\~ #\# #\|)
                 :paren-pairs '((#\( . #\))
                                (#\{ . #\})
                                (#\[ . #\]))
@@ -196,22 +196,22 @@
     table))
 
 (defun completion-symbol (point)
-  (with-point ((start point) 
+  (with-point ((start point)
                (end point))
 
     (skip-chars-backward start #'syntax-symbol-char-p)
     (skip-chars-forward end #'syntax-symbol-char-p)
-    
+
     (when (and  (point< start end)
                 (lem-elisp-mode/rpc:connected-p))
       (mapcar (lambda (item)
-                (make-completion-item 
+                (make-completion-item
                  :label item
                  :start start
                  :end end))
-              (sort (completion (points-to-string start end) 
+              (sort (completion (points-to-string start end)
                                 (lem-elisp-mode/rpc:get-completions (points-to-string start end)))
-		    #'string-lessp)))))
+                    #'string-lessp)))))
 
 ;;TODO: Show more information about the connection without loading jsonrpc/http
 (define-command elisp-connect () ()
@@ -241,14 +241,14 @@
         (variable-value 'end-of-defun-function) 'lem-lisp-mode/internal:lisp-end-of-defun
         (variable-value 'completion-spec) 'completion-symbol
         (variable-value 'find-definitions-function) 'elisp-find-definitions
-          
+
         (variable-value 'indent-tabs-mode) nil
         (variable-value 'tab-width) 4
         (variable-value 'line-comment) ";"
         (variable-value 'insertion-line-comment) ";; "
         (variable-value 'language-mode-tag) 'elisp-mode
-    
-  
+
+
         (variable-value 'beginning-of-defun-function) 'beginning-of-defun
         (variable-value 'end-of-defun-function) 'end-of-defun))
 

@@ -346,7 +346,7 @@ many were folded."
                  (end (current-point)))
       (set-region-point-using-global-mode (current-global-mode) start end)
       (select-current-line-if-no-region-is-selected start end)
-      
+
       (loop
         (skip-whitespace-forward start)
         (when (point>= start end)
@@ -365,7 +365,7 @@ many were folded."
                      (end (current-point) :left-inserting))
           (set-region-point-using-global-mode (current-global-mode) start end)
           (select-current-line-if-no-region-is-selected start end)
-          
+
           (skip-whitespace-forward start)
           (when (point>= start end)
             (insert-string (current-point) line-comment)
@@ -399,7 +399,7 @@ many were folded."
                      (end (current-point) :right-inserting))
           (set-region-point-using-global-mode (current-global-mode) start end)
           (select-current-line-if-no-region-is-selected start end)
-          
+
           (let ((p start))
             (loop
               (parse-partial-sexp p end nil t)
@@ -570,7 +570,7 @@ many were folded."
 (define-command find-definitions (&optional (point (current-point))) ()
   (alexandria:when-let (fn (variable-value 'find-definitions-function :buffer point))
     (funcall fn point)
-    (lem:recenter)))
+    (lem:recenter nil)))
 
 (defun xref-references-length=1 (xref-references-list)
   (and (alexandria:length= 1 xref-references-list)
@@ -607,7 +607,8 @@ many were folded."
 
 (define-command find-references () ()
   (alexandria:when-let (fn (variable-value 'find-references-function :buffer))
-    (funcall fn (current-point))))
+    (funcall fn (current-point))
+    (lem:recenter nil)))
 
 (defvar *xref-stack-table* (make-hash-table :test 'equal))
 (defvar *xref-history-table* (make-hash-table :test 'equal))

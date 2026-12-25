@@ -359,8 +359,8 @@ link : http://www.daregada.sakuraweb.com/paredit_tutorial_ja.html
            ((#\")
             (character-offset kill-end -1))
            ((#\#) ; doublechecking that the char before is #\|
-            (if (eql (character-at kill-end -2) #\|)
-                (character-offset kill-end -2)))))
+            (when (eql (character-at kill-end -2) #\|)
+              (character-offset kill-end -2)))))
        (kill-region origin kill-end))
       (t
        (loop while (and (point> line-end kill-end)
@@ -583,7 +583,7 @@ link : http://www.daregada.sakuraweb.com/paredit_tutorial_ja.html
       (with-point ((start (current-point))
                    (end (current-point)))
         (unless (in-string-or-comment-p start)
-          ;; Forward sexp to select the end, unless current-point it not at end-char. 
+          ;; Forward sexp to select the end, unless current-point it not at end-char.
           (unless (equal (character-at (current-point))
                          end-char)
             (forward-sexp))

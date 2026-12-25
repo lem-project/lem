@@ -22,8 +22,8 @@
   ;; PATH
   (defun pathp (thing)
     (and (ppcre:scan "^(.*)\/([^\/]*)$" thing)
-	 (or (uiop:directory-exists-p thing)
-	     (uiop:file-exists-p thing))))
+         (or (uiop:directory-exists-p thing)
+             (uiop:file-exists-p thing))))
 
   (deftype path ()
     `(satisfies pathp)))

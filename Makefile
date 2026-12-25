@@ -1,4 +1,7 @@
 LISP ?= sbcl --dynamic-space-size 4GiB --noinform --no-sysinit --no-userinit
+MALLET ?= mallet
+# The Lisp sources mallet checks (.qlot and other vendored code stay out).
+MALLET_TARGETS ?= src extensions frontends contrib tests scripts specs *.asd
 PREFIX ?= /usr/local
 VARIANT ?= webview
 
@@ -135,6 +138,13 @@ doc:
 update:
 	git pull
 	qlot install
+
+# Rules and their exceptions are in .mallet.lisp.  mallet is not installed
+# by qlot: take the release that .github/workflows/test.yml installs from
+# https://github.com/cxxxr/mallet/releases (bin/mallet of the tarball).
+mallet:
+	@command -v $(MALLET) >/dev/null || { echo 'mallet not found: see https://github.com/cxxxr/mallet/releases' >&2; exit 127; }
+	$(MALLET) $(MALLET_TARGETS)
 
 lint:
 	.qlot/bin/sblint lem.asd

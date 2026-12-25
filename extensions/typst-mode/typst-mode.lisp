@@ -33,7 +33,7 @@
 (defun make-tmlanguage-typst ()
   (let* ((patterns
            (make-tm-patterns
-            ;; Comments  
+            ;; Comments
             (make-tm-line-comment-region "//")
             (make-tm-block-comment-region "/*" "*/")
 
@@ -47,7 +47,7 @@
             (make-tm-region "`" "`"
                             :name 'lem:document-inline-code-attribute)
 
-            ;; math mode ($...$) 
+            ;; math mode ($...$)
             (make-tm-region "\\$" "\\$"
                             :name 'syntax-constant-attribute)
 

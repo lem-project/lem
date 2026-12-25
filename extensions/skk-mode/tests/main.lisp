@@ -9,7 +9,6 @@
                 :parse-dictionary-line)
   (:import-from :lem-skk-mode/state
                 :skk-state
-                :skk-input-mode
                 :skk-preedit
                 :skk-henkan-mode-p
                 :skk-henkan-start
@@ -498,6 +497,7 @@
 
 (defun simulate-add-char (state char mode)
   "Simulate adding a character to preedit and converting."
+  (declare (ignore mode))
   (let ((new-preedit (concatenate 'string
                                   (skk-preedit state)
                                   (string (char-downcase char)))))

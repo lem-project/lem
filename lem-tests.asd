@@ -57,8 +57,10 @@
                 :components ((:file "indent-test")
                              (:file "defstruct-to-defclass")))
                (:module "lisp-mode"
-                :components ((:file "package-inferred-system")
-                             (:file "file-conversion")))
+                :components ((:file "connection")
+                             (:file "package-inferred-system")
+                             (:file "file-conversion")
+                             (:file "refresh-asdf-systems")))
                (:module "tree-sitter"
                 :components ((:file "main")))
                (:file "language-mode")
@@ -70,6 +72,7 @@
                (:file "buffer-list-test")
                (:file "keymap")
                (:file "popup-window")
+               (:file "popup-menu")
                (:file "prompt")
                (:file "cursors")
                (:file "isearch")
@@ -92,6 +95,7 @@
                (:file "listener-mode")
                (:file "interface")
                (:file "attribute")
+               (:file "highlight-line")
                (:file "display-cache")
                (:file "visual-line")
                (:file "scroll-view")

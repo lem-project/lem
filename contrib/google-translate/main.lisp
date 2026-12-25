@@ -4,8 +4,8 @@
 (defvar lem-user::*google-api-key* nil)
 
 (define-command popup-google-translate (start end) (:region)
-  (display-popup-message 
-   (translate-client:translate 
+  (display-popup-message
+   (translate-client:translate
     (points-to-string start end)
     :target :ja
     :api-key lem-user::*google-api-key*)))

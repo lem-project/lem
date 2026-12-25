@@ -151,17 +151,37 @@ is drawn in a proportional font and wrapped by its pixel width.")
 (defmethod set-window-buffer :before (buffer (window window))
   (need-to-redraw window))
 
+(defun window-header-rows (window)
+  "Return the number of rows at the top of WINDOW the frontend keeps for a
+header of its own (see lem-if:window-header-rows): none for a floating,
+side, header or attached window."
+  (if (or (header-window-p window)
+          (floating-window-p window)
+          (attached-window-p window))
+      0
+      (lem-if:window-header-rows (implementation))))
+
+(defun window-text-y (window)
+  "Return the row of the display where WINDOW's text starts: below its
+header rows (see window-header-rows)."
+  (+ (window-y window) (window-header-rows window)))
+
 (defun window-height-without-modeline (window)
   "Return the number of rows of WINDOW that show text: its height without the
-modeline, when it has one."
-  (- (window-height window)
-     (if (window-use-modeline-p window) 1 0)))
+modeline, when it has one, and without its header rows (see
+window-header-rows), of which it keeps at least one."
+  (let ((height (- (window-height window)
+                   (if (window-use-modeline-p window) 1 0)))
+        (header (window-header-rows window)))
+    (if (plusp header)
+        (max 1 (- height header))
+        height)))
 
 (defun make-view-from-window (window)
   "Create a view for a window. For floating windows with pixel coordinates,
 uses pixel-aware view creation if the implementation supports it."
   (let ((x (window-x window))
-        (y (window-y window))
+        (y (window-text-y window))
         (width (window-width window))
         (height (window-height-without-modeline window))
         (use-modeline (window-use-modeline-p window)))
@@ -386,48 +406,42 @@ All are freed even if freeing one signals an error (see map-protected)."
                                       (frame-header-windows frame)))))
   (values))
 
-(defun adjust-view-point (window)
-  "When the window view point is at the middle of wrapped line and
-window width is changed, we must recalc the window view point."
-  (unless (variable-value 'line-wrap :default (window-buffer window))
-    (return-from adjust-view-point nil))
-  (when (start-line-p (window-view-point window))
-    (return-from adjust-view-point nil))
-  (let ((point (window-view-point window))
-        (i1    0))
-    (map-wrapping-line
-     window
-     (line-string point)
-     (lambda (i)
-       (when (= (point-charpos point) i)
-         (return-from adjust-view-point nil))
-       (when (< (point-charpos point) i)
-         (line-offset point 0 i1)
-         (return-from adjust-view-point point))
-       (setf i1 i)))
-    (line-offset point 0 i1)
-    point))
-
-(defun window-offset-view (window)
-  (if (point< (window-buffer-point window)
-              (window-view-point window))
-      ;; return minus number
-      (window-cursor-y window)
-      ;; return zero or plus number
-      (let ((height (window-height-without-modeline window)))
-        (max 0 (- (window-cursor-y window)
-                  (1- height))))))
-
-(defun window-see (window &optional (recenter *scroll-recenter-p*))
-  (adjust-view-point window)
-  (let ((offset (window-offset-view window)))
-    (unless (zerop offset)
-      (cond (recenter
-             (window-recenter window)
-             nil)
-            (t
-             (window-scroll window offset)
-             offset)))))
+(defun window-see (window &optional (recenter *scroll-recenter-p*) (margin 0))
+  "Scroll WINDOW so the cursor's row is fully visible.
+keep MARGIN lines between the cursor and the top and bottom of the window. near the start or end of
+the buffer there may not be enough lines, so the margin is smaller there. if the window is too
+short for both margins, the top one is kept.
+if RECENTER is true, put the cursor's row in the middle of the window instead."
+  (let* ((view (visual-line-beginning (window-view-point window)))
+         (point (window-buffer-point window))
+         (height (window-view-height window))
+         (margin (* margin (text-row-height))))
+    (with-point ((line point))
+      (visual-line-beginning line)
+      (let ((rows (visual-line-rows window line)))
+        (multiple-value-bind (row-top row-bottom)
+            (point-row-extent rows (count-characters line point))
+          (let ((below (height-below window
+                                     line
+                                     (- (reduce #'+ rows :key #'cdr) row-bottom)
+                                     margin)))
+            (multiple-value-bind (top bottom) (window-point-row-extent window point)
+              (flet ((scroll (continue-p)
+                       (if recenter
+                           (window-recenter window)
+                           (set-window-view-start
+                            window
+                            (move-back-visual-lines window line continue-p)))))
+                (cond ((not (and top (or (<= margin top) (first-line-p view))))
+                       (scroll (lambda (distance line-height)
+                                 (declare (ignore line-height))
+                                 (< (+ distance row-top) margin))))
+                      ((< height (+ bottom below))
+                       ;; as low as the row fits, but not so low that the top margin breaks
+                       (scroll (lambda (distance line-height)
+                                 (or (< (+ distance row-top) margin)
+                                     (<= (+ distance line-height row-bottom below)
+                                         height))))))))))))))
 
 (defun split-window-after (current-window new-window split-type)
   (assert (not (eq current-window new-window)))
@@ -470,7 +484,7 @@ height, or close to it."
   (when (attached-window-p window)
     (setf window (attached-window-parent-window window)))
   (let* ((use-modeline-p t)
-         (min (+ 1 (if use-modeline-p 1 0)))
+         (min (+ 1 (if use-modeline-p 1 0) (window-header-rows window)))
          (max (- (window-height window) min)))
     (cond ((null height)
            (setf height (floor (window-height window) 2)))
@@ -571,9 +585,9 @@ You can pass in the optional argument WINDOW-LIST to replace the default
   (when (floating-window-p window)
     (notify-floating-window-modified (current-frame)))
   (need-to-redraw window)
-  (lem-if:set-view-pos (implementation) (window-view window) x y)
   (set-window-x x window)
   (set-window-y y window)
+  (lem-if:set-view-pos (implementation) (window-view window) x (window-text-y window))
   (when (window-attached-window window)
     (multiple-value-bind (x y)
         (compute-attached-window-position window)
@@ -602,8 +616,7 @@ You can pass in the optional argument WINDOW-LIST to replace the default
   (lem-if:set-view-size (implementation)
                         (window-view window)
                         width
-                        (- height
-                           (if (window-use-modeline-p window) 1 0)))
+                        (window-height-without-modeline window))
   (when (window-attached-window window)
     (adjust-attached-window-size window))
   (unless (attached-window-p (current-window))
@@ -1150,9 +1163,19 @@ left as they are, and drawn clipped until it grows."
   (clear-screens-of-window-list)
   (redraw-display))
 
+(defun window-header-rows-changed ()
+  "Place and size every window's view again, after the frontend's
+lem-if:window-header-rows changed, and redraw."
+  (let ((*update-only-when-state-changed* t))
+    (dolist (window (window-list))
+      (window-set-pos window (window-x window) (window-y window))
+      (window-set-size window (window-width window) (window-height window))))
+  (clear-screens-of-window-list)
+  (redraw-display))
+
 (defun covered-with-floating-window-p (window x y)
   (let ((x (+ x (window-x window)))
-        (y (+ y (window-y window))))
+        (y (+ y (window-text-y window))))
     (dolist (w (frame-floating-windows (current-frame)))
       (when (and (not (eq w window))
                  (<= (window-x w) x (+ (window-x w) (window-width w) -1))

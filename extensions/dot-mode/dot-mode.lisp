@@ -1,9 +1,7 @@
 #| see: https://www.graphviz.org/doc/info/lang.html |#
 (defpackage :lem-dot-mode
   (:use :cl :lem :lem/language-mode :lem/language-mode-tools)
-  (:import-from :cl-ppcre
-                :scan
-                :all-matches-as-strings)
+  (:import-from :cl-ppcre)
   (:export :*dot-mode-hook*
            :dot-mode))
 (in-package :lem-dot-mode)

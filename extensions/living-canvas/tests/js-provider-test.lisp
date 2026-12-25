@@ -1,15 +1,10 @@
 (defpackage #:lem-living-canvas/tests/js-provider
   (:use #:cl #:rove)
   (:import-from #:call-graph
-                #:call-graph
                 #:call-graph-nodes
                 #:call-graph-edges
-                #:make-call-graph
-                #:graph-node-id
                 #:graph-node-name
-                #:graph-node-type
                 #:graph-node-source-location
-                #:graph-node-source-file
                 #:graph-edge-source
                 #:graph-edge-target))
 (in-package #:lem-living-canvas/tests/js-provider)

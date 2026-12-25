@@ -2,8 +2,7 @@
   (:use :cl
         :lem
         :testif)
-  (:import-from :lem-fake-interface
-                :fake-interface))
+  (:import-from :lem-fake-interface))
 (in-package :lem-tests/vi-mode)
 
 ;;; このテストは不十分で動作も不安定なので、まだ動かさない

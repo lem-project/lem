@@ -44,7 +44,12 @@
       (loop :while (point< point end)
             :until (end-code-block-line-p point)
             :while (line-offset point 1))
-      (cond (syntax-table
+      (cond ((and syntax-table
+                  (typep (syntax-table-parser syntax-table) 'syntax-parser))
+             ;; A Markdown block in Markdown: `syntax-scan-region' would scan the
+             ;; entire buffer again, reach this block again and never end.
+             (scan-region start point))
+            (syntax-table
              (set-region-major-mode start point mode)
              (syntax-scan-region start
                                  point
@@ -74,14 +79,14 @@
                   ;; Unordered list items
                   ((ppcre:scan "^\\s*[-*+]\\s" line)
                    (ppcre:do-matches (start end "^(\\s*[-*+])\\s" line)
-                     (put-text-property 
+                     (put-text-property
                       (character-offset (copy-point point) start)
                       (character-offset (copy-point point) end)
                       :attribute 'document-list-attribute)))
                   ;; Ordered list items
                   ((ppcre:scan "^\\s*\\d+\\.\\s" line)
                    (ppcre:do-matches (start end "^(\\s*\\d+\\.)\\s" line)
-                     (put-text-property 
+                     (put-text-property
                       (character-offset (copy-point point) start)
                       (character-offset (copy-point point) end)
                       :attribute 'document-list-attribute)))
@@ -99,7 +104,7 @@
                 ;; Inline matches
                 ;; Bold
                 (ppcre:do-matches (start end "\\*\\*(.*?)\\*\\*" line)
-                  (put-text-property 
+                  (put-text-property
                    (character-offset (copy-point point) start)
                    (character-offset (copy-point point) end)
                    :attribute 'document-bold-attribute))
@@ -108,19 +113,19 @@
                   (let ((bold-start (character-offset (copy-point point) start))
                         (bold-end (character-offset (copy-point point) end)))
                     (unless (text-property-at bold-start :attribute)
-                      (put-text-property 
+                      (put-text-property
                        bold-start
                        bold-end
                        :attribute 'document-italic-attribute))))
                 ;; Underline
                 (ppcre:do-matches (start end "__(.*?)__" line)
-                  (put-text-property 
+                  (put-text-property
                    (character-offset (copy-point point) start)
                    (character-offset (copy-point point) end)
                    :attribute 'document-underline-attribute))
                 ;; Code
                 (ppcre:do-matches (start end "`([^`]+)`" line)
-                  (put-text-property 
+                  (put-text-property
                    (character-offset (copy-point point) start)
                    (character-offset (copy-point point) end)
                    :attribute 'document-inline-code-attribute))
@@ -153,7 +158,7 @@
 
               ; Exit if we can't move forward
           :do (unless (line-offset point 1)
-                (return)))))  
+                (return)))))
 
 
 (defun search-backward-code-block-start (point)

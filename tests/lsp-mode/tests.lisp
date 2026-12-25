@@ -4,16 +4,12 @@
         :lem
         :lem-lsp-mode)
   (:import-from :lem-tests/lsp-mode/mock-client
-                :mock-client
                 :make-mock-client
                 :set-mock-client-response
-                :mock-client-request-history
-                :mock-client-should-error-p)
+                :mock-client-request-history)
   (:import-from :lem-tests/lsp-mode/test-utils
-                :with-mock-lsp-workspace
                 :make-test-server-capabilities
                 :make-mock-completion-response
-                :make-mock-hover-response
                 :make-test-completion-params
                 :make-test-hover-params))
 (in-package :lem-tests/lsp-mode/tests)

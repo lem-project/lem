@@ -29,7 +29,7 @@
     (if (use-legacy-config-file-p)
         (legacy-config-pathname)
         pathname)))
- 
+
 (defun attempt-automigrate-config-file ()
   (let ((new-name (config-pathname))
         (old-name (legacy-config-pathname)))

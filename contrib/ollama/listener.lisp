@@ -18,7 +18,7 @@
 
 (defun print-prompt (&key first?)
   (message "ready")
-  (insert-string 
+  (insert-string
    (buffer-end-point (get-repl-buffer))
    (format nil (if first? "ollama> " "~%~%ollama> "))
    :read-only t
@@ -32,7 +32,7 @@
        (handler-case
            (ollama-request-and-handle
             (str:trim (car (last (ppcre:split "ollama>" string))))
-            out 
+            out
             :close-hook #'print-prompt)
          (error (c)
            (format out "Error: ~a~%" c)

@@ -8,17 +8,17 @@
 (in-package :lem-elixir-mode)
 
 (defvar *elixir-keywords*
-  '("case" "cond" "for" "if" "quote" "raise" "receive" "send" 
-    "super" "throw" "try" "unless" "unquote" "unquote_splicing" "with" 
-    
+  '("case" "cond" "for" "if" "quote" "raise" "receive" "send"
+    "super" "throw" "try" "unless" "unquote" "unquote_splicing" "with"
+
     "import" "require" "use" "alias"
-    
+
     "def" "defp" "defmodule" "defprotocol"
     "defmacro" "defmacrop" "defdelegate"
     "defexception" "defstruct" "defimpl"
     "defguard" "defguardp" "defcallback"
-    "defoverridable" 
-    "end" "after" "else" "rescue" "catch" 
+    "defoverridable"
+    "end" "after" "else" "rescue" "catch"
 
     "not" "and" "or" "when" "in"
 
@@ -48,15 +48,15 @@
 
 (defun make-tmlanguage-elixir ()
   (let* ((patterns (make-tm-patterns
-                    (make-tm-match ":\\w+" 
-                                   :name 'syntax-constant-attribute) 
+                    (make-tm-match ":\\w+"
+                                   :name 'syntax-constant-attribute)
                     (make-tm-match "\\w+:"
                                    :name 'syntax-constant-attribute)
                     (make-tm-line-comment-region "#")
                     (make-tm-string-region "\"")
                     (make-tm-string-region "'")
                     (make-tm-string-region "\"\"\"")
-                    (make-tm-match (tokens :word-boundary 
+                    (make-tm-match (tokens :word-boundary
                                            (append *elixir-boolean-literals*
                                                    *elixir-null-literal*))
                                    :name 'syntax-constant-attribute)
@@ -94,7 +94,7 @@
 
 (defun beginning-of-defun (point n)
   (loop :with regex = "^ *def(?:callback|delegate|exception|guardp?|impl|m(?:acrop?|odule)|overridable|p(?:rotocol)?|struct)?"
-        :repeat n 
+        :repeat n
         :do (search-backward-regexp point regex)))
 
 

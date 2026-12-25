@@ -9,10 +9,10 @@
                 :update-idle-timers))
 (in-package :lem-tests/peek-source)
 
-(defclass testing-timer-manager (timer-manager) ())
-
 (defvar *current-time* 0
   "The time of the testing-timer-manager, in microseconds.")
+
+(defclass testing-timer-manager (timer-manager) ())
 
 (defmethod lem/common/timer::get-microsecond-time ((timer-manager testing-timer-manager))
   *current-time*)

@@ -244,7 +244,8 @@ Use this when lsp-mode has side effects that you want to avoid."
     (if-let (workspace-list (gethash language-id *workspace-list-per-language-id*))
       (workspace-list-current-workspace workspace-list)
       (when errorp
-        (error "The ~A workspace is not found." language-id)))))
+        ;; Not a bug: the server is not connected yet, or could not be started.
+        (editor-error "The ~A language server is not connected." language-id)))))
 
 (defun buffer-workspace (buffer &optional (errorp t))
   (find-workspace (buffer-language-id buffer) :errorp errorp))

@@ -137,3 +137,14 @@
     (let ((uri (lem-lsp-mode::pathname-to-uri "/home/user/test.lisp")))
       (ok (stringp uri) "Result should be a string")
       (ok (search "file://" uri) "Should start with file://"))))
+
+;;;; Workspace Tests
+
+(deftest test-find-workspace-without-a-server
+  (let ((lem-lsp-mode/lsp-mode::*workspace-list-per-language-id*
+          (make-hash-table :test 'equal)))
+    (testing "is an editor-error, which is shown as a message"
+      (ok (signals (lem-lsp-mode/lsp-mode::find-workspace "javascript")
+              'editor-error)))
+    (testing "returns nil when no error is wanted"
+      (ok (null (lem-lsp-mode/lsp-mode::find-workspace "javascript" :errorp nil))))))

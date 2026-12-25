@@ -65,6 +65,7 @@ size and save it.
 | `keyboard.lisp` | Clairn's key events as Lem's keys |
 | `cursor-blink.lisp` | The cursor's blink while the editor waits for input |
 | `markdown.lisp` | `markdown-live-mode`: Markdown drawn as it reads (see below) |
+| `dashboard.lisp` | The image of the dashboard's splash: Lem's logo in place of its ASCII art |
 
 Lem's icons (the file icons of the filer and of directory mode) are drawn with
 the icon fonts of the SDL3 frontend: the system loads its table of icons

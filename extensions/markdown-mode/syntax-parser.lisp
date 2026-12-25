@@ -44,7 +44,12 @@
       (loop :while (point< point end)
             :until (end-code-block-line-p point)
             :while (line-offset point 1))
-      (cond (syntax-table
+      (cond ((and syntax-table
+                  (typep (syntax-table-parser syntax-table) 'syntax-parser))
+             ;; A Markdown block in Markdown: `syntax-scan-region' would scan the
+             ;; entire buffer again, reach this block again and never end.
+             (scan-region start point))
+            (syntax-table
              (set-region-major-mode start point mode)
              (syntax-scan-region start
                                  point

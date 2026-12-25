@@ -72,6 +72,7 @@
                (:file "buffer-list-test")
                (:file "keymap")
                (:file "popup-window")
+               (:file "peek-source")
                (:file "popup-menu")
                (:file "prompt")
                (:file "cursors")

@@ -20,3 +20,31 @@
     (let ((buffer (lem:make-buffer "markdown-preview-test" :temporary t)))
       (ok (signals (lem-markdown-mode/internal:preview buffer :no-such-preview)
                    'lem:editor-error)))))
+
+(defun attribute-at-line (buffer line)
+  "The attribute at the start of LINE (1-based) of BUFFER."
+  (lem:with-point ((point (lem:buffer-start-point buffer)))
+    (lem:line-offset point (1- line))
+    (lem:text-property-at point :attribute)))
+
+(deftest a-markdown-block-in-markdown-is-scanned-once
+  (lem:with-current-buffers ()
+    (let ((buffer (lem:make-buffer "markdown-nested-test" :temporary t)))
+      (lem:insert-string (lem:buffer-point buffer)
+                         (format nil "~{~A~%~}"
+                                 '("# Title"
+                                   "```markdown"
+                                   "## Inner"
+                                   "- item"
+                                   "```"
+                                   "### After"
+                                   "```markdown"
+                                   "> not closed")))
+      (lem:change-buffer-mode buffer 'lem-markdown-mode:markdown-mode)
+      ;; Without the fix this never returns.
+      (lem:syntax-scan-region (lem:buffer-start-point buffer)
+                              (lem:buffer-end-point buffer))
+      (ok (eq 'lem:document-header1-attribute (attribute-at-line buffer 1)))
+      (ok (eq 'lem:document-header2-attribute (attribute-at-line buffer 3)))
+      (ok (eq 'lem:document-list-attribute (attribute-at-line buffer 4)))
+      (ok (eq 'lem:document-header3-attribute (attribute-at-line buffer 6))))))

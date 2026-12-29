@@ -17,6 +17,7 @@
                "lem-nix-mode"
                "lem-clojure-mode"
                "lem-typst-mode"
+               "lem-ruby-mode"
                "lem-terminal"
                "cl-ansi-text"
                "trivial-package-local-nicknames"
@@ -86,6 +87,7 @@
                (:file "nix-mode")
                (:file "clojure-mode")
                (:file "typst-mode")
+               (:file "ruby-mode")
                (:file "yaml-mode")
                #+sbcl (:file "ansible-mode")
                (:file "completion")

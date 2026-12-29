@@ -135,7 +135,7 @@
       (switch-to-buffer old-buffer t t)
       ;;(delete-point *old-point*)
       (setf *fbar-window* nil)
-      (redraw-display t))))
+      (redraw-display :force t))))
 
 
 

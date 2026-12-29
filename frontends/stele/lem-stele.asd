@@ -11,6 +11,7 @@
                "clairn/stele"
                "clairn/native-element"
                (:feature (:not :lem-minimal-build) "lem-markdown-mode")
+               (:feature (:not :lem-minimal-build) "lem-dashboard")
                "alexandria"
                "bordeaux-threads"
                "cl-ppcre"
@@ -26,7 +27,9 @@
                (:file "screen")
                (:file "stele")
                ;; Markdown drawn as it reads (needs lem-markdown-mode)
-               (:file "markdown" :if-feature (:not :lem-minimal-build)))
+               (:file "markdown" :if-feature (:not :lem-minimal-build))
+               ;; the image of the dashboard's splash (needs lem-dashboard)
+               (:file "dashboard" :if-feature (:not :lem-minimal-build)))
   :in-order-to ((test-op (test-op "lem-stele/tests"))))
 
 (defsystem "lem-stele/tests"

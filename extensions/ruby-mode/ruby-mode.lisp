@@ -35,7 +35,7 @@
   "^\\s*(if|then|until|unless|while)\\b")
 
 (defvar *ruby-block-end*
-  "(^|\\s)(end)\\b")
+  "^\\s*end\\b")
 
 ;; Regex to check if a line contains an opening/closing parenthesis/bracket
 (defvar *paren-bracket-open-close-pattern* "^.*[\(\[\{].*[\\}\\)\\]].*$")
@@ -104,6 +104,7 @@
 
 (define-major-mode ruby-mode language-mode
     (:name "Ruby"
+     :keymap *ruby-mode-keymap*
      :syntax-table *ruby-syntax-table*
      :mode-hook *ruby-mode-hook*)
   (setf (variable-value 'enable-syntax-highlight) t
@@ -138,37 +139,28 @@
        (search-backward-regexp end *paren-bracket-close-pattern* start)))
 
 (defun ruby-calc-indent (point)
-  (with-point ((prev point))
-    (move-to-previous-line prev)
-    (with-point ((p point))
-      (when (start-buffer-p (line-start p))
-        (return-from ruby-calc-indent 0)))
-    (let ((tab-width (variable-value 'tab-width :default point))
-          (column (length (get-line-indent prev))))
+  (with-point ((start point)
+               (prev point))
+    (when (start-buffer-p (line-start start))
+      (return-from ruby-calc-indent 0))
     (when (in-string-or-comment-p point)
-      (with-point ((p point))
-        (back-to-indentation p)
-        (return-from ruby-calc-indent (point-column p))))
-
-    (with-point ((p point))
-      (when (move-to-previous-line p)
-        (with-point ((start p)
-                     (end p))
-          (line-start start)
+      (return-from ruby-calc-indent (point-column (back-to-indentation start))))
+    (let* ((has-prev (move-to-previous-line prev))
+           (column (length (get-line-indent prev)))
+           (tab-width (variable-value 'tab-width :default point))
+           (block-end-p (looking-at start *ruby-block-end*)))
+      (when has-prev
+        (with-point ((end prev))
           (line-end end)
-          (when (or (search-backward-regexp end *ruby-block-start* start)
-                    (search-backward-regexp end *ruby-multiline-block-start* start)
-                    (open-parens-bracket start end))
-            (return-from ruby-calc-indent (incf column tab-width))))))
-
-      (with-point ((p point)
-                 (start point)
-                 (end point))
-        (line-start start)
-        (line-end end)
-        (when (or (close-parens-bracket start end)
-                  (search-forward-regexp p *ruby-block-end* (line-end end)))
-          (decf column tab-width)))
-      column)))
+          (when (or (search-backward-regexp end *ruby-block-start* prev)
+                    (search-backward-regexp end *ruby-multiline-block-start* prev)
+                    (open-parens-bracket prev end))
+            (return-from ruby-calc-indent
+              (if block-end-p column (+ column tab-width))))))
+      (if (or block-end-p
+              (with-point ((end point))
+                (close-parens-bracket start (line-end end))))
+          (- column tab-width)
+          column))))
 
 (define-file-type ("rb" "rspec" "Gemfile") ruby-mode)

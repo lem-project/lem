@@ -55,9 +55,12 @@
               (make-instance 'vcs-git)))))
 
 (defun git-project-p ()
-  "When we find a .git/ directory in the current directory (which should be the project root. Use `lem/porcelain:with-current-project`),
-  return a VCS object representing the repo: otherwise, return nil"
-  (when (uiop:directory-exists-p ".git")
+  "When we find .git in the current directory (which should be the project root. Use `lem/porcelain:with-current-project`),
+  return a VCS object representing the repo: otherwise, return nil.
+
+  .git is a directory, or a file in linked worktrees and in submodules."
+  (when (or (uiop:directory-exists-p ".git")
+            (uiop:file-exists-p ".git"))
     (get-or-create-project)))
 
 (defun run-git (arglist)
@@ -173,10 +176,28 @@ allows to learn about the file state: modified, deleted, ignored… "
           if (str:starts-with-p "*" branch)
           return (subseq branch 2))))
 
+(defun rebase-directory ()
+  "The directory where git keeps the state of a rebase, whether it exists or not.
+
+  It is .git/rebase-merge/, except in linked worktrees and in submodules,
+  where .git is a file that points to another directory."
+  (if (uiop:directory-exists-p ".git")
+      (uiop:ensure-directory-pathname ".git/rebase-merge/")
+      (uiop:ensure-directory-pathname
+       (uiop:parse-native-namestring
+        (str:trim (run-git (list "rev-parse" "--git-path" "rebase-merge")))))))
+
+(defun rebase-directory-exists-p ()
+  "True when a rebase is in progress in the current project."
+  (uiop:directory-exists-p (rebase-directory)))
+
+(defmethod rebase-todo-file ((vcs vcs-git))
+  (merge-pathnames "git-rebase-todo" (rebase-directory)))
+
 (defmethod rebase-in-progress-p ((vcs vcs-git))
-  (when (uiop:directory-exists-p ".git/rebase-merge/")
-    (let ((head (str:trim (str:from-file ".git/rebase-merge/head-name")))
-          (onto (str:trim (str:from-file ".git/rebase-merge/onto"))))
+  (when (rebase-directory-exists-p)
+    (let ((head (str:trim (str:from-file (merge-pathnames "head-name" (rebase-directory)))))
+          (onto (str:trim (str:from-file (merge-pathnames "onto" (rebase-directory))))))
       (list :status t
             :head-name head
             :head-short-name (or (third (str:split "/" head))
@@ -338,15 +359,16 @@ allows to learn about the file state: modified, deleted, ignored… "
   ;; For testing, go to a test project (,cd on Slime), and edit this project's
   ;; .git/rebase-merge/git-rebase-merge-todo
   ;; Beware of C-c ~ lol^^
-  (when (uiop:directory-exists-p ".git/rebase-merge/")
+  (when (rebase-directory-exists-p)
     (porcelain-error "It seems that there is already a rebase-merge directory,
 and I wonder if you are in the middle of another rebase.
 If that is the case, please try
    git rebase (--continue | --abort | --skip)
 If that is not the case, please
-   rm -fr \".git/rebase-merge\"
+   rm -fr \"~a\"
 and run me again.
-I am stopping in case you still have something valuable there."))
+I am stopping in case you still have something valuable there."
+                     (rebase-directory)))
 
   (unless from
     (return-from rebase-interactively
@@ -407,7 +429,7 @@ I am stopping in case you still have something valuable there."))
      (%rebase-signal vcs))
     ;; Check if a rebase was started by someone else and continue it.
     ;; This is called from legit interace: "r" "c".
-    ((uiop:directory-exists-p ".git/rebase-merge/")
+    ((rebase-directory-exists-p)
      (run-git (list "rebase" "--continue")))
     (t
      (porcelain-error  "No git rebase in process?"))))
@@ -420,7 +442,7 @@ I am stopping in case you still have something valuable there."))
      (%rebase-signal vcs :sig "-SIGKILL"))
     ;; Check if a rebase was started by someone else and abort it.
     ;; This is called from legit interface: "r" "a".
-    ((uiop:directory-exists-p ".git/rebase-merge/")
+    ((rebase-directory-exists-p)
      (run-git (list "rebase" "--abort")))
     (t
      (porcelain-error  "No git rebase in process? PID not found."))))
@@ -431,7 +453,7 @@ I am stopping in case you still have something valuable there."))
      (porcelain-error "The rebase process you started from Lem is still running. Please continue or abort it (or kill job ~a)" (rebase-pid vcs)))
     ;; Check if a rebase was started by someone else and abort it.
     ;; This is called from legit interface: "r" "s".
-    ((uiop:directory-exists-p ".git/rebase-merge/")
+    ((rebase-directory-exists-p)
      (run-git (list "rebase" "--skip")))
     (t
      (porcelain-error  "No git rebase in process? PID not found."))))

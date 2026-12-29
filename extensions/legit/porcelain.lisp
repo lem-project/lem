@@ -21,6 +21,7 @@
    :rebase-interactively
    :rebase-skip
    :rebase-in-progress-p
+   :rebase-todo-file
    :show-commit-diff
    :stage
    :unstage
@@ -161,6 +162,11 @@ Mercurial:
   :onto -> content from .git/rebase-merge/onto, a commit id.")
   (:method (vcs)
     (values)))
+
+(defgeneric rebase-todo-file (vcs)
+  (:documentation "Return the pathname of the file that lists the steps of an interactive rebase.")
+  (:method (vcs)
+    (porcelain-error "Interactive rebase not supported for vcs ~a" (vcs-name vcs))))
 
 ;;;
 ;;; Latest commits.

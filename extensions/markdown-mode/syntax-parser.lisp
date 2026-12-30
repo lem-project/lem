@@ -11,15 +11,56 @@
 (defun make-syntax-parser ()
   (make-instance 'syntax-parser))
 
+(defun extend-to-code-blocks (start end)
+  "Move START and END out of the code blocks they are in, to scan these whole.
+Return the text of every line of the buffer that opens or closes a code block."
+  (let ((fences '())
+        (opened nil))
+    (with-point ((point start)
+                 (last end))
+      (buffer-start point)
+      (loop
+        ;; Most lines end here: this runs over the whole buffer at every change.
+        (when (and (eql #\` (character-at point))
+                   (if opened
+                       (end-code-block-line-p point)
+                       (start-code-block-line-p point)))
+          (push (line-string point) fences)
+          (cond (opened
+                 (when (and (point<= opened last) (point< last point))
+                   (move-point end point)
+                   (line-end end))
+                 (when (and (point< opened start) (point<= start point))
+                   (move-point start opened))
+                 (setf opened nil))
+                (t
+                 (setf opened (copy-point point :temporary)))))
+        (unless (line-offset point 1)
+          (return)))
+      ;; A block that is not closed goes on to the end of the buffer.
+      (when (and opened (point<= opened last))
+        (buffer-end end)
+        (when (point< opened start)
+          (move-point start opened))))
+    fences))
+
 (defmethod lem/buffer/internal::%syntax-scan-region ((parser syntax-parser) start end)
-  ;; To simplify the implementation of scanning for syntax consisting of multiple lines,
-  ;; always scan the entire buffer.
+  ;; Only code blocks go over several lines. When their first and last lines are the
+  ;; same as in the previous scan, the lines outside of the region did not change.
   (with-point ((start start)
                (end end))
-    (buffer-start start)
-    (buffer-end end)
-    (remove-text-property start end :attribute)
-    (scan-region start end)))
+    (line-start start)
+    (line-end end)
+    (let* ((buffer (point-buffer start))
+           (fences (extend-to-code-blocks start end))
+           (previous (buffer-value buffer 'code-block-fences :not-scanned)))
+      (unless (equal fences previous)
+        (setf (buffer-value buffer 'code-block-fences) fences)
+        (when (eq previous :not-scanned)
+          (buffer-start start))
+        (buffer-end end))
+      (remove-text-property start end :attribute)
+      (scan-region start end))))
 
 (defun put-line-attribute (point attribute)
   (with-point ((start point)

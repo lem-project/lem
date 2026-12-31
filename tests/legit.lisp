@@ -293,6 +293,54 @@
 
 ;;; Tests for the highlighting of the rebase buffer
 
+;;; Tests for repositories where .git is a file
+
+(defun git (&rest arguments)
+  (uiop:run-program (list* "git" "-c" "protocol.file.allow=always" arguments)
+                    :output :string :error-output :string))
+
+(defun call-in-directory (directory function)
+  (uiop:with-current-directory ((uiop:ensure-directory-pathname directory))
+    (funcall function)))
+
+(defun check-git-file-repository ()
+  "Check that legit works in the current directory, whose .git is a file."
+  (let ((root (uiop:getcwd)))
+    (ok (uiop:file-exists-p ".git"))
+    (ok (lem/porcelain/git:git-project-p))
+    (ensure-directories-exist (merge-pathnames "a/b/" root))
+    (ok (uiop:pathname-equal root (lem-core/commands/project:find-root
+                                   (merge-pathnames "a/b/" root))))
+    (let ((vcs (lem/porcelain/git:git-project-p)))
+      (ok (null (lem/porcelain:rebase-in-progress-p vcs)))
+      ;; stop a rebase in the middle
+      (uiop:run-program "git -c user.email=t@example.com -c user.name=t rebase --root --exec false"
+                        :ignore-error-status t)
+      (ok (getf (lem/porcelain:rebase-in-progress-p vcs) :status))
+      (ok (uiop:file-exists-p (lem/porcelain:rebase-todo-file vcs)))
+      (lem/porcelain:rebase-abort vcs)
+      (ok (null (lem/porcelain:rebase-in-progress-p vcs))))))
+
+(deftest git-file/linked-worktree
+  (with-temp-git-repo
+    (git "worktree" "add" "-b" "other" "linked")
+    (call-in-directory "linked" #'check-git-file-repository)))
+
+(deftest git-file/submodule
+  (with-temp-git-repo
+    (git "clone" "." "source")
+    (git "submodule" "add" (namestring (merge-pathnames "source/" (uiop:getcwd))) "module")
+    (call-in-directory "module" (lambda ()
+                                  (git "checkout" "-b" "other")
+                                  (check-git-file-repository)))))
+
+(deftest git-directory/rebase-todo-file
+  (with-temp-git-repo
+    (let ((vcs (lem/porcelain/git:git-project-p)))
+      (ok vcs)
+      (ok (equal ".git/rebase-merge/git-rebase-todo"
+                 (namestring (lem/porcelain:rebase-todo-file vcs)))))))
+
 (deftest legit-rebase-highlighting
   (with-current-buffers ()
     (let ((buffer (make-buffer "*legit-rebase-test*"

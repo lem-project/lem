@@ -41,6 +41,7 @@
 
 (defvar *root-files*
   (list
+   ".git" ; a file in linked worktrees and in submodules
    ".project"
    ".projectile"
    ".fslckout"

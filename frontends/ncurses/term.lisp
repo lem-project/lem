@@ -144,7 +144,7 @@ terminal's own palette is left untouched so themes render in the colors
 the user's terminal actually defines. Also clears *color-index-cache*,
 whose entries are only valid for the palette built here."
   ;; limit max colors
-  (if (> n 256) (setf n 256))
+  (when (> n 256) (setf n 256))
   ;; A constant property of the terminal; queried once instead of on
   ;; every color allocation.
   (setf *can-change-color* (not (zerop (charms/ll:can-change-color))))

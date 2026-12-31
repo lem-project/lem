@@ -209,3 +209,28 @@
         (ok (buf= #?"a<bc>d\ne<[f]g>h\n"))
         (cmd "O")
         (ok (buf= #?"a<bc>d\ne<f[g]>h\n"))))))
+
+(deftest visual-range-edits
+  (with-fake-interface ()
+    (testing "the range given to the function follows its edits"
+      (with-vi-buffer (#?"a[b]cd\n")
+        (cmd "vl")
+        (lem-vi-mode/visual:apply-visual-range
+         (lambda (start end)
+           (insert-string start "xyz")
+           (ok (= 1 (point-charpos start)))
+           (ok (= 6 (point-charpos end)))))))
+    (testing "block"
+      (with-vi-buffer (#?"a[b]cd\nefgh\n")
+        (cmd "<C-v>jlU")
+        (ok (text= #?"aBCd\neFGh\n")))
+      (with-vi-buffer (#?"a[b]cd\nefgh\n")
+        (cmd "<C-v>jlrx")
+        (ok (text= #?"axxd\nexxh\n"))))
+    (testing "no points are left in the buffer"
+      (with-vi-buffer (#?"a[b]cd\nefgh\n")
+        (cmd "<C-v>jl")
+        (let ((count (length (lem/buffer/internal::buffer-points (current-buffer)))))
+          (lem-vi-mode/visual::visual-overlays (current-buffer))
+          (lem-vi-mode/visual:apply-visual-range (constantly nil))
+          (ok (= count (length (lem/buffer/internal::buffer-points (current-buffer))))))))))

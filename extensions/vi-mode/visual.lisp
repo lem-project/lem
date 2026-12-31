@@ -184,13 +184,21 @@
          (move-point (buffer-point buffer) end))))))
 
 (defun apply-visual-range (function &optional (buffer (current-buffer)))
+  "Call FUNCTION with the start and end of each selected range of BUFFER.
+FUNCTION may edit the text. The points of the overlays are temporary and do not
+follow edits, so it gets copies that do, which are deleted afterwards."
   (if (visual-line-p buffer)
       (apply function (visual-range buffer))
-      (progn
-        (dolist (ov (sort (visual-overlays buffer) #'point< :key #'overlay-start))
-          (funcall function
-                   (overlay-start ov)
-                   (overlay-end ov))))))
+      (let ((ranges (loop :for ov :in (sort (visual-overlays buffer) #'point<
+                                            :key #'overlay-start)
+                          :collect (cons (copy-point (overlay-start ov) :right-inserting)
+                                         (copy-point (overlay-end ov) :left-inserting)))))
+        (unwind-protect
+             (loop :for (start . end) :in ranges
+                   :do (funcall function start end))
+          (loop :for (start . end) :in ranges
+                :do (delete-point start)
+                    (delete-point end))))))
 
 (defun string-without-escape ()
   (concatenate 'string

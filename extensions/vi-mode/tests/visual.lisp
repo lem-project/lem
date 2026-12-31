@@ -209,3 +209,35 @@
         (ok (buf= #?"a<bc>d\ne<[f]g>h\n"))
         (cmd "O")
         (ok (buf= #?"a<bc>d\ne<f[g]>h\n"))))))
+
+(defun count-points (buffer)
+  "Return the number of points registered in BUFFER.
+Uses an internal symbol, as the test is about points left behind there, and no
+exported function lists them."
+  (length (lem/buffer/internal::buffer-points buffer)))
+
+(deftest visual-range-edits
+  (with-fake-interface ()
+    (testing "the range given to the function follows its edits"
+      (with-vi-buffer (#?"a[b]cd\n")
+        (cmd "vl")
+        (lem-vi-mode/visual:apply-visual-range
+         (lambda (start end)
+           (insert-string start "xyz")
+           (ok (= 1 (point-charpos start)))
+           (ok (= 6 (point-charpos end)))))))
+    (testing "block"
+      (with-vi-buffer (#?"a[b]cd\nefgh\n")
+        (cmd "<C-v>jlU")
+        (ok (text= #?"aBCd\neFGh\n")))
+      (with-vi-buffer (#?"a[b]cd\nefgh\n")
+        (cmd "<C-v>jlrx")
+        (ok (text= #?"axxd\nexxh\n"))))
+    (testing "no points are left in the buffer"
+      (with-vi-buffer (#?"a[b]cd\nefgh\n")
+        (cmd "<C-v>jl")
+        (let ((count (count-points (current-buffer))))
+          ;; Internal: it makes the overlays that each redraw makes.
+          (lem-vi-mode/visual::visual-overlays (current-buffer))
+          (lem-vi-mode/visual:apply-visual-range (constantly nil))
+          (ok (= count (count-points (current-buffer)))))))))

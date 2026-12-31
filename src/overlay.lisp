@@ -55,9 +55,12 @@
     overlay))
 
 (defun make-overlay (start end attribute
-                     &key (start-point-kind :right-inserting)
-                          (end-point-kind :left-inserting)
-                          temporary)
+                     &key temporary
+                          (start-point-kind (if temporary :temporary :right-inserting))
+                          (end-point-kind (if temporary :temporary :left-inserting)))
+  "Make an overlay of ATTRIBUTE from START to END.
+A TEMPORARY overlay is drawn once and never deleted, so its points are temporary
+too by default: others would stay in the buffer, and slow down every edit."
   (make-instance 'overlay
                  :start (copy-point start start-point-kind)
                  :end (copy-point end end-point-kind)
@@ -66,11 +69,13 @@
                  :temporary temporary))
 
 (defun make-line-endings-overlay (start end attribute
-                                  &key (start-point-kind :right-inserting)
-                                       (end-point-kind :left-inserting)
+                                  &key temporary
+                                       (start-point-kind (if temporary :temporary :right-inserting))
+                                       (end-point-kind (if temporary :temporary :left-inserting))
                                        (text (alexandria:required-argument :text))
-                                       (offset 0)
-                                       temporary)
+                                       (offset 0))
+  "Make an overlay that shows TEXT at the end of the line.
+The points of a TEMPORARY one are temporary by default, as in `make-overlay`."
   (make-instance 'line-endings-overlay
                  :start (copy-point start start-point-kind)
                  :end (copy-point end end-point-kind)

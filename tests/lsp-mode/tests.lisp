@@ -148,3 +148,14 @@
               'editor-error)))
     (testing "returns nil when no error is wanted"
       (ok (null (lem-lsp-mode/lsp-mode::find-workspace "javascript" :errorp nil))))))
+
+;;;; JSON Key Conversion Tests
+
+(deftest test-lisp-to-pascal-case
+  (testing "converts Lisp names to JSON keys"
+    (ok (equal "sortText" (lem-lsp-base/type:lisp-to-pascal-case "SORT-TEXT")))
+    (ok (equal "label" (lem-lsp-base/type:lisp-to-pascal-case "LABEL"))))
+
+  (testing "does not convert the same name again"
+    (ok (eq (lem-lsp-base/type:lisp-to-pascal-case (copy-seq "INSERT-TEXT-FORMAT"))
+            (lem-lsp-base/type:lisp-to-pascal-case (copy-seq "INSERT-TEXT-FORMAT"))))))

@@ -5,6 +5,9 @@
 (in-package :lem-tests/overlay)
 
 (defun count-points (buffer)
+  "Return the number of points registered in BUFFER.
+Uses an internal symbol, as these tests are about points left behind there, and
+no exported function lists them."
   (length (lem/buffer/internal::buffer-points buffer)))
 
 (deftest temporary-overlays-leave-no-points-in-the-buffer

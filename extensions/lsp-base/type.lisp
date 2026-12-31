@@ -64,6 +64,11 @@
 (defconstant +true+ t)
 (defconstant +false+ nil)
 
+(defvar *pascal-case-cache* (make-hash-table :test 'equal #+sbcl :synchronized #+sbcl t)
+  "Maps Lisp names to JSON keys, for `lisp-to-pascal-case`.
+Its keys are the slot names of the protocol classes and the keywords given to
+`make-lsp-map`, so it stays small. Client threads and the editor share it.")
+
 (define-condition json-type-error ()
   ((type :initarg :type)
    (value :initarg :value)
@@ -319,10 +324,18 @@
        (uiop:strcat "_" (param-case string))
        (param-case string))))
 
-(defun lisp-to-pascal-case (string)
+(defun compute-pascal-case (string)
   (if (alexandria:starts-with-subseq "_" string)
       (uiop:strcat "_" (cl-change-case:camel-case string))
       (cl-change-case:camel-case string)))
+
+(defun lisp-to-pascal-case (string)
+  "Return the JSON key for the Lisp name STRING, such as \"sortText\" for \"SORT-TEXT\".
+The result is cached and must not be modified: converting a response asks for the
+same few names once per object, which is thousands of times for a completion list."
+  (or (gethash string *pascal-case-cache*)
+      (setf (gethash string *pascal-case-cache*)
+            (compute-pascal-case string))))
 
 (defun make-lsp-map (&rest key-value-pairs)
   (let ((hash-table (make-hash-table :test 'equal)))

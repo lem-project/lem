@@ -169,6 +169,7 @@
    :attribute-dim
    :attribute-link
    :get-attribute-cache
+   :invalidate-all-attribute-caches
    :define-attribute
    :cursor
    :region

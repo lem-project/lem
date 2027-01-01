@@ -58,11 +58,25 @@ rules:
             (detected-mode "ingress:
   hosts: []
 "))))
+  (testing "a `- hosts:' item with an empty inline list"
+    (ok (eq 'yaml-mode
+            (detected-mode "- hosts: []"))))
+  (testing "a `- hosts:' item with a block list"
+    (ok (eq 'yaml-mode
+            (detected-mode "- hosts:
+  - \"localhost:9200\""))))
   (testing "Tekton: `when:' of a `- name:' item without a value on its line"
     (ok (eq 'yaml-mode
             (detected-mode "tasks:
   - name: deploy
     when:
+      - input: x
+"))))
+  (testing "`notify:' of a `- name:' item without a value on its line"
+    (ok (eq 'yaml-mode
+            (detected-mode "tasks:
+  - name: deploy
+    notify:
       - input: x
 "))))
   (testing "Argo Workflows: `when:' of a `- name:' task"
@@ -139,7 +153,15 @@ other:
 "))))
   (testing "a playbook of imports"
     (ok (eq 'ansible-mode (detected-mode "- import_playbook: web.yml
-")))))
+"))))
+  (testing "a blank line between `- name:' and `become:'"
+    (ok (eq 'ansible-mode (detected-mode "- name: Restart
+
+  become: true"))))
+  (testing "an unindented comment between `- name:' and `become:'"
+    (ok (eq 'ansible-mode (detected-mode "- name: Restart
+# comment
+  become: true")))))
 
 (deftest ansible-directories
   (testing "the directories of a role, playbooks, group_vars and host_vars"

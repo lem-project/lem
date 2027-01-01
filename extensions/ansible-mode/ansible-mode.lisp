@@ -47,30 +47,39 @@ directories just above the file count, not where the project is."
 
 (defun ansible-content-p (lines)
   "Return true when LINES look like an Ansible playbook or task file.
-A key that only Ansible uses is enough.  Keys that other YAML files use too
-(`become:', `register:', `notify:' ...) count only with a value on their line,
-as keys of a `- name:' item: a task.  `when:' and `loop:' do not count, as
-Argo Workflows tasks have them too, nor does `- name:' alone: GitHub Actions
-workflows and many other YAML files have it."
-  ;; ITEM-COLUMNS: the key columns of the `- name:' items the line is in,
-  ;; innermost first.
+An Ansible-specific key or a scalar `- hosts:' pattern is enough.
+For a `- name:' item, task keys such as `become:', `register:' and `notify:'
+count only with a value on the same line.  Other tools also use `- name:',
+`when:' and `loop:', so those keys alone do not identify a task.
+A non-empty inline `- hosts:' list also occurs in other YAML files.  It
+identifies a play only when the same item has `tasks:', `roles:' or
+`become:' with a value on the `become:' line."
+  ;; ITEM-COLUMNS holds (column . kind) pairs for enclosing items, innermost
+  ;; first.  The key column identifies sibling keys, and :NAME or :HOSTS
+  ;; determines which of those keys count as evidence of Ansible.
   (let ((item-columns '()))
     (dolist (line lines nil)
       (let ((column (indentation line)))
         (when (ppcre:scan "^\\s*[^\\s#]" line)
-          (loop :while (and item-columns (< column (first item-columns)))
+          (loop :while (and item-columns (< column (caar item-columns)))
                 :do (pop item-columns)))
         (when (or (ppcre:scan "^\\s*(?:-\\s+)?(?:import_playbook|import_tasks|include_tasks|import_role|include_role|gather_facts|ansible\\.\\w+\\.\\w+)\\s*:(?:\\s|$)|^\\s*-\\s+hosts\\s*:\\s*[\\w\"']|ansible\\.builtin\\."
                               line)
-                  (and (member column item-columns)
-                       (ppcre:scan "^\\s*(?:hosts\\s*:\\s*[\\w\"']|(?:become|become_user|register|delegate_to|notify|with_items|changed_when|failed_when)\\s*:\\s+\\S)"
-                                   line)))
+                  (case (cdr (assoc column item-columns))
+                    (:name
+                     (ppcre:scan "^\\s*(?:hosts\\s*:\\s*[\\w\"']|(?:become|become_user|register|delegate_to|notify|with_items|changed_when|failed_when)\\s*:\\s+\\S)"
+                                 line))
+                    (:hosts
+                     (ppcre:scan "^\\s*(?:become\\s*:\\s+\\S|(?:tasks|roles)\\s*:(?:\\s|$))" line))))
           (return t))
         (multiple-value-bind (start end reg-starts reg-ends)
-            (ppcre:scan "^\\s*-\\s+(name)\\s*:" line)
+            (ppcre:scan "^\\s*-\\s+(?:(name)\\s*:|(hosts)\\s*:\\s*\\[\\s*[^\\s\\]#])" line)
           (declare (ignore end reg-ends))
           (when start
-            (push (aref reg-starts 0) item-columns)))))))
+            (push (if (aref reg-starts 0)
+                      (cons (aref reg-starts 0) :name)
+                      (cons (aref reg-starts 1) :hosts))
+                  item-columns)))))))
 
 (defun detect-ansible-file (buffer)
   "Detect if BUFFER is an Ansible file and change its major mode to `ansible-mode`."

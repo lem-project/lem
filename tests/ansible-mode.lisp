@@ -8,12 +8,14 @@
                 :yaml-mode))
 (in-package :lem-tests/ansible-mode)
 
-(defun detected-mode (content)
+(defun detected-mode (content &key filename)
   "Return the major mode that a yaml-mode buffer of CONTENT gets."
   (with-current-buffers ()
     (let ((buffer (make-buffer "*ansible-test*" :temporary t :enable-undo-p nil)))
       (change-buffer-mode buffer 'yaml-mode)
       (insert-string (buffer-point buffer) content)
+      (when filename
+        (setf (buffer-filename buffer) filename))
       (detect-ansible-file buffer)
       (prog1 (buffer-major-mode buffer)
         (delete-buffer buffer)))))
@@ -154,3 +156,17 @@ other:
     (ok (not (ansible-directory-p "/src/roles/docs/mkdocs.yml")))
     (ok (not (ansible-directory-p "/site/tasks/main.yml")))
     (ok (not (ansible-directory-p "/site/config.yml")))))
+
+(deftest ansible-directory-detection-uses-buffer-filename
+  (uiop:with-temporary-file (:pathname temporary-file :keep t)
+    (let* ((unique-name (pathname-name temporary-file))
+           (base (merge-pathnames (format nil "lem-ansible-~A/" unique-name)
+                                  (uiop:temporary-directory)))
+           (filename (merge-pathnames "roles/web/tasks/main.yml" base)))
+      (delete-file temporary-file)
+      (ensure-directories-exist base)
+      (unwind-protect
+           (ok (eq 'ansible-mode
+                   (detected-mode "foo: bar
+" :filename filename)))
+        (uiop:delete-directory-tree base :validate t)))))

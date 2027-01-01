@@ -58,6 +58,30 @@ rules:
             (detected-mode "ingress:
   hosts: []
 "))))
+  (testing "a `- hosts:' item with an empty inline list and `become:'"
+    (ok (eq 'yaml-mode
+            (detected-mode "- hosts: []
+  become: yes"))))
+  (testing "a `- hosts:' item with a whitespace-only inline list and `become:'"
+    (ok (eq 'yaml-mode
+            (detected-mode "- hosts: [ ]
+  become: yes"))))
+  (testing "a `- hosts:' item with a comment-only inline list and `become:'"
+    (ok (eq 'yaml-mode
+            (detected-mode "- hosts: [ # no entries
+  ]
+  become: yes"))))
+  (testing "a `- hosts:' item with a non-empty inline list alone"
+    (ok (eq 'yaml-mode
+            (detected-mode "- hosts: [web, db]"))))
+  (testing "a `- name:' item with `tasks:'"
+    (ok (eq 'yaml-mode
+            (detected-mode "- name: Deploy
+  tasks:"))))
+  (testing "a `- name:' item with `roles:'"
+    (ok (eq 'yaml-mode
+            (detected-mode "- name: Deploy
+  roles:"))))
   (testing "Tekton: `when:' of a `- name:' item without a value on its line"
     (ok (eq 'yaml-mode
             (detected-mode "tasks:
@@ -95,6 +119,19 @@ other:
       apt:
         name: nginx
 "))))
+  (testing "a `- hosts: ' item with a non-empty inline list and `become:'"
+    (ok (eq 'ansible-mode (detected-mode "- hosts: [web, db]
+  become: yes"))))
+  (testing "a `- hosts: ' item with a non-empty inline list and `tasks:'"
+    (ok (eq 'ansible-mode (detected-mode "- hosts: [web]
+  tasks:
+    - name: Install nginx
+      apt:
+        name: nginx"))))
+  (testing "a `- hosts: ' item with a non-empty inline list and `roles:'"
+    (ok (eq 'ansible-mode (detected-mode "- hosts: [web]
+  roles:
+    - common"))))
   (testing "a task file: a `- name:' item with `become:'"
     (ok (eq 'ansible-mode
             (detected-mode "- name: Restart

@@ -2,6 +2,7 @@
   (:use :cl)
   (:export :+default-tab-size+
            :control-char
+           :*literal-private-use*
            :wide-char-p
            :char-width
            :*grapheme-clusters*
@@ -58,8 +59,12 @@ turns it on; a terminal draws them as it pleases, so it is off by default.")
                     (format nil "\\~D" i)))
     table))
 
+(defvar *literal-private-use* nil
+  "When true, U+E000..U+E0FF are literal glyphs rather than escaped file bytes.")
+
 (defun control-char (char)
-  (gethash char *char-replacement*))
+  (unless (and *literal-private-use* (<= #xe000 (char-code char) #xe0ff))
+    (gethash char *char-replacement*)))
 
 (defun wide-char-p (char)
   (declare (character char))

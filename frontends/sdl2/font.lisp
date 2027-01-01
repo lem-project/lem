@@ -9,6 +9,8 @@
            :font-cjk-normal-font
            :font-cjk-bold-font
            :font-emoji-font
+           :font-has-glyph-p
+           :font-powerline-font
            :font-braille-font
            :font-char-width
            :font-char-height
@@ -45,6 +47,7 @@
   cjk-bold-font
   emoji-font
   braille-font
+  powerline-font
   char-width
   char-height
   ;; Latin-normal-font TTF intrinsic metrics, cached at open-font time so the
@@ -123,15 +126,21 @@
     (sdl2:free-surface surface)
     (list width height)))
 
+(defun font-has-glyph-p (font character)
+  ;; The cl-sdl2-ttf specs omit the 32-bit binding on some platforms.
+  (plusp (cffi:foreign-funcall "TTF_GlyphIsProvided32"
+                               :pointer (autowrap:ptr font)
+                               :uint32 (char-code character) :int)))
+
 (defun box-drawing-band (ttf-font)
   "Return (TOP . BOTTOM), the rows of a rendered glyph surface that U+2502
 (BOX DRAWINGS LIGHT VERTICAL) covers in TTF-FONT, or NIL if the font lacks
 it.  Fonts draw box-drawing glyphs within their own ascent/descent, which is
 slightly shorter than Lem's row, so stretching this band to the cell height
 makes vertical lines meet across rows, as in a terminal."
-  (when (/= 0 (sdl2-ffi.functions:ttf-glyph-is-provided32 ttf-font #x2502))
+  (when (font-has-glyph-p ttf-font #\│)
     (cffi:with-foreign-objects ((minx :int) (maxx :int) (miny :int) (maxy :int) (advance :int))
-      (when (zerop (sdl2-ffi.functions:ttf-glyph-metrics32 ttf-font #x2502
+      (when (zerop (sdl2-ffi.functions:ttf-glyph-metrics ttf-font #x2502
                                                            minx maxx miny maxy advance))
         (let ((ascent (sdl2-ffi.functions:ttf-font-ascent ttf-font)))
           (cons (- ascent (cffi:mem-ref maxy :int))
@@ -165,6 +174,9 @@ makes vertical lines meet across rows, as in a terminal."
                  :cjk-bold-font cjk-bold-font
                  :emoji-font emoji-font
                  :braille-font braille-font
+                 :powerline-font (sdl2-ttf:open-font
+                                 (get-resource-pathname "resources/fonts/LemPowerline.ttf")
+                                 (font-config-size font-config))
                  :char-width char-width
                  :char-height char-height
                  :ascent (sdl2-ffi.functions:ttf-font-ascent latin-normal-font)
@@ -179,6 +191,7 @@ makes vertical lines meet across rows, as in a terminal."
   (sdl2-ttf:close-font (font-cjk-bold-font font))
   (sdl2-ttf:close-font (font-emoji-font font))
   (sdl2-ttf:close-font (font-braille-font font))
+  (sdl2-ttf:close-font (font-powerline-font font))
   (values))
 
 (defgeneric get-font-list (platform))

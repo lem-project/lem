@@ -83,6 +83,19 @@
                                           :font-config config))
       (font:close-font font))))
 
+(deftest terminal-powerline-glyphs-have-a-drawable-font
+  (with-ttf ()
+    (call-with-display-for-font
+     15
+     (lambda (display)
+       (let ((lem:*literal-private-use* t))
+         (dolist (character '(#\uE0A0 #\uE0B1))
+           (dolist (bold '(nil t))
+             (let ((font (lem-sdl2/display:get-display-font
+                          display :type (lem-core/display:char-type character)
+                          :character character :bold bold)))
+               (ok (font:font-has-glyph-p font character))))))))))
+
 (deftest box-drawing-characters-use-the-monospace-font
   ;; U+2500..U+259F are :other; the CJK font drew them full-width in a
   ;; one-cell slot, so lines and corners did not meet.

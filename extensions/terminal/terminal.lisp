@@ -354,6 +354,8 @@ point is kept for manual/REPL use and tests."
            (setf (terminal-thread terminal)
                  (bt2:make-thread (lambda () (io-loop terminal))
                                   :name (format nil "Terminal ~D" id)))
+           ;; libvterm returns decoded Unicode, including Powerline prompt glyphs.
+           (setf (buffer-value buffer :literal-private-use) t)
            (add-terminal terminal)
            (setf registered t)
            terminal)
